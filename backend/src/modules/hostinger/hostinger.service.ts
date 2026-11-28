@@ -249,7 +249,32 @@ export class HostingerService {
             };
           }
         } else {
-          console.log(`[HostingerService] Domain ${domain} does not have an active Hostinger mail order. Setting up via local vault with DNS guidance.`);
+          console.log(`[HostingerService] Domain ${domain} does not have an active Hostinger mail order. Attempting automatic onboarding via Hostinger API...`);
+
+          let onboardSuccess = false;
+          try {
+            const hostingOrdersRes = await axios.get('https://developers.hostinger.com/api/hosting/v1/orders', {
+              headers,
+              timeout: 5000
+            });
+            const hostingOrderId = hostingOrdersRes.data?.data?.[0]?.id;
+            if (hostingOrderId) {
+              const onboardRes = await axios.post(
+                `https://developers.hostinger.com/api/hosting/v1/orders/${hostingOrderId}/onboardings`,
+                { domain },
+                { headers, timeout: 8000 }
+              );
+              console.log(`[HostingerService] Hostinger domain onboarding accepted for ${domain}:`, onboardRes.data);
+              onboardSuccess = true;
+            }
+          } catch (onboardErr: any) {
+            console.warn(
+              `[HostingerService] Hostinger domain onboarding API response: ${
+                onboardErr.response?.data?.message || onboardErr.message
+              }`
+            );
+          }
+
           return {
             success: true,
             email,
@@ -257,7 +282,9 @@ export class HostingerService {
             imapPort: config.imapPort,
             smtpHost: config.smtpHost,
             smtpPort: config.smtpPort,
-            message: `External domain detected. Mailbox ${email} created in platform vault. To send/receive live emails, add Hostinger MX records at your domain registrar (GoDaddy/Namecheap) and add this domain in Hostinger hPanel.`,
+            message: onboardSuccess
+              ? `Domain onboarding initiated on Hostinger for ${domain}. Mailbox will activate on Hostinger as soon as setup completes.`
+              : `External domain detected. To activate on Hostinger mail server, point nameservers to ns1.dns-parking.com & ns2.dns-parking.com, or add ${domain} in Hostinger hPanel.`,
             isLiveApi: false,
             isExternalDomain: true
           };
