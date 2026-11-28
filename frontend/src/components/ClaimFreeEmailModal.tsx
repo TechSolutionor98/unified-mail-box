@@ -40,7 +40,7 @@ interface ClaimFreeEmailModalProps {
   preselectedDomain?: string;
 }
 
-type WizardStep = 'SELECT_DOMAIN' | 'CONFIGURE_MAILBOX' | 'PROVISIONING' | 'CONNECT_DNS' | 'SUCCESS';
+type WizardStep = 'SELECT_DOMAIN' | 'CONNECT_NAMESERVERS' | 'CONFIGURE_MAILBOX' | 'PROVISIONING' | 'CONNECT_DNS' | 'SUCCESS';
 
 const PUBLIC_EMAIL_DOMAINS = [
   'gmail.com',
@@ -142,7 +142,9 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [showAppConfigs, setShowAppConfigs] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [verifyingNs, setVerifyingNs] = useState<boolean>(false);
+  const [checkingDomainNs, setCheckingDomainNs] = useState<boolean>(false);
   const [nsVerifyFeedback, setNsVerifyFeedback] = useState<string | null>(null);
+  const [nsStatus, setNsStatus] = useState<any>(null);
 
   // Set default domain based on user's own domains
   useEffect(() => {
@@ -250,10 +252,15 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     setNsVerifyFeedback(null);
     try {
       const res = await api.post('/hostinger/verify-and-onboard', { domain: effectiveDomain });
-      if (res.data?.data?.verified) {
-        setNsVerifyFeedback(`✓ Nameservers pointing to Hostinger! (${res.data.data.message})`);
+      const data = res.data?.data;
+      setNsStatus(data);
+      if (data?.verified) {
+        setNsVerifyFeedback(`✓ Nameservers successfully pointing to Hostinger!`);
+        setTimeout(() => {
+          setStep('CONFIGURE_MAILBOX');
+        }, 1200);
       } else {
-        setNsVerifyFeedback(`⏳ ${res.data?.data?.message || 'Nameservers have not propagated yet. Please wait a few minutes and try again.'}`);
+        setNsVerifyFeedback(`⏳ ${data?.message || 'Nameservers have not propagated yet. Please wait 5-15 mins and try again.'}`);
       }
     } catch (err: any) {
       setNsVerifyFeedback(`Error: ${err.response?.data?.message || err.message}`);
@@ -300,7 +307,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const fullEmail = cleanUsername && effectiveDomain ? `${cleanUsername}@${effectiveDomain}` : '';
 
   // Handle Proceed from Step 1 to Step 2
-  const handleDomainSelected = () => {
+  const handleDomainSelected = async () => {
     setError(null);
     if (!effectiveDomain || !effectiveDomain.includes('.')) {
       setError('Please select or specify a valid domain (e.g. yourbrand.com).');
@@ -309,7 +316,29 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     if (!password) {
       generateStrongPassword();
     }
-    setStep('CONFIGURE_MAILBOX');
+
+    // If it's a domain already in user's active domains and not a custom input:
+    if (!isEnteringCustomDomain && availableDomains.includes(effectiveDomain)) {
+      setStep('CONFIGURE_MAILBOX');
+      return;
+    }
+
+    // For custom or new domain, check nameservers first
+    setCheckingDomainNs(true);
+    try {
+      const res = await api.post('/hostinger/verify-and-onboard', { domain: effectiveDomain });
+      const data = res.data?.data;
+      setNsStatus(data);
+      if (data?.verified) {
+        setStep('CONFIGURE_MAILBOX');
+      } else {
+        setStep('CONNECT_NAMESERVERS');
+      }
+    } catch {
+      setStep('CONNECT_NAMESERVERS');
+    } finally {
+      setCheckingDomainNs(false);
+    }
   };
 
   // Handle Proceed from Step 2: Trigger Live Provisioning & DNS Sync
@@ -450,6 +479,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
         {/* Step Indicator */}
         {step !== 'PROVISIONING' && (
           <div className="px-6 py-3 bg-slate-50/50 dark:bg-[#090d16]/50 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-xs shrink-0">
+            {/* Step 1: Domain */}
             <div className="flex items-center gap-1.5">
               <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
                 step === 'SELECT_DOMAIN' ? 'bg-purple-600 text-white shadow-sm' : 'bg-emerald-500 text-white'
@@ -461,8 +491,27 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
               </span>
             </div>
 
-            <div className="w-6 h-[1px] bg-slate-300 dark:bg-slate-700" />
+            <div className="w-4 h-[1px] bg-slate-300 dark:bg-slate-700" />
 
+            {/* Step 2: Nameservers */}
+            <div className="flex items-center gap-1.5">
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                step === 'CONNECT_NAMESERVERS'
+                  ? 'bg-purple-600 text-white shadow-sm'
+                  : (step === 'CONFIGURE_MAILBOX' || step === 'CONNECT_DNS' || step === 'SUCCESS')
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+              }`}>
+                {(step === 'CONFIGURE_MAILBOX' || step === 'CONNECT_DNS' || step === 'SUCCESS') ? '✓' : '2'}
+              </span>
+              <span className={`font-bold ${step === 'CONNECT_NAMESERVERS' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
+                Connect NS
+              </span>
+            </div>
+
+            <div className="w-4 h-[1px] bg-slate-300 dark:bg-slate-700" />
+
+            {/* Step 3: Mailbox */}
             <div className="flex items-center gap-1.5">
               <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
                 step === 'CONFIGURE_MAILBOX'
@@ -471,32 +520,16 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                   ? 'bg-emerald-500 text-white'
                   : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
               }`}>
-                {(step === 'CONNECT_DNS' || step === 'SUCCESS') ? '✓' : '2'}
+                {(step === 'CONNECT_DNS' || step === 'SUCCESS') ? '✓' : '3'}
               </span>
               <span className={`font-bold ${step === 'CONFIGURE_MAILBOX' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
                 Mailbox
               </span>
             </div>
 
-            <div className="w-6 h-[1px] bg-slate-300 dark:bg-slate-700" />
+            <div className="w-4 h-[1px] bg-slate-300 dark:bg-slate-700" />
 
-            <div className="flex items-center gap-1.5">
-              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                step === 'CONNECT_DNS'
-                  ? 'bg-purple-600 text-white shadow-sm'
-                  : step === 'SUCCESS'
-                  ? 'bg-emerald-500 text-white'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-              }`}>
-                {step === 'SUCCESS' ? '✓' : '3'}
-              </span>
-              <span className={`font-bold ${step === 'CONNECT_DNS' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
-                DNS Records
-              </span>
-            </div>
-
-            <div className="w-6 h-[1px] bg-slate-300 dark:bg-slate-700" />
-
+            {/* Step 4: Webmail */}
             <div className="flex items-center gap-1.5">
               <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
                 step === 'SUCCESS' ? 'bg-purple-600 text-white shadow-sm' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
@@ -504,7 +537,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                 4
               </span>
               <span className={`font-bold ${step === 'SUCCESS' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
-                Webmail
+                Done
               </span>
             </div>
           </div>
@@ -651,7 +684,174 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           )}
 
           {/* ========================================================================= */}
-          {/* STEP 2: CONFIGURE FIRST BUSINESS EMAIL MAILBOX                           */}
+          {/* STEP 2: CONNECT NAMESERVERS (EXACT HOSTINGER HPANEL STYLE)                */}
+          {/* ========================================================================= */}
+          {step === 'CONNECT_NAMESERVERS' && (
+            <div className="space-y-4 animate-in fade-in-50 duration-200">
+              {/* Header Box */}
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-purple-500/10 via-indigo-500/5 to-transparent border border-purple-200 dark:border-purple-500/30 space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md shadow-purple-600/20">
+                    <Globe className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      Connect <span className="font-mono text-purple-600 dark:text-purple-400">{effectiveDomain}</span> to Hostinger
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      To activate Hostinger Mail and create mailboxes, point your domain nameservers to Hostinger.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Nameservers To Copy */}
+              <div className="space-y-2">
+                <label className="block text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+                  Hostinger Nameservers (Copy Both):
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-xs">
+                  {[
+                    { label: 'Nameserver 1', value: 'ns1.dns-parking.com' },
+                    { label: 'Nameserver 2', value: 'ns2.dns-parking.com' }
+                  ].map((ns, idx) => (
+                    <div
+                      key={ns.value}
+                      className="p-3 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm"
+                    >
+                      <div>
+                        <span className="text-[10px] font-extrabold text-purple-600 dark:text-purple-400 uppercase tracking-wider block">
+                          {ns.label}
+                        </span>
+                        <span className="font-bold text-slate-900 dark:text-white text-xs">
+                          {ns.value}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(ns.value, `ns-step-${idx}`)}
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-xs font-bold transition flex items-center gap-1 shadow-sm"
+                      >
+                        {copiedKey === `ns-step-${idx}` ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-500" />
+                            <span className="text-emerald-600 text-[11px]">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5 text-slate-500" />
+                            <span className="text-slate-600 dark:text-slate-300 text-[11px]">Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Step-by-Step Instructions by Registrar (Accordion / Quick Guide) */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+                <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+                  <Info className="w-4 h-4 text-purple-600 shrink-0" />
+                  <span>How to add these at your domain provider:</span>
+                </div>
+                
+                <div className="space-y-2 text-[11px] text-slate-600 dark:text-slate-400">
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-[#0c121e] border border-slate-200/80 dark:border-slate-800/80">
+                    <span className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                      🟡 If registered on GoDaddy:
+                    </span>
+                    <ol className="list-decimal list-inside space-y-0.5 pl-1 leading-relaxed text-slate-500 dark:text-slate-400">
+                      <li>Log in &rarr; Go to <strong>Domain Portfolio</strong></li>
+                      <li>Click <strong>{effectiveDomain}</strong> &rarr; Click <strong>DNS</strong></li>
+                      <li>Scroll to <strong>Nameservers</strong> &rarr; Click <strong>Change Nameservers</strong></li>
+                      <li>Select <strong>&quot;I&#39;ll use my own nameservers&quot;</strong> and paste <code>ns1.dns-parking.com</code> &amp; <code>ns2.dns-parking.com</code></li>
+                      <li>Click <strong>Save</strong></li>
+                    </ol>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-[#0c121e] border border-slate-200/80 dark:border-slate-800/80">
+                    <span className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+                      🟠 If registered on Namecheap:
+                    </span>
+                    <ol className="list-decimal list-inside space-y-0.5 pl-1 leading-relaxed text-slate-500 dark:text-slate-400">
+                      <li>Log in &rarr; Go to <strong>Domain List</strong> &rarr; Click <strong>Manage</strong> next to {effectiveDomain}</li>
+                      <li>Find <strong>Nameservers</strong> &rarr; Select <strong>Custom DNS</strong> in dropdown</li>
+                      <li>Paste <code>ns1.dns-parking.com</code> &amp; <code>ns2.dns-parking.com</code></li>
+                      <li>Click the <strong>Green Checkmark (✓)</strong> to save</li>
+                    </ol>
+                  </div>
+                </div>
+              </div>
+
+              {/* Propagation Notice with 5-15 mins timer */}
+              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+                <RefreshCw className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="leading-relaxed">
+                  <strong>DNS Propagation Time:</strong> Nameserver changes typically take <strong>5 to 15 minutes</strong> to take effect globally (up to 24 hours). Once you have updated your nameservers, click <strong>&quot;Check Connection / Refresh&quot;</strong> below!
+                </div>
+              </div>
+
+              {/* Verification Feedback Banner if tested */}
+              {nsVerifyFeedback && (
+                <div className={`p-3 rounded-2xl border text-xs font-semibold ${
+                  nsStatus?.verified
+                    ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                }`}>
+                  <div className="flex items-center gap-2">
+                    {nsStatus?.verified ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />}
+                    <span>{nsVerifyFeedback}</span>
+                  </div>
+                  {nsStatus?.currentNameservers && nsStatus.currentNameservers.length > 0 && !nsStatus.verified && (
+                    <div className="mt-1 font-mono text-[11px] pl-6 text-slate-500">
+                      Current detected NS: {nsStatus.currentNameservers.join(', ')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStep('SELECT_DOMAIN')}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                  {/* Skip and configure mailbox anyway (so customer is never stuck) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!password) generateStrongPassword();
+                      setStep('CONFIGURE_MAILBOX');
+                    }}
+                    className="px-3.5 py-2.5 text-xs font-bold text-slate-500 hover:text-purple-600 transition"
+                  >
+                    Skip &amp; Setup Mailbox Now &rarr;
+                  </button>
+
+                  {/* Check Connection Button (Primary) */}
+                  <button
+                    type="button"
+                    onClick={handleVerifyNameservers}
+                    disabled={verifyingNs}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${verifyingNs ? 'animate-spin' : ''}`} />
+                    <span>{verifyingNs ? 'Checking Connection...' : '⚡ Check Connection / Refresh'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* STEP 3: CONFIGURE FIRST BUSINESS EMAIL MAILBOX                            */}
           {/* ========================================================================= */}
           {step === 'CONFIGURE_MAILBOX' && (
             <form onSubmit={handleClaimSubmit} className="space-y-4">
@@ -1251,11 +1451,20 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
             <button
               type="button"
               onClick={handleDomainSelected}
-              disabled={!effectiveDomain || !effectiveDomain.includes('.')}
+              disabled={!effectiveDomain || !effectiveDomain.includes('.') || checkingDomainNs}
               className="px-6 py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-lg shadow-purple-600/30 flex items-center gap-2 disabled:opacity-50 active:scale-95"
             >
-              <span>Continue to Mailbox Setup</span>
-              <ArrowRight className="w-4 h-4" />
+              {checkingDomainNs ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Checking Domain...</span>
+                </>
+              ) : (
+                <>
+                  <span>Continue</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
           </div>
         )}

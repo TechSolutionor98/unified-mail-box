@@ -835,14 +835,14 @@ export default function InboxPage() {
                                       : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
                                   }`}
                                 >
-                                  {isLiveHostinger ? '✓ Live on Hostinger' : '⏳ Awaiting Hostinger hPanel Setup'}
+                                  {isLiveHostinger ? '✓ Live on Hostinger' : '⏳ Awaiting Nameservers Pointing'}
                                 </span>
                               </div>
 
                               {hasPending && !isLiveHostinger && (
                                 <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1.5 pt-0.5">
                                   <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                                  <span>Add <strong className="font-mono">{domain}</strong> in Hostinger hPanel (Emails &rarr; Add Domain) to link Hostinger mail server.</span>
+                                  <span>Point nameservers (ns1.dns-parking.com &amp; ns2.dns-parking.com) at your registrar to auto-activate on Hostinger.</span>
                                 </p>
                               )}
 
