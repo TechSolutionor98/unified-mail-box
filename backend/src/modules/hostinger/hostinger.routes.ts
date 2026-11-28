@@ -8,6 +8,8 @@ const router = Router();
 
 // Public / Client Accessible endpoints (with auth)
 router.get('/domains', authenticate, HostingerController.listDomains);
+router.get('/domains/detailed', authenticate, HostingerController.listDetailedDomains);
+router.post('/sync-mailboxes', authenticate, HostingerController.syncMailboxes);
 router.get('/dns/:domain', authenticate, HostingerController.getDomainDns);
 router.post('/dns/:domain/records', authenticate, HostingerController.addDnsRecord);
 router.post('/sync-dns', authenticate, HostingerController.syncDns);

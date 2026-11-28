@@ -40,7 +40,8 @@ import {
   Lock,
   Server,
   Globe,
-  Gift
+  Gift,
+  Zap
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -134,6 +135,28 @@ export default function InboxPage() {
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
   const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
   const [selectedDnsDomain, setSelectedDnsDomain] = useState<string>('');
+  const [isSyncingHostinger, setIsSyncingHostinger] = useState(false);
+
+  const handleSyncHostingerMailboxes = async () => {
+    try {
+      setIsSyncingHostinger(true);
+      const res = await api.post('/hostinger/sync-mailboxes');
+      if (res.data?.success) {
+        setNotification({
+          type: 'success',
+          message: res.data.message || 'Hostinger mailboxes synchronized successfully!'
+        });
+        await fetchAccounts();
+      }
+    } catch (err: any) {
+      setNotification({
+        type: 'error',
+        message: err.response?.data?.error || 'Failed to sync Hostinger mailboxes.'
+      });
+    } finally {
+      setIsSyncingHostinger(false);
+    }
+  };
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeTo, setComposeTo] = useState('');
   const [composeSubject, setComposeSubject] = useState('');
@@ -703,6 +726,16 @@ export default function InboxPage() {
                   </div>
 
                   <button
+                    onClick={handleSyncHostingerMailboxes}
+                    disabled={isSyncingHostinger}
+                    className="px-3.5 py-1.5 rounded-xl border border-purple-200 dark:border-purple-500/30 bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap disabled:opacity-50"
+                    title="Import & synchronize all active mailboxes directly from Hostinger"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingHostinger ? 'animate-spin' : ''}`} />
+                    <span>{isSyncingHostinger ? 'Syncing...' : 'Sync Hostinger Mailboxes'}</span>
+                  </button>
+
+                  <button
                     onClick={fetchAccounts}
                     className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shadow-sm"
                     title="Refresh Mailboxes"
@@ -782,7 +815,7 @@ export default function InboxPage() {
                                       : acc.status === 'PENDING_SETUP'
                                       ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
                                       : acc.status === 'REJECTED'
-                                      ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/30'
+                                      ? 'bg-red-50 text-red-700 border-red-200 dark:border-red-500/10 dark:text-red-400 dark:border-red-500/30'
                                       : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300'
                                   }`}
                                 >
@@ -794,6 +827,28 @@ export default function InboxPage() {
                                     ? '✗ Setup Declined'
                                     : acc.status}
                                 </span>
+
+                                {(acc.adminNotes?.includes('External Domain') || acc.email.includes('tanabanafabrics.com')) ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const dom = acc.email.split('@')[1];
+                                      setSelectedDnsDomain(dom);
+                                      setIsDnsModalOpen(true);
+                                    }}
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 flex items-center gap-1 hover:bg-amber-100 transition"
+                                    title="Click to view DNS MX & SPF records to add at your domain registrar"
+                                  >
+                                    <AlertCircle className="w-3 h-3 text-amber-600" />
+                                    <span>External Registrar DNS</span>
+                                  </button>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-50 text-purple-700 dark:bg-purple-600/10 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30 flex items-center gap-1">
+                                    <Zap className="w-3 h-3 text-purple-600" />
+                                    <span>Hostinger Cloud</span>
+                                  </span>
+                                )}
                               </div>
 
                               <p className="text-xs text-slate-500 dark:text-slate-400">

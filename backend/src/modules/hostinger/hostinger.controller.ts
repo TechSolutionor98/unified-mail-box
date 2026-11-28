@@ -103,4 +103,27 @@ export class HostingerController {
       next(error);
     }
   }
+
+  public static async listDetailedDomains(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const detailed = await HostingerService.listDetailedDomains();
+      res.status(200).json({ success: true, data: detailed });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async syncMailboxes(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const result = await HostingerService.syncHostingerMailboxes(userId);
+      res.status(200).json({
+        success: true,
+        message: `Successfully synchronized ${result.syncedCount} Hostinger mailboxes into your workspace!`,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

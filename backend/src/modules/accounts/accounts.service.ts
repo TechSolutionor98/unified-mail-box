@@ -491,13 +491,16 @@ export class AccountsService {
     let encryptedCredentials: string | null = null;
     let serverConfig: any = null;
 
+    let isExternalDomain = false;
+
     if (shouldAutoProvision && domain) {
       try {
-        // 1. Sync domain DNS on Hostinger
-        await HostingerService.syncDomainDns(domain);
+        // 1. Sync domain DNS on Hostinger (if supported)
+        const dnsResult = await HostingerService.syncDomainDns(domain);
 
         // 2. Provision mailbox on Hostinger mail server
-        await HostingerService.provisionHostingerMailbox(email, data.password!, requestedQuota);
+        const provResult = await HostingerService.provisionHostingerMailbox(email, data.password!, requestedQuota);
+        isExternalDomain = Boolean(provResult.isExternalDomain);
 
         // 3. Prepare encrypted credentials
         const credentialsPayload = {
@@ -517,13 +520,16 @@ export class AccountsService {
         initialStatus = AccountStatus.ACTIVE;
         serverConfig = {
           provider: 'HOSTINGER',
-          autoProvisioned: true,
+          autoProvisioned: provResult.isLiveApi,
+          isLiveHostinger: provResult.isLiveApi,
+          isExternalDomain,
+          needsRegistrarDns: isExternalDomain,
           domain,
           imapHost: hostingerConfig.imapHost || 'imap.hostinger.com',
           imapPort: hostingerConfig.imapPort || 993,
           smtpHost: hostingerConfig.smtpHost || 'smtp.hostinger.com',
           smtpPort: hostingerConfig.smtpPort || 465,
-          dnsSynced: true,
+          dnsSynced: dnsResult.isLiveApi,
           nameservers: hostingerConfig.nameservers,
           syncedAt: new Date().toISOString()
         };
@@ -532,6 +538,12 @@ export class AccountsService {
         // Fall back to pending setup if provisioning encounters fatal error
       }
     }
+
+    const noteText = isExternalDomain
+      ? 'External Domain Mailbox (Registered in local vault; requires MX records at domain registrar and claim in Hostinger hPanel).'
+      : shouldAutoProvision && initialStatus === AccountStatus.ACTIVE
+      ? 'Live Hostinger Cloud Mailbox (Verified active on Hostinger mail servers).'
+      : (data.notes || null);
 
     let account;
     if (existing) {
@@ -544,9 +556,7 @@ export class AccountsService {
           serverConfig: serverConfig || existing.serverConfig,
           status: initialStatus,
           storageQuotaBytes: requestedQuota,
-          adminNotes: shouldAutoProvision && initialStatus === AccountStatus.ACTIVE
-            ? 'Automatically provisioned and activated via Hostinger Cloud API.'
-            : (data.notes || null),
+          adminNotes: noteText,
           errorMessage: null
         }
       });
@@ -562,9 +572,7 @@ export class AccountsService {
           serverConfig,
           status: initialStatus,
           storageQuotaBytes: requestedQuota,
-          adminNotes: shouldAutoProvision && initialStatus === AccountStatus.ACTIVE
-            ? 'Automatically provisioned and activated via Hostinger Cloud API.'
-            : (data.notes || null)
+          adminNotes: noteText
         }
       });
     }

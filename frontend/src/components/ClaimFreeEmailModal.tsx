@@ -37,7 +37,7 @@ interface ClaimFreeEmailModalProps {
   onOpenDnsForDomain?: (domain: string) => void;
 }
 
-type WizardStep = 'SELECT_DOMAIN' | 'CONFIGURE_MAILBOX' | 'PROVISIONING' | 'SUCCESS';
+type WizardStep = 'SELECT_DOMAIN' | 'CONFIGURE_MAILBOX' | 'PROVISIONING' | 'CONNECT_DNS' | 'SUCCESS';
 
 const PUBLIC_EMAIL_DOMAINS = [
   'gmail.com',
@@ -67,6 +67,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   }, [domainsList]);
 
   const [availableDomains, setAvailableDomains] = useState<string[]>(initialFiltered);
+  const [hostingerActiveDomains, setHostingerActiveDomains] = useState<string[]>([]);
   const [selectedDomain, setSelectedDomain] = useState<string>('');
   const [customDomainInput, setCustomDomainInput] = useState<string>('');
   const [isEnteringCustomDomain, setIsEnteringCustomDomain] = useState<boolean>(false);
@@ -89,6 +90,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [claimedEmail, setClaimedEmail] = useState<string>('');
   const [claimedPassword, setClaimedPassword] = useState<string>('');
   const [showAppConfigs, setShowAppConfigs] = useState<boolean>(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Fetch verified Hostinger domains on modal open
   useEffect(() => {
@@ -97,33 +99,46 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     let mounted = true;
     const fetchDomains = async () => {
       try {
-        const res = await api.get('/hostinger/domains');
-        if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+        const res = await api.get('/hostinger/domains/detailed');
+        if (res.data?.success && res.data.data) {
+          const activeMail = (res.data.data.activeMailDomains || [])
+            .map((d: string) => d.toLowerCase())
+            .filter((d: string) => !PUBLIC_EMAIL_DOMAINS.includes(d));
+
           if (mounted) {
-            const merged = Array.from(new Set([...res.data.data, ...domainsList]))
-              .filter((d) => !PUBLIC_EMAIL_DOMAINS.includes(d.toLowerCase()));
-            setAvailableDomains(merged);
-            if (!selectedDomain && merged.length > 0) {
-              setSelectedDomain(merged[0]);
+            setHostingerActiveDomains(activeMail);
+            setAvailableDomains(activeMail);
+            if (!selectedDomain && activeMail.length > 0) {
+              setSelectedDomain(activeMail[0]);
+            }
+          }
+          return;
+        }
+      } catch {}
+
+      // Fallback
+      try {
+        const resOld = await api.get('/hostinger/domains');
+        if (resOld.data?.success && Array.isArray(resOld.data.data) && resOld.data.data.length > 0) {
+          if (mounted) {
+            const list = resOld.data.data
+              .map((d: string) => d.toLowerCase())
+              .filter((d: string) => !PUBLIC_EMAIL_DOMAINS.includes(d));
+            setAvailableDomains(list);
+            setHostingerActiveDomains(list);
+            if (!selectedDomain && list.length > 0) {
+              setSelectedDomain(list[0]);
             }
           }
         }
-      } catch {
-        if (domainsList.length > 0) {
-          const filtered = domainsList.filter((d) => !PUBLIC_EMAIL_DOMAINS.includes(d.toLowerCase()));
-          setAvailableDomains(filtered);
-          if (!selectedDomain && filtered.length > 0) {
-            setSelectedDomain(filtered[0]);
-          }
-        }
-      }
+      } catch {}
     };
 
     fetchDomains();
     return () => {
       mounted = false;
     };
-  }, [isOpen, domainsList]);
+  }, [isOpen]);
 
   // Set default domain
   useEffect(() => {
@@ -161,6 +176,12 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     navigator.clipboard.writeText(textToCopy);
     setCopiedPassword(true);
     setTimeout(() => setCopiedPassword(false), 2000);
+  };
+
+  const copyToClipboard = (text: string, key: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
   };
 
   // Password checks
@@ -242,7 +263,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 
       setTimeout(() => {
         setProvisionProgress(40);
-        setProvisioningStage('Allocating 1 GB Storage Vault & Mailbox...');
+        setProvisioningStage('Allocating 1 GB Storage Vault & Mailbox on Hostinger...');
       }, 500);
 
       const res = await api.post('/accounts/request', {
@@ -271,13 +292,14 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 
       setTimeout(() => {
         setProvisionProgress(100);
-        setProvisioningStage('Mailbox activated! Finalizing launchpad...');
+        setProvisioningStage('Mailbox provisioned! Opening DNS Setup guide...');
       }, 1600);
 
       setTimeout(() => {
         setClaimedEmail(fullEmail);
         setClaimedPassword(password);
-        setStep('SUCCESS');
+        // Advance to Step 3: CONNECT_DNS so the user has the exact DNS records to enter at their registrar!
+        setStep('CONNECT_DNS');
         onAccountClaimed();
       }, 2100);
 
@@ -347,45 +369,64 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           </button>
         </div>
 
-        {/* Step Indicator (Only on steps 1 and 2) */}
-        {(step === 'SELECT_DOMAIN' || step === 'CONFIGURE_MAILBOX') && (
-          <div className="px-6 py-3 bg-slate-50/50 dark:bg-[#090d16]/50 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2">
+        {/* Step Indicator */}
+        {step !== 'PROVISIONING' && (
+          <div className="px-6 py-3 bg-slate-50/50 dark:bg-[#090d16]/50 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-xs shrink-0">
+            <div className="flex items-center gap-1.5">
               <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                step === 'SELECT_DOMAIN'
-                  ? 'bg-purple-600 text-white shadow-sm'
-                  : 'bg-emerald-500 text-white'
+                step === 'SELECT_DOMAIN' ? 'bg-purple-600 text-white shadow-sm' : 'bg-emerald-500 text-white'
               }`}>
                 {step === 'SELECT_DOMAIN' ? '1' : '✓'}
               </span>
               <span className={`font-bold ${step === 'SELECT_DOMAIN' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
-                Choose Domain
+                Domain
               </span>
             </div>
 
-            <div className="w-8 h-[1px] bg-slate-300 dark:bg-slate-700" />
+            <div className="w-6 h-[1px] bg-slate-300 dark:bg-slate-700" />
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
                 step === 'CONFIGURE_MAILBOX'
                   ? 'bg-purple-600 text-white shadow-sm'
+                  : (step === 'CONNECT_DNS' || step === 'SUCCESS')
+                  ? 'bg-emerald-500 text-white'
                   : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
               }`}>
-                2
+                {(step === 'CONNECT_DNS' || step === 'SUCCESS') ? '✓' : '2'}
               </span>
               <span className={`font-bold ${step === 'CONFIGURE_MAILBOX' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
-                Create Mailbox
+                Mailbox
               </span>
             </div>
 
-            <div className="w-8 h-[1px] bg-slate-300 dark:bg-slate-700" />
+            <div className="w-6 h-[1px] bg-slate-300 dark:bg-slate-700" />
 
-            <div className="flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500 flex items-center justify-center text-[10px] font-bold">
-                3
+            <div className="flex items-center gap-1.5">
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                step === 'CONNECT_DNS'
+                  ? 'bg-purple-600 text-white shadow-sm'
+                  : step === 'SUCCESS'
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+              }`}>
+                {step === 'SUCCESS' ? '✓' : '3'}
               </span>
-              <span className="font-bold text-slate-400">
-                Live Launch
+              <span className={`font-bold ${step === 'CONNECT_DNS' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
+                DNS Records
+              </span>
+            </div>
+
+            <div className="w-6 h-[1px] bg-slate-300 dark:bg-slate-700" />
+
+            <div className="flex items-center gap-1.5">
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                step === 'SUCCESS' ? 'bg-purple-600 text-white shadow-sm' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+              }`}>
+                4
+              </span>
+              <span className={`font-bold ${step === 'SUCCESS' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
+                Webmail
               </span>
             </div>
           </div>
@@ -418,6 +459,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
               <div className="space-y-2">
                 {availableDomains.map((d) => {
                   const isSelected = selectedDomain === d && !isEnteringCustomDomain;
+                  const isHostingerLive = hostingerActiveDomains.includes(d);
                   return (
                     <div
                       key={d}
@@ -443,7 +485,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                           </span>
                           <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            Eligible for free email
+                            {isHostingerLive ? 'Hostinger Cloud Verified (Instant hPanel Sync)' : 'Eligible for business email'}
                           </span>
                         </div>
                       </div>
@@ -476,7 +518,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                       <Plus className="w-4 h-4 text-purple-600" />
-                      Use another custom domain
+                      Use another custom domain (e.g. bought on GoDaddy / Namecheap)
                     </span>
                     {isEnteringCustomDomain && (
                       <span className="text-[10px] font-extrabold text-purple-600">Active</span>
@@ -484,14 +526,19 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                   </div>
 
                   {isEnteringCustomDomain && (
-                    <input
-                      type="text"
-                      value={customDomainInput}
-                      onChange={(e) => setCustomDomainInput(e.target.value.toLowerCase())}
-                      placeholder="e.g. mynewbrand.com"
-                      autoFocus
-                      className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-purple-600"
-                    />
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        value={customDomainInput}
+                        onChange={(e) => setCustomDomainInput(e.target.value.toLowerCase())}
+                        placeholder="e.g. tanabanafabrics.com or mycompany.com"
+                        autoFocus
+                        className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-purple-600"
+                      />
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                        💡 External domains require adding MX and SPF records in your domain registrar&apos;s DNS panel (GoDaddy/Namecheap), which will be provided in Step 3.
+                      </p>
+                    </div>
                   )}
                 </div>
               </div>
@@ -516,18 +563,6 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                     <Check className="w-3 h-3" /> Automated DNS Sync
                   </div>
                 </div>
-              </div>
-
-              {/* Next Step Button */}
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={handleDomainSelected}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-xl shadow-purple-600/30 flex items-center justify-center gap-2"
-                >
-                  <span>Continue to Mailbox Setup</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
               </div>
             </div>
           )}
@@ -738,6 +773,159 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           )}
 
           {/* ========================================================================= */}
+          {/* STEP 3B: CONNECT DOMAIN DNS RECORDS (WHERE PURCHASED)                     */}
+          {/* ========================================================================= */}
+          {step === 'CONNECT_DNS' && (
+            <div className="space-y-4 animate-in fade-in-50 duration-200">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-base font-extrabold text-slate-900 dark:text-white">
+                    Add DNS Records for {effectiveDomain}
+                  </h4>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                    Required for Sending &amp; Receiving
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Log in to where you purchased your domain (GoDaddy, Namecheap, Cloudflare, etc.) and add these Hostinger MX and SPF records into your domain&apos;s DNS management:
+                </p>
+              </div>
+
+              {/* DNS Records Box */}
+              <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800/80 bg-white dark:bg-[#070b14]">
+                {/* MX 1 */}
+                <div className="p-3.5 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-600/20 text-purple-700 dark:text-purple-300 font-bold font-mono text-[10px]">
+                        MX (Primary)
+                      </span>
+                      <span className="text-slate-500 text-[11px]">Host: <strong className="text-slate-900 dark:text-white font-mono">@</strong></span>
+                      <span className="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400">Priority: 5</span>
+                    </div>
+                    <p className="font-mono text-xs text-slate-800 dark:text-slate-200 font-bold pt-1">
+                      mx1.hostinger.com
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard('mx1.hostinger.com', 'mx1')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 text-xs font-bold transition flex items-center gap-1"
+                  >
+                    {copiedKey === 'mx1' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'mx1' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+
+                {/* MX 2 */}
+                <div className="p-3.5 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-600/20 text-purple-700 dark:text-purple-300 font-bold font-mono text-[10px]">
+                        MX (Secondary)
+                      </span>
+                      <span className="text-slate-500 text-[11px]">Host: <strong className="text-slate-900 dark:text-white font-mono">@</strong></span>
+                      <span className="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400">Priority: 10</span>
+                    </div>
+                    <p className="font-mono text-xs text-slate-800 dark:text-slate-200 font-bold pt-1">
+                      mx2.hostinger.com
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard('mx2.hostinger.com', 'mx2')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 text-xs font-bold transition flex items-center gap-1"
+                  >
+                    {copiedKey === 'mx2' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'mx2' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+
+                {/* SPF TXT */}
+                <div className="p-3.5 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold font-mono text-[10px]">
+                        TXT (SPF)
+                      </span>
+                      <span className="text-slate-500 text-[11px]">Host: <strong className="text-slate-900 dark:text-white font-mono">@</strong></span>
+                    </div>
+                    <p className="font-mono text-[11px] text-slate-800 dark:text-slate-200 font-bold pt-1">
+                      v=spf1 include:_spf.mail.hostinger.com ~all
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard('v=spf1 include:_spf.mail.hostinger.com ~all', 'spf')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 text-xs font-bold transition flex items-center gap-1"
+                  >
+                    {copiedKey === 'spf' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'spf' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+
+                {/* DKIM CNAME */}
+                <div className="p-3.5 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-600/20 text-sky-700 dark:text-sky-300 font-bold font-mono text-[10px]">
+                        CNAME (DKIM)
+                      </span>
+                      <span className="text-slate-500 text-[11px]">Host: <strong className="text-slate-900 dark:text-white font-mono">hostingermail-a._domainkey</strong></span>
+                    </div>
+                    <p className="font-mono text-[11px] text-slate-800 dark:text-slate-200 font-bold pt-1">
+                      hostingermail-a.dkim.mail.hostinger.com.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard('hostingermail-a.dkim.mail.hostinger.com.', 'dkim')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 text-xs font-bold transition flex items-center gap-1"
+                  >
+                    {copiedKey === 'dkim' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'dkim' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Warning Notice */}
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/20 text-xs text-amber-900 dark:text-amber-300 space-y-1">
+                <strong>Why is this step required?</strong>
+                <p className="text-[11px] text-amber-800 dark:text-amber-400">
+                  Until these MX records are saved at your registrar (GoDaddy/Namecheap), global mail servers will not know how to send incoming emails to your new mailbox.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await api.post('/hostinger/sync-dns', { domain: effectiveDomain });
+                      alert(`Hostinger DNS synchronized for ${effectiveDomain}!`);
+                    } catch {
+                      alert('If your domain was purchased externally, please add the MX and SPF records above at your domain registrar.');
+                    }
+                  }}
+                  className="w-full sm:w-auto flex-1 py-3 px-4 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-600/20 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>⚡ Auto-Sync to Hostinger DNS</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStep('SUCCESS')}
+                  className="w-full sm:w-auto flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center justify-center gap-1.5"
+                >
+                  <span>✓ I Have Added DNS &rarr; Webmail</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
           {/* STEP 4: LAUNCHPAD & SUCCESS                                               */}
           {/* ========================================================================= */}
           {step === 'SUCCESS' && (
@@ -751,7 +939,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                   Your business email is ready!
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                  Your free mailbox is provisioned on Hostinger cloud infrastructure with 1 GB storage.
+                  Your mailbox is provisioned on Hostinger cloud infrastructure with 1 GB storage.
                 </p>
               </div>
 

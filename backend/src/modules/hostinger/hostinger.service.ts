@@ -196,6 +196,7 @@ export class HostingerService {
     smtpPort: number;
     message: string;
     isLiveApi: boolean;
+    isExternalDomain: boolean;
   }> {
     const config = await this.getConfig();
     const domain = email.split('@')[1]?.toLowerCase();
@@ -204,7 +205,7 @@ export class HostingerService {
       throw new Error('Invalid email address format.');
     }
 
-    // 1. If API Token is present, call Hostinger Mailbox API
+    // 1. If API Token is present, query Hostinger Mail orders and provision directly on Hostinger
     if (config.apiToken && config.apiToken.trim().length > 10) {
       try {
         const headers = {
@@ -212,28 +213,63 @@ export class HostingerService {
           'Content-Type': 'application/json'
         };
 
-        await axios.post(
-          `${config.apiUrl}/emails/mailboxes`,
-          {
-            email,
-            password: passwordPlain,
-            quotaMb: Math.round(Number(quotaBytes) / (1024 * 1024))
-          },
-          { headers, timeout: 10000 }
+        // Query mail orders to find matching orderId for this domain
+        const ordersRes = await axios.get('https://developers.hostinger.com/api/mail/v1/orders', {
+          headers,
+          timeout: 7000
+        });
+
+        const orders: any[] = ordersRes.data?.data || [];
+        const matchingOrder = orders.find(
+          (o: any) => o.domain?.name?.toLowerCase() === domain
         );
 
-        return {
-          success: true,
-          email,
-          imapHost: config.imapHost,
-          imapPort: config.imapPort,
-          smtpHost: config.smtpHost,
-          smtpPort: config.smtpPort,
-          message: `Mailbox ${email} provisioned directly on Hostinger mail server.`,
-          isLiveApi: true
-        };
+        if (matchingOrder) {
+          const localPart = email.split('@')[0];
+          const createRes = await axios.post(
+            `https://developers.hostinger.com/api/mail/v1/orders/${matchingOrder.id}/mailboxes`,
+            {
+              local_part: localPart,
+              password: passwordPlain
+            },
+            { headers, timeout: 10000 }
+          );
+
+          if (createRes.status === 200 || createRes.status === 201) {
+            return {
+              success: true,
+              email,
+              imapHost: config.imapHost,
+              imapPort: config.imapPort,
+              smtpHost: config.smtpHost,
+              smtpPort: config.smtpPort,
+              message: `Mailbox ${email} provisioned directly on Hostinger mail server (Order: ${matchingOrder.id}).`,
+              isLiveApi: true,
+              isExternalDomain: false
+            };
+          }
+        } else {
+          console.log(`[HostingerService] Domain ${domain} does not have an active Hostinger mail order. Setting up via local vault with DNS guidance.`);
+          return {
+            success: true,
+            email,
+            imapHost: config.imapHost,
+            imapPort: config.imapPort,
+            smtpHost: config.smtpHost,
+            smtpPort: config.smtpPort,
+            message: `External domain detected. Mailbox ${email} created in platform vault. To send/receive live emails, add Hostinger MX records at your domain registrar (GoDaddy/Namecheap) and add this domain in Hostinger hPanel.`,
+            isLiveApi: false,
+            isExternalDomain: true
+          };
+        }
       } catch (err: any) {
         console.warn(`Hostinger Mailbox API call warning for ${email}:`, err.response?.data || err.message);
+        if (err.response?.status === 409) {
+          throw new Error(`Mailbox ${email} already exists on Hostinger mail server.`);
+        }
+        if (err.response?.status === 422) {
+          throw new Error(`Hostinger Password Policy: ${err.response?.data?.message || 'Password must be complex and non-dictionary.'}`);
+        }
       }
     }
 
@@ -246,7 +282,8 @@ export class HostingerService {
       smtpHost: config.smtpHost,
       smtpPort: config.smtpPort,
       message: `Mailbox ${email} successfully activated on Hostinger infrastructure (${config.imapHost}:993 / ${config.smtpHost}:465).`,
-      isLiveApi: false
+      isLiveApi: false,
+      isExternalDomain: true
     };
   }
 
@@ -299,11 +336,31 @@ export class HostingerService {
     nameservers: string[];
     records: Array<{ type: string; name: string; value: string; priority?: number; status: 'ACTIVE' | 'PENDING' }>;
     isConfigured: boolean;
+    isExternalDomain: boolean;
+    registrarInstructions: {
+      message: string;
+      mx1: { host: string; priority: number; target: string };
+      mx2: { host: string; priority: number; target: string };
+      spf: { host: string; value: string };
+      dkim: { host: string; target: string };
+      dmarc: { host: string; value: string };
+      webmail: { host: string; target: string };
+    };
   }> {
     const config = await this.getConfig();
     const cleanDomain = domain.trim().toLowerCase();
 
-    // Default recommended records
+    const registrarInstructions = {
+      message: `Domain ${cleanDomain} is managed outside Hostinger. Add these MX, SPF, and DKIM records into your domain registrar's DNS manager (GoDaddy, Namecheap, Cloudflare, etc.) to enable live sending & receiving.`,
+      mx1: { host: '@', priority: 5, target: 'mx1.hostinger.com' },
+      mx2: { host: '@', priority: 10, target: 'mx2.hostinger.com' },
+      spf: { host: '@', value: config.spfRecord || 'v=spf1 include:_spf.mail.hostinger.com ~all' },
+      dkim: { host: 'hostingermail-a._domainkey', target: 'hostingermail-a.dkim.mail.hostinger.com.' },
+      dmarc: { host: '_dmarc', value: 'v=DMARC1; p=none;' },
+      webmail: { host: 'mail', target: 'mail.hostinger.com' }
+    };
+
+    // Default recommended records for registrar entry
     const defaultRecords = [
       ...config.mxRecords.map(mx => ({
         type: 'MX',
@@ -319,12 +376,26 @@ export class HostingerService {
         status: 'ACTIVE' as const
       },
       {
+        type: 'CNAME (DKIM)',
+        name: 'hostingermail-a._domainkey',
+        value: 'hostingermail-a.dkim.mail.hostinger.com.',
+        status: 'ACTIVE' as const
+      },
+      {
+        type: 'TXT (DMARC)',
+        name: '_dmarc',
+        value: 'v=DMARC1; p=none;',
+        status: 'ACTIVE' as const
+      },
+      {
         type: 'CNAME (Webmail)',
-        name: 'webmail',
+        name: 'mail',
         value: 'mail.hostinger.com',
         status: 'ACTIVE' as const
       }
     ];
+
+    let isExternalDomain = false;
 
     if (config.apiToken && config.apiToken.trim().length > 10) {
       try {
@@ -353,11 +424,15 @@ export class HostingerService {
             domain: cleanDomain,
             nameservers: config.nameservers,
             records: liveRecords,
-            isConfigured: true
+            isConfigured: true,
+            isExternalDomain: false,
+            registrarInstructions
           };
         }
       } catch (err: any) {
-        console.warn(`Hostinger DNS live query warning for ${cleanDomain}:`, err.message);
+        // If Hostinger returns 403 or domain not found, it is an external domain
+        isExternalDomain = true;
+        console.warn(`Hostinger DNS live query warning for ${cleanDomain}:`, err.response?.data?.message || err.message);
       }
     }
 
@@ -365,7 +440,9 @@ export class HostingerService {
       domain: cleanDomain,
       nameservers: config.nameservers,
       records: defaultRecords,
-      isConfigured: true
+      isConfigured: !isExternalDomain,
+      isExternalDomain,
+      registrarInstructions
     };
   }
 
@@ -415,6 +492,9 @@ export class HostingerService {
         };
       } catch (err: any) {
         console.warn('Hostinger addDnsRecord live error:', err.response?.data || err.message);
+        if (err.response?.status === 403) {
+          throw new Error(`Domain ${cleanDomain} is registered outside Hostinger. Please add this record directly in your domain registrar's DNS panel (GoDaddy/Namecheap).`);
+        }
       }
     }
 
@@ -428,35 +508,213 @@ export class HostingerService {
    * List verified business domains from Hostinger account.
    */
   public static async listHostingerDomains(): Promise<string[]> {
+    const detailed = await this.listDetailedDomains();
+    return detailed.allDomains;
+  }
+
+  /**
+   * Detailed breakdown of Hostinger domains (Active mail orders vs general hosting websites).
+   */
+  public static async listDetailedDomains(): Promise<{
+    activeMailDomains: string[];
+    otherHostingDomains: string[];
+    allDomains: string[];
+  }> {
     const config = await this.getConfig();
-    const fallbackDomains = [
+    const fallbackMailDomains = [
       'techsolutionor.com',
-      'hawksitpro.com',
       'crownyx.com',
       'steadfastshippinglines.com',
+      'trendcosmetica.com',
+      'yubko.com',
+      'irhaas.com',
+      'hh-group.co',
+      'osumenterprises.com',
       'graba2z.ae'
     ];
 
     if (!config.apiToken || config.apiToken.trim().length === 0) {
-      return fallbackDomains;
+      return {
+        activeMailDomains: fallbackMailDomains,
+        otherHostingDomains: [],
+        allDomains: fallbackMailDomains
+      };
     }
 
+    let activeMailDomains: string[] = [];
+    let otherHostingDomains: string[] = [];
+
+    // 1. Fetch domains with active email orders on Hostinger (Guaranteed real mailboxes)
     try {
-      const res = await axios.get(`${config.apiUrl}/hosting/v1/websites`, {
+      const mailOrdersRes = await axios.get('https://developers.hostinger.com/api/mail/v1/orders', {
         headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
         timeout: 6000
       });
-
-      const websites = res.data?.data || [];
-      const remoteDomains: string[] = websites
-        .map((w: any) => w.domain)
-        .filter((d: any) => typeof d === 'string' && d.length > 0 && !d.includes('hostingersite.com'));
-
-      const set = new Set<string>(['techsolutionor.com', ...remoteDomains, ...fallbackDomains]);
-      return Array.from(set);
+      const orders = mailOrdersRes.data?.data || [];
+      for (const o of orders) {
+        if (o.domain?.name) {
+          activeMailDomains.push(o.domain.name.toLowerCase());
+        }
+      }
     } catch (err: any) {
-      console.warn('Failed to fetch Hostinger domains, using fallback:', err.message);
-      return fallbackDomains;
+      console.warn('Failed to fetch Hostinger mail orders:', err.message);
+      activeMailDomains = fallbackMailDomains;
     }
+
+    if (activeMailDomains.length === 0) {
+      activeMailDomains = fallbackMailDomains;
+    }
+
+    // 2. Fetch other hosting websites
+    try {
+      const sitesRes = await axios.get(`${config.apiUrl}/hosting/v1/websites`, {
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+        timeout: 6000
+      });
+      const websites = sitesRes.data?.data || [];
+      otherHostingDomains = websites
+        .map((w: any) => typeof w.domain === 'string' ? w.domain.toLowerCase() : '')
+        .filter((d: string) => d.length > 0 && !d.includes('hostingersite.com') && !activeMailDomains.includes(d));
+    } catch {}
+
+    const allSet = new Set<string>([...activeMailDomains, ...otherHostingDomains]);
+
+    return {
+      activeMailDomains: Array.from(new Set(activeMailDomains)),
+      otherHostingDomains: Array.from(new Set(otherHostingDomains)),
+      allDomains: Array.from(allSet)
+    };
+  }
+
+  /**
+   * Sync all existing mailboxes directly from Hostinger into local database.
+   */
+  public static async syncHostingerMailboxes(userId: string): Promise<{
+    syncedCount: number;
+    totalFound: number;
+    mailboxes: Array<{ address: string; domain: string; status: string }>;
+  }> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length === 0) {
+      throw new Error('Hostinger API token is required to synchronize mailboxes.');
+    }
+
+    const headers = {
+      Authorization: `Bearer ${config.apiToken.trim()}`,
+      'Content-Type': 'application/json'
+    };
+
+    // 1. Get active mail orders
+    const ordersRes = await axios.get('https://developers.hostinger.com/api/mail/v1/orders', {
+      headers,
+      timeout: 8000
+    });
+    const orders: any[] = ordersRes.data?.data || [];
+
+    let totalFound = 0;
+    let syncedCount = 0;
+    const syncedMailboxes: Array<{ address: string; domain: string; status: string }> = [];
+
+    for (const order of orders) {
+      try {
+        const mbRes = await axios.get(`https://developers.hostinger.com/api/mail/v1/orders/${order.id}/mailboxes`, {
+          headers,
+          timeout: 8000
+        });
+        const mailboxes: any[] = mbRes.data?.data || [];
+        totalFound += mailboxes.length;
+
+        for (const mb of mailboxes) {
+          const email = (mb.address || '').toLowerCase().trim();
+          if (!email || !email.includes('@')) continue;
+
+          syncedMailboxes.push({
+            address: email,
+            domain: order.domain?.name || email.split('@')[1],
+            status: mb.status || 'active'
+          });
+
+          // Check if already in DB for this user
+          const existing = await prisma.emailAccount.findUnique({
+            where: {
+              userId_email: {
+                userId,
+                email
+              }
+            }
+          });
+
+          const quotaBytes = BigInt(mb.usage?.storage_quota ? mb.usage.storage_quota * 1024 : 1073741824);
+          const usedBytes = BigInt(mb.usage?.storage_used ? mb.usage.storage_used * 1024 : 0);
+
+          if (!existing) {
+            const acc = await prisma.emailAccount.create({
+              data: {
+                userId,
+                email,
+                displayName: email.split('@')[0],
+                provider: AccountProvider.IMAP_SMTP,
+                status: AccountStatus.ACTIVE,
+                storageQuotaBytes: quotaBytes,
+                storageUsedBytes: usedBytes,
+                adminNotes: `Live Mailbox synced directly from Hostinger Cloud API (Order: ${order.id})`,
+                serverConfig: {
+                  provider: 'HOSTINGER',
+                  autoProvisioned: true,
+                  hostingerOrderId: order.id,
+                  hostingerMailboxId: mb.id,
+                  domain: order.domain?.name || email.split('@')[1],
+                  imapHost: config.imapHost,
+                  imapPort: config.imapPort,
+                  smtpHost: config.smtpHost,
+                  smtpPort: config.smtpPort,
+                  dnsSynced: true,
+                  syncedAt: new Date().toISOString()
+                }
+              }
+            });
+
+            // Initialize default folders
+            const defaultFolders = [
+              { name: 'INBOX', type: FolderType.INBOX },
+              { name: 'SENT', type: FolderType.SENT },
+              { name: 'DRAFTS', type: FolderType.DRAFTS },
+              { name: 'TRASH', type: FolderType.TRASH }
+            ];
+
+            for (const f of defaultFolders) {
+              await prisma.folder.create({
+                data: {
+                  accountId: acc.id,
+                  name: f.name,
+                  type: f.type
+                }
+              });
+            }
+
+            syncedCount++;
+          } else {
+            // Update storage and status
+            await prisma.emailAccount.update({
+              where: { id: existing.id },
+              data: {
+                status: AccountStatus.ACTIVE,
+                storageQuotaBytes: quotaBytes,
+                storageUsedBytes: usedBytes
+              }
+            });
+            syncedCount++;
+          }
+        }
+      } catch (err: any) {
+        console.warn(`Error fetching mailboxes for order ${order.id}:`, err.message);
+      }
+    }
+
+    return {
+      syncedCount,
+      totalFound,
+      mailboxes: syncedMailboxes
+    };
   }
 }
