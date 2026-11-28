@@ -628,9 +628,15 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                         autoFocus
                         className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-purple-600"
                       />
-                      <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
-                        💡 External domains require adding MX and SPF records in your domain registrar&apos;s DNS panel (GoDaddy/Namecheap), which will be provided in Step 3.
-                      </p>
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300 space-y-1">
+                        <p className="font-bold flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>Hostinger Mail Activation Requirement:</span>
+                        </p>
+                        <p className="leading-relaxed">
+                          Hostinger mail servers only authenticate domains that are attached to your Hostinger plan. To send &amp; receive emails with <strong className="font-mono text-purple-600 dark:text-purple-300">{customDomainInput || 'your custom domain'}</strong>, please ensure it is added in your Hostinger hPanel under <strong>Emails &rarr; Add Domain / Setup Email</strong>, and that you add the DNS MX records at your registrar.
+                        </p>
+                      </div>
                     </div>
                   )}
                 </div>

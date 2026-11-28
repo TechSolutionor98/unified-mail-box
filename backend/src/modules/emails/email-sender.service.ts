@@ -216,6 +216,12 @@ export class EmailSenderService {
           status: EmailStatus.FAILED
         }
       });
+      await prisma.emailAccount.update({
+        where: { id: email.accountId },
+        data: {
+          errorMessage: err.message || 'SMTP transmission failed.'
+        }
+      });
 
       throw err;
     }
