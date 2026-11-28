@@ -583,36 +583,15 @@ export default function InboxPage() {
                 </p>
               </div>
 
-              {/* PRIMARY ACTIONS: CLAIM FREE EMAIL, CREATE EMAIL ACCOUNT & DOMAIN DNS */}
+              {/* PRIMARY ACTION: CLAIM FREE EMAIL */}
               <div className="flex flex-wrap items-center gap-2.5 z-10 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsClaimModalOpen(true)}
-                  className="px-5 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white text-sm font-extrabold transition shadow-xl shadow-orange-500/25 flex items-center gap-2 active:scale-[0.98] ring-2 ring-amber-300/40"
+                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-sm font-extrabold transition shadow-xl shadow-purple-600/30 flex items-center gap-2.5 active:scale-[0.98]"
                 >
                   <Gift className="w-5 h-5 fill-white" />
                   <span>Claim Free Email</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedDnsDomain(primaryDomain);
-                    setIsDnsModalOpen(true);
-                  }}
-                  className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur border border-white/20 text-white text-xs font-bold transition flex items-center gap-2 shadow-lg"
-                >
-                  <Globe className="w-4 h-4 text-sky-300" />
-                  <span>DNS &amp; Hostinger Settings</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsConnectModalOpen(true)}
-                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-sm font-extrabold transition shadow-xl shadow-purple-600/30 flex items-center gap-2.5 active:scale-[0.98]"
-                >
-                  <Plus className="w-5 h-5 stroke-[2.5]" />
-                  <span>Create email account</span>
                 </button>
               </div>
             </div>
@@ -752,10 +731,10 @@ export default function InboxPage() {
                     </p>
                   </div>
                   <button
-                    onClick={() => setIsConnectModalOpen(true)}
-                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-indigo-600/25 inline-flex items-center gap-2"
+                    onClick={() => setIsClaimModalOpen(true)}
+                    className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-purple-600/25 inline-flex items-center gap-2"
                   >
-                    <Plus className="w-4 h-4" /> Create New Mail
+                    <Gift className="w-4 h-4" /> Claim Free Email
                   </button>
                 </div>
               ) : (
