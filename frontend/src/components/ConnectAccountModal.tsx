@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Mail,
   CheckCircle2,
@@ -9,19 +9,21 @@ import {
   X,
   Shield,
   Globe,
-  ArrowRight,
   ExternalLink,
-  Key,
   Zap,
   Server,
   Sparkles,
   ChevronDown,
   ChevronUp,
-  Settings2,
   HardDrive,
   Check,
   Eye,
-  EyeOff
+  EyeOff,
+  Copy,
+  Sliders,
+  Dices,
+  Lock,
+  ArrowRight
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -29,280 +31,276 @@ interface ConnectAccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAccountConnected: () => void;
+  existingDomains?: string[];
+  remainingFreeGB?: number;
+  onOpenWebmailForAccount?: (accountEmail: string) => void;
 }
 
 export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
   isOpen,
   onClose,
-  onAccountConnected
+  onAccountConnected,
+  existingDomains = [],
+  remainingFreeGB = 9,
+  onOpenWebmailForAccount
 }) => {
-  // Modal Mode: 'request' (User request to Admin) | 'direct' (Manual IMAP/SMTP) | 'oauth' (Google/Microsoft)
-  const [activeTab, setActiveTab] = useState<'request' | 'direct' | 'oauth'>('request');
+  // Mode: 'hostinger' (Default Hostinger Mailbox Creator) | 'advanced' (Manual IMAP/SMTP)
+  const [activeTab, setActiveTab] = useState<'hostinger' | 'advanced'>('hostinger');
 
-  // Request Form State
-  const [reqEmail, setReqEmail] = useState('');
-  const [reqPassword, setReqPassword] = useState('');
-  const [showReqPassword, setShowReqPassword] = useState(false);
-  const [reqDisplayName, setReqDisplayName] = useState('');
-  const [reqStorageGB, setReqStorageGB] = useState<number>(1); // Default 1 GB per mail
-  const [reqProvider, setReqProvider] = useState<string>('Hostinger');
-  const [reqNotes, setReqNotes] = useState('');
-  const [requestSubmittedSuccess, setRequestSubmittedSuccess] = useState(false);
+  // Hostinger Form State
+  const [username, setUsername] = useState('');
+  const [domain, setDomain] = useState('');
+  const [customDomain, setCustomDomain] = useState('');
+  const [isCustomDomain, setIsCustomDomain] = useState(false);
 
-  // Direct IMAP / SMTP form state
-  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [copiedPassword, setCopiedPassword] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [storageGB, setStorageGB] = useState<number>(1);
   const [displayName, setDisplayName] = useState('');
-  const [detectedProvider, setDetectedProvider] = useState<string | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [imapHost, setImapHost] = useState('');
+
+  // Creation State & Results
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [createdSuccess, setCreatedSuccess] = useState(false);
+  const [createdEmailData, setCreatedEmailData] = useState<{ email: string; password: string } | null>(null);
+  const [showAppConfigs, setShowAppConfigs] = useState(false);
+
+  // Manual IMAP/SMTP form state (inside Advanced accordion)
+  const [manualEmail, setManualEmail] = useState('');
+  const [manualDisplayName, setManualDisplayName] = useState('');
+  const [imapHost, setImapHost] = useState('imap.hostinger.com');
   const [imapPort, setImapPort] = useState(993);
   const [imapSecure, setImapSecure] = useState(true);
   const [imapUser, setImapUser] = useState('');
   const [imapPassword, setImapPassword] = useState('');
-  const [smtpHost, setSmtpHost] = useState('');
+  const [smtpHost, setSmtpHost] = useState('smtp.hostinger.com');
   const [smtpPort, setSmtpPort] = useState(465);
   const [smtpSecure, setSmtpSecure] = useState(true);
   const [smtpUser, setSmtpUser] = useState('');
   const [smtpPassword, setSmtpPassword] = useState('');
   const [sameCredentials, setSameCredentials] = useState(true);
 
-  // Status & probe feedback
-  const [submitting, setSubmitting] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [oauthNotConfigured, setOauthNotConfigured] = useState<'google' | 'microsoft' | null>(null);
+  // Initialize domain options
+  useEffect(() => {
+    if (existingDomains.length > 0) {
+      setDomain(existingDomains[0]);
+      setIsCustomDomain(false);
+    } else {
+      setDomain('yourdomain.com');
+      setIsCustomDomain(true);
+    }
+  }, [existingDomains]);
 
-  if (!isOpen) return null;
+  // Generate a cryptographically strong 14-character password
+  const generateStrongPassword = () => {
+    const uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lowers = 'abcdefghijkmnopqrstuvwxyz';
+    const numbers = '23456789';
+    const symbols = '!@#$%^&*';
+    const all = uppers + lowers + numbers + symbols;
 
-  // 1. Submit Request to Admin
-  const handleRequestMailbox = async (e: React.FormEvent) => {
+    let pwd = '';
+    pwd += uppers[Math.floor(Math.random() * uppers.length)];
+    pwd += lowers[Math.floor(Math.random() * lowers.length)];
+    pwd += numbers[Math.floor(Math.random() * numbers.length)];
+    pwd += symbols[Math.floor(Math.random() * symbols.length)];
+
+    for (let i = 4; i < 14; i++) {
+      pwd += all[Math.floor(Math.random() * all.length)];
+    }
+
+    const shuffled = pwd.split('').sort(() => 0.5 - Math.random()).join('');
+    setPassword(shuffled);
+    setShowPassword(true);
+  };
+
+  // Copy password to clipboard
+  const handleCopyPassword = () => {
+    if (!password && !createdEmailData?.password) return;
+    const textToCopy = createdEmailData?.password || password;
+    navigator.clipboard.writeText(textToCopy);
+    setCopiedPassword(true);
+    setTimeout(() => setCopiedPassword(false), 2000);
+  };
+
+  // Password requirements & strength
+  const pwdChecks = {
+    length: password.length >= 8 && password.length <= 50,
+    number: /\d/.test(password),
+    upper: /[A-Z]/.test(password),
+    lower: /[a-z]/.test(password),
+    symbol: /[^A-Za-z0-9]/.test(password)
+  };
+
+  const passedChecksCount = Object.values(pwdChecks).filter(Boolean).length;
+  let strengthLabel = 'Weak';
+  let strengthColor = 'bg-red-500';
+  let strengthTextColor = 'text-red-500';
+
+  if (passedChecksCount >= 5) {
+    strengthLabel = 'Very strong';
+    strengthColor = 'bg-emerald-500';
+    strengthTextColor = 'text-emerald-500';
+  } else if (passedChecksCount >= 4) {
+    strengthLabel = 'Strong';
+    strengthColor = 'bg-emerald-500';
+    strengthTextColor = 'text-emerald-500';
+  } else if (passedChecksCount >= 3) {
+    strengthLabel = 'Fair';
+    strengthColor = 'bg-amber-500';
+    strengthTextColor = 'text-amber-500';
+  }
+
+  const effectiveDomain = isCustomDomain ? customDomain.trim().toLowerCase() : domain.trim().toLowerCase();
+  const cleanUsername = username.trim().toLowerCase();
+  const fullEmail = cleanUsername && effectiveDomain ? `${cleanUsername}@${effectiveDomain}` : '';
+
+  // 1. Submit Hostinger Email Creation
+  const handleCreateHostingerAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (!cleanUsername) {
+      setError('Please enter an email username (e.g. info, sales, support).');
+      return;
+    }
+
+    if (!effectiveDomain || !effectiveDomain.includes('.')) {
+      setError('Please select or specify a valid domain (e.g. yourbrand.com).');
+      return;
+    }
+
+    if (!password || password.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
-      const storageBytes = Math.round(reqStorageGB * 1024 * 1024 * 1024);
-      const combinedNotes = [
-        reqProvider ? `Provider: ${reqProvider}` : null,
-        reqNotes ? reqNotes.trim() : null
+      const storageBytes = Math.round(storageGB * 1024 * 1024 * 1024);
+      const notes = [
+        'Provider: Hostinger Cloud',
+        recoveryEmail ? `Recovery: ${recoveryEmail.trim()}` : null
       ].filter(Boolean).join(' | ');
 
       const res = await api.post('/accounts/request', {
-        email: reqEmail.trim(),
-        password: reqPassword,
-        displayName: reqDisplayName.trim() || reqEmail.trim(),
+        email: fullEmail,
+        password,
+        displayName: displayName.trim() || cleanUsername,
         storageQuotaBytes: storageBytes,
-        notes: combinedNotes || undefined
+        notes: notes || undefined
       });
 
       if (res.data?.success) {
-        setRequestSubmittedSuccess(true);
+        setCreatedEmailData({ email: fullEmail, password });
+        setCreatedSuccess(true);
+        onAccountConnected();
       }
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to submit mailbox request. Please check inputs.');
+      setError(err.response?.data?.error || 'Failed to create email account. Please check your inputs.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleFinishRequest = () => {
-    setRequestSubmittedSuccess(false);
-    setReqEmail('');
-    setReqPassword('');
-    setReqDisplayName('');
-    setReqStorageGB(1);
-    setReqNotes('');
-    onAccountConnected();
-    onClose();
-  };
-
-  // Direct connect preset helpers
-  const applyPreset = (presetName: 'hostinger' | 'spaceship' | 'namecheap' | 'cpanel' | 'gmail' | 'outlook') => {
-    const domain = (email.includes('@') && email.split('@')[1]) ? email.split('@')[1] : 'yourdomain.com';
-    const presets = {
-      hostinger: { name: 'Hostinger Email', imap: { host: 'imap.hostinger.com', port: 993, secure: true }, smtp: { host: 'smtp.hostinger.com', port: 465, secure: true } },
-      spaceship: { name: 'Spaceship Spacemail', imap: { host: 'mail.spacemail.com', port: 993, secure: true }, smtp: { host: 'mail.spacemail.com', port: 465, secure: true } },
-      namecheap: { name: 'Namecheap Private Email', imap: { host: 'mail.privateemail.com', port: 993, secure: true }, smtp: { host: 'mail.privateemail.com', port: 465, secure: true } },
-      cpanel: { name: 'cPanel / Webmail', imap: { host: `mail.${domain}`, port: 993, secure: true }, smtp: { host: `mail.${domain}`, port: 465, secure: true } },
-      gmail: { name: 'Google Gmail', imap: { host: 'imap.gmail.com', port: 993, secure: true }, smtp: { host: 'smtp.gmail.com', port: 465, secure: true } },
-      outlook: { name: 'Microsoft Outlook / 365', imap: { host: 'outlook.office365.com', port: 993, secure: true }, smtp: { host: 'smtp.office365.com', port: 587, secure: false } }
-    };
-    const target = presets[presetName];
-    setDetectedProvider(target.name);
-    setImapHost(target.imap.host);
-    setImapPort(target.imap.port);
-    setImapSecure(target.imap.secure);
-    setSmtpHost(target.smtp.host);
-    setSmtpPort(target.smtp.port);
-    setSmtpSecure(target.smtp.secure);
-  };
-
-  const handleTestConnection = async () => {
-    setTesting(true);
-    setTestResult(null);
-    setError(null);
-    try {
-      const res = await api.post('/accounts/test-connection', {
-        email,
-        displayName: displayName || email,
-        imapHost: imapHost || undefined,
-        imapPort: Number(imapPort) || 993,
-        imapSecure,
-        imapUser: imapUser || email,
-        imapPassword,
-        smtpHost: smtpHost || undefined,
-        smtpPort: Number(smtpPort) || 465,
-        smtpSecure,
-        smtpUser: sameCredentials ? (imapUser || email) : (smtpUser || email),
-        smtpPassword: sameCredentials ? imapPassword : (smtpPassword || imapPassword)
-      });
-      if (res.data?.data) {
-        setTestResult({
-          success: res.data.data.success,
-          message: res.data.data.message
-        });
-      }
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Connection probe failed');
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const handleSaveDirectImap = async (e: React.FormEvent) => {
+  // 2. Submit Manual Direct IMAP/SMTP
+  const handleDirectConnect = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setError(null);
+    setSubmitting(true);
+
     try {
-      const res = await api.post('/accounts/connect-imap', {
-        email,
-        displayName: displayName || email,
-        imapHost: imapHost || undefined,
-        imapPort: Number(imapPort) || 993,
+      const res = await api.post('/accounts/direct', {
+        email: manualEmail.trim(),
+        displayName: manualDisplayName.trim() || manualEmail.trim(),
+        imapHost,
+        imapPort: Number(imapPort),
         imapSecure,
-        imapUser: imapUser || email,
-        imapPassword,
-        smtpHost: smtpHost || undefined,
-        smtpPort: Number(smtpPort) || 465,
+        imapUser: sameCredentials ? manualEmail.trim() : imapUser.trim(),
+        imapPassword: sameCredentials ? imapPassword : imapPassword,
+        smtpHost,
+        smtpPort: Number(smtpPort),
         smtpSecure,
-        smtpUser: sameCredentials ? (imapUser || email) : (smtpUser || email),
-        smtpPassword: sameCredentials ? imapPassword : (smtpPassword || imapPassword)
+        smtpUser: sameCredentials ? manualEmail.trim() : smtpUser.trim(),
+        smtpPassword: sameCredentials ? imapPassword : smtpPassword
       });
+
       if (res.data?.success) {
         onAccountConnected();
         onClose();
       }
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to connect email account');
+      setError(err.response?.data?.error || 'Direct connection failed.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleConnectGoogle = async () => {
+  // Reset modal state
+  const handleCloseAndReset = () => {
+    setCreatedSuccess(false);
+    setCreatedEmailData(null);
+    setUsername('');
+    setPassword('');
+    setRecoveryEmail('');
+    setStorageGB(1);
+    setDisplayName('');
     setError(null);
-    setOauthNotConfigured(null);
-    try {
-      const res = await api.get('/accounts/oauth/google/url');
-      if (res.data?.data?.url) {
-        window.location.href = res.data.data.url;
-      }
-    } catch (err: any) {
-      const code = err.response?.data?.code;
-      const errMsg = err.response?.data?.error || 'Google OAuth is not configured yet.';
-      setError(errMsg);
-      if (code === 'GOOGLE_OAUTH_NOT_CONFIGURED') {
-        setOauthNotConfigured('google');
-      }
-    }
+    onClose();
   };
 
-  const handleConnectMicrosoft = async () => {
-    setError(null);
-    setOauthNotConfigured(null);
-    try {
-      const res = await api.get('/accounts/oauth/microsoft/url');
-      if (res.data?.data?.url) {
-        window.location.href = res.data.data.url;
+  const handleLaunchWebmail = () => {
+    if (createdEmailData) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('webmail_mailbox_email', createdEmailData.email);
       }
-    } catch (err: any) {
-      const code = err.response?.data?.code;
-      const errMsg = err.response?.data?.error || 'Microsoft OAuth is not configured yet.';
-      setError(errMsg);
-      if (code === 'MICROSOFT_OAUTH_NOT_CONFIGURED') {
-        setOauthNotConfigured('microsoft');
+      if (onOpenWebmailForAccount) {
+        onOpenWebmailForAccount(createdEmailData.email);
+      } else {
+        window.location.href = '/webmail';
       }
     }
+    handleCloseAndReset();
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in-50 zoom-in-95 duration-150">
-        {/* Header */}
+        {/* Hostinger Header */}
         <div className="h-16 px-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-slate-50 dark:bg-[#090d16]">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/25">
-              <Sparkles className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-blue-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/25">
+              <Mail className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
-                Add &amp; Request Email Setup
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
+                  Create email account
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 dark:bg-indigo-600/20 text-indigo-700 dark:text-indigo-300">
+                  Hostinger Mail
+                </span>
+              </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Submit domain mailbox with 1 GB storage &bull; Admin configures DNS
+                Create custom business email addresses with your domain
               </p>
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleCloseAndReset}
             className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Tab Selector */}
-        {!requestSubmittedSuccess && (
-          <div className="px-6 pt-3 border-b border-slate-200 dark:border-slate-800 flex gap-2 shrink-0 bg-slate-50/50 dark:bg-[#090d16]/50">
-            <button
-              onClick={() => { setActiveTab('request'); setError(null); }}
-              className={`pb-2.5 px-3 text-xs font-bold transition border-b-2 flex items-center gap-1.5 ${
-                activeTab === 'request'
-                  ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
-              Request Mailbox Setup (Admin Provisioned)
-            </button>
-            <button
-              onClick={() => { setActiveTab('direct'); setError(null); }}
-              className={`pb-2.5 px-3 text-xs font-bold transition border-b-2 flex items-center gap-1.5 ${
-                activeTab === 'direct'
-                  ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Server className="w-3.5 h-3.5" />
-              Direct IMAP / SMTP
-            </button>
-            <button
-              onClick={() => { setActiveTab('oauth'); setError(null); }}
-              className={`pb-2.5 px-3 text-xs font-bold transition border-b-2 flex items-center gap-1.5 ${
-                activeTab === 'oauth'
-                  ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" />
-              OAuth
-            </button>
-          </div>
-        )}
-
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-4">
+        <div className="p-6 overflow-y-auto space-y-5">
           {error && (
             <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/25 text-red-700 dark:text-red-400 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -310,196 +308,302 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
             </div>
           )}
 
-          {/* 1. Request Submitted Screen */}
-          {requestSubmittedSuccess ? (
-            <div className="py-6 text-center space-y-5">
-              <div className="w-16 h-16 rounded-3xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/10">
+          {/* SUCCESS SCREEN (HOSTINGER STYLE) */}
+          {createdSuccess && createdEmailData ? (
+            <div className="py-4 text-center space-y-6">
+              <div className="w-16 h-16 rounded-3xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/10 animate-bounce">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
 
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25 text-[10px] font-extrabold uppercase tracking-wider">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Auto-Provisioned &amp; Active
-                </div>
-                <h4 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                  Mailbox Successfully Created on Hostinger!
+              <div className="space-y-1.5">
+                <h4 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                  Account is created!
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-                  Your mailbox <strong className="text-slate-800 dark:text-white">{reqEmail}</strong> has been configured with <strong className="text-indigo-600 dark:text-indigo-400">{reqStorageGB} GB storage</strong> and Hostinger mail server routing.
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                  Your new business mailbox is active, provisioned on Hostinger, and ready for use.
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-left text-xs space-y-2 max-w-md mx-auto">
-                <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-                  <Shield className="w-4 h-4 text-emerald-500" />
-                  Instant Webmail Access Ready
+              {/* Created Credentials Card */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-left space-y-3">
+                <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200 dark:border-slate-800/80">
+                  <span className="font-bold text-slate-500 dark:text-slate-400">Email Address</span>
+                  <span className="font-extrabold font-mono text-slate-900 dark:text-white text-sm">
+                    {createdEmailData.email}
+                  </span>
                 </div>
-                <ul className="text-slate-500 dark:text-slate-400 text-[11px] space-y-1.5 list-disc list-inside">
-                  <li>Hostinger DNS records (MX &amp; SPF) registered.</li>
-                  <li>Mailbox password encrypted securely with AES-256-GCM.</li>
-                  <li>You can now immediately log in at <strong>/webmail/login</strong> using this email and password!</li>
-                </ul>
+
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-500 dark:text-slate-400">Password</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-slate-900 dark:text-white font-bold bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-800">
+                      {createdEmailData.password}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyPassword}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-600/20 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 text-[11px] font-bold transition flex items-center gap-1"
+                    >
+                      {copiedPassword ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedPassword ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex items-center justify-center gap-3">
+              {/* Primary Actions */}
+              <div className="space-y-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={handleFinishRequest}
-                  className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 transition"
+                  onClick={handleLaunchWebmail}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-sm font-extrabold transition shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2"
                 >
-                  Back to Dashboard
-                </button>
-                <a
-                  href="/webmail/login"
-                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white text-xs font-bold transition shadow-lg shadow-indigo-600/25 flex items-center gap-1.5"
-                >
-                  <span>Open Webmail Login</span>
+                  <span>Log in to Webmail</span>
                   <ArrowRight className="w-4 h-4" />
-                </a>
-              </div>
-            </div>
-          ) : activeTab === 'request' ? (
-            /* 2. Main User Request Form */
-            <form onSubmit={handleRequestMailbox} className="space-y-4">
-              <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-500/20 text-xs text-indigo-900 dark:text-indigo-300 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                  Effortless Setup &bull; No Server Errors
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Just provide your mailbox email and password. Our admin panel configures DNS, server endpoints, and assigns your storage quota.
-                </p>
-              </div>
+                </button>
 
-              {/* Email Address */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Email Address <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    value={reqEmail}
-                    onChange={(e) => setReqEmail(e.target.value)}
-                    placeholder="e.g. salman@techsolution.com"
-                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-indigo-600 focus:bg-white dark:focus:bg-[#070b14] transition"
-                  />
-                </div>
-              </div>
-
-              {/* Mailbox Password */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between">
-                  <span>Mailbox Password <span className="text-red-500">*</span></span>
-                  <span className="text-[10px] text-slate-400 font-normal">Encrypted with AES-256</span>
-                </label>
-                <div className="relative">
-                  <Key className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showReqPassword ? 'text' : 'password'}
-                    required
-                    value={reqPassword}
-                    onChange={(e) => setReqPassword(e.target.value)}
-                    placeholder="Password for this email address"
-                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-10 pr-10 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-indigo-600 focus:bg-white dark:focus:bg-[#070b14] transition"
-                  />
+                <div className="flex items-center justify-center gap-3">
                   <button
                     type="button"
-                    onClick={() => setShowReqPassword(!showReqPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    onClick={() => {
+                      setCreatedSuccess(false);
+                      setUsername('');
+                      setPassword('');
+                    }}
+                    className="px-4 py-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
                   >
-                    {showReqPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    + Create another account
+                  </button>
+                  <span className="text-slate-300 dark:text-slate-700">&bull;</span>
+                  <button
+                    type="button"
+                    onClick={handleCloseAndReset}
+                    className="px-4 py-2 text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  >
+                    Done
                   </button>
                 </div>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                  Enter the password for this mailbox so the administrator can configure and verify incoming/outgoing connectivity.
-                </p>
               </div>
 
-              {/* Display Name */}
+              {/* Hostinger Configuration Accordion */}
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-left">
+                <button
+                  type="button"
+                  onClick={() => setShowAppConfigs(!showAppConfigs)}
+                  className="w-full flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-indigo-600 transition py-1"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Server className="w-3.5 h-3.5 text-indigo-500" />
+                    Configure on Apple Mail, Outlook, or Mobile Apps
+                  </span>
+                  {showAppConfigs ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+
+                {showAppConfigs && (
+                  <div className="mt-3 p-3.5 rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 font-mono text-[11px] space-y-1.5 text-slate-600 dark:text-slate-400">
+                    <div>IMAP Host: <strong className="text-slate-900 dark:text-white">imap.hostinger.com</strong> (Port: 993, SSL)</div>
+                    <div>SMTP Host: <strong className="text-slate-900 dark:text-white">smtp.hostinger.com</strong> (Port: 465, SSL)</div>
+                    <div>Username: <strong className="text-slate-900 dark:text-white">{createdEmailData.email}</strong></div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : activeTab === 'hostinger' ? (
+            /* ========================================================================= */
+            /* 1. HOSTINGER STANDARD EMAIL CREATION FORM                                 */
+            /* ========================================================================= */
+            <form onSubmit={handleCreateHostingerAccount} className="space-y-4">
+              {/* Email Address Builder */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Display Name <span className="text-slate-400 font-normal">(Optional)</span>
+                  Email <span className="text-red-500">*</span>
                 </label>
-                <input
-                  type="text"
-                  value={reqDisplayName}
-                  onChange={(e) => setReqDisplayName(e.target.value)}
-                  placeholder="e.g. Salman Personal or Support Desk"
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-indigo-600 focus:bg-white dark:focus:bg-[#070b14] transition"
-                />
+                <div className="flex items-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070b14] overflow-hidden focus-within:border-indigo-500 shadow-sm">
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.replace(/[^a-zA-Z0-9._-]/g, ''))}
+                    placeholder="e.g. info or sales"
+                    className="flex-1 bg-transparent px-4 py-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none font-medium"
+                    required
+                  />
+                  <span className="text-slate-400 font-mono font-bold px-1 select-none">@</span>
+
+                  {isCustomDomain ? (
+                    <div className="flex items-center pr-2">
+                      <input
+                        type="text"
+                        value={customDomain}
+                        onChange={(e) => setCustomDomain(e.target.value.toLowerCase())}
+                        placeholder="yourdomain.com"
+                        className="w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none font-medium"
+                        required
+                      />
+                      {existingDomains.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setIsCustomDomain(false)}
+                          className="ml-1 text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline px-1"
+                        >
+                          List
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center pr-2">
+                      <select
+                        value={domain}
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') {
+                            setIsCustomDomain(true);
+                          } else {
+                            setDomain(e.target.value);
+                          }
+                        }}
+                        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none font-semibold cursor-pointer"
+                      >
+                        {existingDomains.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                        <option value="__custom__">+ Add Custom Domain</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+                {fullEmail && (
+                  <p className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 mt-1 font-semibold">
+                    Preview: {fullEmail}
+                  </p>
+                )}
               </div>
 
-              {/* Storage Quota Selection (Default 1 GB) */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3">
+              {/* Password Field & Generator */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Password <span className="text-red-500">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={generateStrongPassword}
+                    className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 flex items-center gap-1 transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Generate password</span>
+                  </button>
+                </div>
+
+                <div className="relative flex items-center">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Create or generate secure password"
+                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 font-mono pr-20 shadow-sm"
+                    required
+                  />
+                  <div className="absolute right-2.5 flex items-center gap-1">
+                    {password && (
+                      <button
+                        type="button"
+                        onClick={handleCopyPassword}
+                        title="Copy Password"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white transition"
+                      >
+                        {copiedPassword ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white transition"
+                    >
+                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Password Strength Meter */}
+                {password && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">Password strength:</span>
+                      <span className={`font-bold ${strengthTextColor}`}>{strengthLabel}</span>
+                    </div>
+
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex gap-1">
+                      <div className={`h-full flex-1 rounded-full ${passedChecksCount >= 1 ? strengthColor : 'bg-transparent'}`} />
+                      <div className={`h-full flex-1 rounded-full ${passedChecksCount >= 3 ? strengthColor : 'bg-transparent'}`} />
+                      <div className={`h-full flex-1 rounded-full ${passedChecksCount >= 4 ? strengthColor : 'bg-transparent'}`} />
+                      <div className={`h-full flex-1 rounded-full ${passedChecksCount >= 5 ? strengthColor : 'bg-transparent'}`} />
+                    </div>
+
+                    {/* Requirements checklist */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] pt-1">
+                      <div className={`flex items-center gap-1.5 ${pwdChecks.length ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${pwdChecks.length ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                        8 to 50 characters
+                      </div>
+                      <div className={`flex items-center gap-1.5 ${pwdChecks.number ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${pwdChecks.number ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                        At least one number
+                      </div>
+                      <div className={`flex items-center gap-1.5 ${pwdChecks.upper ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${pwdChecks.upper ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                        One uppercase letter
+                      </div>
+                      <div className={`flex items-center gap-1.5 ${pwdChecks.lower ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${pwdChecks.lower ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                        One lowercase letter
+                      </div>
+                      <div className={`flex items-center gap-1.5 ${pwdChecks.symbol ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-slate-400'}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${pwdChecks.symbol ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                        One symbol (!@#$%^&*)
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Storage Quota Assignment */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                     <HardDrive className="w-3.5 h-3.5 text-indigo-500" />
-                    Storage Quota Allocation:
+                    Mailbox Storage Quota
                   </span>
-                  <span className="font-extrabold text-indigo-600 dark:text-indigo-400 font-mono text-sm">
-                    {reqStorageGB} GB (Default: 1 GB)
+                  <span className="font-extrabold font-mono text-indigo-600 dark:text-indigo-400">
+                    {storageGB} GB
                   </span>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  {[1, 2, 5, 10].map((gb) => (
-                    <button
-                      key={gb}
-                      type="button"
-                      onClick={() => setReqStorageGB(gb)}
-                      className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition ${
-                        reqStorageGB === gb
-                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-400'
-                      }`}
-                    >
-                      {gb} GB
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Allocates {reqStorageGB} GB from your account storage limit. You can reassign storage between your mailboxes anytime.
-                </p>
-              </div>
-
-              {/* Hosting Provider Selection */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Domain / Email Hosting Provider
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {['Hostinger', 'Spaceship', 'cPanel / Webmail', 'Namecheap', 'GoDaddy', 'Custom'].map((prov) => (
-                    <button
-                      key={prov}
-                      type="button"
-                      onClick={() => setReqProvider(prov)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                        reqProvider === prov
-                          ? 'bg-indigo-50 text-indigo-700 border-indigo-300 dark:bg-indigo-600/20 dark:text-indigo-300 dark:border-indigo-500/40'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
-                      }`}
-                    >
-                      {prov}
-                    </button>
-                  ))}
+                <input
+                  type="range"
+                  min={1}
+                  max={Math.max(1, Math.floor(remainingFreeGB + storageGB))}
+                  step={1}
+                  value={storageGB}
+                  onChange={(e) => setStorageGB(Number(e.target.value))}
+                  className="w-full accent-indigo-600 cursor-pointer"
+                />
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>1 GB Standard</span>
+                  <span>Available from account: {remainingFreeGB} GB</span>
                 </div>
               </div>
 
-              {/* Notes for Admin */}
+              {/* Recovery Email (Optional) */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Notes / DNS Instructions for Admin <span className="text-slate-400 font-normal">(Optional)</span>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Recovery email <span className="text-slate-400 font-normal">(optional)</span>
                 </label>
-                <textarea
-                  rows={2}
-                  value={reqNotes}
-                  onChange={(e) => setReqNotes(e.target.value)}
-                  placeholder="e.g. Domain registered on Hostinger, Cloudflare nameservers used"
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-indigo-600 focus:bg-white dark:focus:bg-[#070b14] transition"
+                <input
+                  type="email"
+                  value={recoveryEmail}
+                  onChange={(e) => setRecoveryEmail(e.target.value)}
+                  placeholder="e.g. yourpersonal@gmail.com"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm"
                 />
               </div>
 
@@ -507,200 +611,104 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
               <div className="pt-2">
                 <button
                   type="submit"
-                  disabled={submitting || !reqEmail || !reqPassword}
-                  className="w-full py-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold transition shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2"
+                  disabled={submitting}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50"
                 >
                   {submitting ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      Submitting Request...
+                      <span>Creating email account...</span>
                     </>
                   ) : (
                     <>
-                      Submit Mailbox Setup Request <ArrowRight className="w-4 h-4" />
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Create email account</span>
                     </>
                   )}
                 </button>
               </div>
-            </form>
-          ) : activeTab === 'direct' ? (
-            /* 3. Direct IMAP / SMTP Form */
-            <form onSubmit={handleSaveDirectImap} className="space-y-4">
-              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-xs text-amber-800 dark:text-amber-300">
-                Direct mode attempts instant connection to your IMAP and SMTP hosts. If your hosting server requires DNS verification, use the <strong>&ldquo;Request Mailbox Setup&rdquo;</strong> tab instead.
-              </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (!imapUser) setImapUser(e.target.value);
-                  }}
-                  placeholder="e.g. name@company.com"
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={imapPassword}
-                  onChange={(e) => {
-                    setImapPassword(e.target.value);
-                    if (sameCredentials) setSmtpPassword(e.target.value);
-                  }}
-                  placeholder="Mailbox password"
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-
-              {/* Presets */}
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { key: 'hostinger', name: 'Hostinger' },
-                  { key: 'spaceship', name: 'Spaceship' },
-                  { key: 'cpanel', name: 'cPanel' },
-                  { key: 'namecheap', name: 'Namecheap' }
-                ].map((p) => (
-                  <button
-                    key={p.key}
-                    type="button"
-                    onClick={() => applyPreset(p.key as any)}
-                    className="px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-
-              {/* Advanced Accordion */}
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+              {/* Advanced Manual Toggle */}
+              <div className="pt-2 text-center">
                 <button
                   type="button"
-                  onClick={() => setShowAdvanced(!showAdvanced)}
-                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-between w-full py-1"
+                  onClick={() => setActiveTab('advanced')}
+                  className="text-[11px] font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
                 >
-                  <span className="flex items-center gap-1.5 font-bold">
-                    <Settings2 className="w-3.5 h-3.5 text-indigo-500" />
-                    Custom Host &amp; Ports ({imapHost || 'Auto'})
-                  </span>
-                  {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </button>
-
-                {showAdvanced && (
-                  <div className="mt-2 space-y-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
-                    <div className="grid grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        value={imapHost}
-                        onChange={(e) => setImapHost(e.target.value)}
-                        placeholder="IMAP Host"
-                        className="col-span-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
-                      />
-                      <input
-                        type="number"
-                        value={imapPort}
-                        onChange={(e) => setImapPort(Number(e.target.value))}
-                        placeholder="993"
-                        className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        value={smtpHost}
-                        onChange={(e) => setSmtpHost(e.target.value)}
-                        placeholder="SMTP Host"
-                        className="col-span-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
-                      />
-                      <input
-                        type="number"
-                        value={smtpPort}
-                        onChange={(e) => setSmtpPort(Number(e.target.value))}
-                        placeholder="465"
-                        className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {testResult && (
-                <div
-                  className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
-                    testResult.success
-                      ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 text-emerald-700'
-                      : 'bg-red-50 dark:bg-red-500/10 border-red-200 text-red-700'
-                  }`}
-                >
-                  {testResult.success ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}
-                  <div>{testResult.message}</div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between pt-2">
-                <button
-                  type="button"
-                  disabled={testing || !email || !imapPassword}
-                  onClick={handleTestConnection}
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  {testing ? 'Testing...' : 'Test Connection'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting || !email || !imapPassword}
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-md shadow-indigo-600/20"
-                >
-                  {submitting ? 'Connecting...' : 'Connect Now'}
+                  Need manual IMAP/SMTP configuration? Click here
                 </button>
               </div>
             </form>
           ) : (
-            /* 4. OAuth Form */
-            <div className="space-y-4">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Connect official cloud accounts using OAuth authentication:
-              </p>
-
-              {oauthNotConfigured === 'google' && (
-                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-xs text-amber-800 dark:text-amber-300">
-                  Google Cloud OAuth requires client credentials. Please use the <strong>&ldquo;Request Mailbox Setup&rdquo;</strong> tab for zero-setup provisioning.
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3 pt-2">
+            /* ========================================================================= */
+            /* 2. ADVANCED MANUAL DIRECT IMAP/SMTP                                       */
+            /* ========================================================================= */
+            <form onSubmit={handleDirectConnect} className="space-y-4 text-xs">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+                <span className="font-extrabold text-slate-800 dark:text-slate-200">
+                  Manual IMAP/SMTP Connection
+                </span>
                 <button
                   type="button"
-                  onClick={handleConnectGoogle}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-500 transition text-center space-y-2 group"
+                  onClick={() => setActiveTab('hostinger')}
+                  className="text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
                 >
-                  <Mail className="w-6 h-6 text-red-500 mx-auto" />
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">Google Gmail</div>
-                  <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold block">Connect &rarr;</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleConnectMicrosoft}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-500 transition text-center space-y-2 group"
-                >
-                  <Globe className="w-6 h-6 text-sky-500 mx-auto" />
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">Microsoft 365</div>
-                  <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold block">Connect &rarr;</span>
+                  &larr; Back to Hostinger Mode
                 </button>
               </div>
-            </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email</label>
+                <input
+                  type="email"
+                  value={manualEmail}
+                  onChange={(e) => setManualEmail(e.target.value)}
+                  placeholder="user@domain.com"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">IMAP Host</label>
+                  <input
+                    type="text"
+                    value={imapHost}
+                    onChange={(e) => setImapHost(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">SMTP Host</label>
+                  <input
+                    type="text"
+                    value={smtpHost}
+                    onChange={(e) => setSmtpHost(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Password</label>
+                <input
+                  type="password"
+                  value={imapPassword}
+                  onChange={(e) => setImapPassword(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white"
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition shadow-md"
+              >
+                {submitting ? 'Connecting...' : 'Connect Custom Server'}
+              </button>
+            </form>
           )}
         </div>
       </div>

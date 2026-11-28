@@ -26,7 +26,9 @@ const envSchema = z.object({
   GOOGLE_REDIRECT_URI: z.string().optional().default(''),
   MICROSOFT_CLIENT_ID: z.string().optional().default(''),
   MICROSOFT_CLIENT_SECRET: z.string().optional().default(''),
-  MICROSOFT_REDIRECT_URI: z.string().optional().default('')
+  MICROSOFT_REDIRECT_URI: z.string().optional().default(''),
+  HOSTINGER_API_TOKEN: z.string().optional().default(''),
+  HOSTINGER_API_URL: z.string().optional().default('https://api.hostinger.com/v1')
 });
 
 const parsed = envSchema.safeParse(process.env);

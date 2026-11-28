@@ -440,6 +440,8 @@ export default function InboxPage() {
     return Array.from(new Set(accounts.map((a) => a.email.split('@')[1]).filter(Boolean)));
   }, [accounts]);
 
+  const primaryDomain = userDomains[0] || (user?.email?.split('@')[1]) || 'yourdomain.com';
+
   return (
     <div className="flex flex-col h-screen w-screen bg-slate-50 dark:bg-[#070a13] text-slate-800 dark:text-slate-100 overflow-hidden font-sans select-none transition-colors duration-200">
       {/* GLOBAL NAVBAR */}
@@ -541,26 +543,43 @@ export default function InboxPage() {
       <div className="flex-1 overflow-hidden flex flex-col">
         {viewMode === 'manager' ? (
           /* ========================================================================= */
-          /* 1. MAILBOX & STORAGE DASHBOARD PANEL (USER ASKED FOR THIS DEDICATED PANEL) */
+          /* 1. HOSTINGER EMAIL ACCOUNTS & STORAGE MANAGEMENT DASHBOARD               */
           /* ========================================================================= */
           <div className="flex-1 overflow-y-auto p-4 sm:p-8 max-w-7xl mx-auto w-full space-y-6">
-            {/* Top Banner: Greeting & Create New Mail Call to Action */}
-            <div className="p-6 md:p-8 rounded-3xl bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-950 text-white shadow-2xl relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border border-indigo-500/20">
-              <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+            {/* Hostinger Breadcrumbs */}
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
+                <Globe className="w-3.5 h-3.5" /> Emails
+              </span>
+              <span>&gt;</span>
+              <span className="text-slate-800 dark:text-slate-200 font-bold">{primaryDomain}</span>
+              <span>&gt;</span>
+              <span>Manage email accounts</span>
+            </div>
+
+            {/* Hostinger Domain Management Hero Card */}
+            <div className="p-6 md:p-8 rounded-3xl bg-gradient-to-br from-purple-900 via-indigo-950 to-slate-950 text-white shadow-2xl relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border border-indigo-500/20">
+              <div className="absolute top-0 right-0 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
 
               <div className="space-y-2 z-10">
-                <span className="px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" /> User Mailbox Manager
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" /> Hostinger Cloud Mail
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-extrabold inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    Domain Connected &amp; Live
+                  </span>
+                </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  Welcome, {user?.name || user?.email?.split('@')[0]}!
+                  {primaryDomain}
                 </h1>
                 <p className="text-xs sm:text-sm text-indigo-200/80 max-w-xl leading-relaxed">
-                  Manage your business email accounts, view storage usage, and create new mailboxes with 1 GB default storage.
+                  Business mailboxes routed through Hostinger mail servers. Inbound/outbound emails are securely stored in your high-capacity local platform vault.
                 </p>
               </div>
 
-              {/* PRIMARY ACTIONS: DOMAIN DNS & CREATE NEW MAIL */}
+              {/* PRIMARY ACTIONS: CREATE EMAIL ACCOUNT & DOMAIN DNS */}
               <div className="flex flex-wrap items-center gap-2.5 z-10 shrink-0">
                 <button
                   type="button"
@@ -568,16 +587,16 @@ export default function InboxPage() {
                   className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur border border-white/20 text-white text-xs font-bold transition flex items-center gap-2 shadow-lg"
                 >
                   <Globe className="w-4 h-4 text-sky-300" />
-                  <span>Domain DNS &amp; Hostinger</span>
+                  <span>DNS &amp; Hostinger Settings</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsConnectModalOpen(true)}
-                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-500 hover:from-blue-400 hover:to-violet-400 text-white text-sm font-extrabold transition shadow-xl shadow-indigo-500/30 flex items-center gap-2.5 active:scale-[0.98]"
+                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-sm font-extrabold transition shadow-xl shadow-purple-600/30 flex items-center gap-2.5 active:scale-[0.98]"
                 >
                   <Plus className="w-5 h-5 stroke-[2.5]" />
-                  <span>Create New Mail</span>
+                  <span>Create email account</span>
                 </button>
               </div>
             </div>
@@ -735,24 +754,29 @@ export default function InboxPage() {
                     return (
                       <div
                         key={acc.id}
-                        className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border transition shadow-sm ${
+                        onClick={() => {
+                          if (acc.status === 'ACTIVE') {
+                            openWebmailForAccount(acc);
+                          }
+                        }}
+                        className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border transition-all duration-200 shadow-sm cursor-pointer group hover:border-indigo-500/50 hover:shadow-lg ${
                           acc.status === 'PENDING_SETUP'
                             ? 'border-amber-200 dark:border-amber-500/25'
                             : acc.status === 'REJECTED'
                             ? 'border-red-200 dark:border-red-500/25'
-                            : 'border-slate-200 dark:border-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700'
+                            : 'border-slate-200 dark:border-slate-800/80 hover:bg-slate-50/50 dark:hover:bg-[#0e1626]/50'
                         }`}
                       >
                         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
                           {/* Left: Email Details & Status */}
                           <div className="flex items-start gap-3.5 flex-1 min-w-0">
-                            <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-600/20 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center shrink-0 shadow-sm mt-0.5">
-                              <Mail className="w-5 h-5" />
+                            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-md font-extrabold text-sm uppercase mt-0.5">
+                              {acc.email.substring(0, 2).toUpperCase()}
                             </div>
 
                             <div className="space-y-1 min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white font-mono truncate">
+                                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white font-mono truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
                                   {acc.email}
                                 </h3>
 
@@ -818,11 +842,12 @@ export default function InboxPage() {
                           </div>
 
                           {/* Right: Actions */}
-                          <div className="flex items-center gap-2 w-full lg:w-auto justify-end">
+                          <div className="flex items-center gap-2 w-full lg:w-auto justify-end" onClick={(e) => e.stopPropagation()}>
                             {/* Adjust Storage Button */}
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 if (isEditing) {
                                   setEditingMailboxId(null);
                                 } else {
@@ -840,16 +865,22 @@ export default function InboxPage() {
                             {acc.status === 'ACTIVE' ? (
                               <button
                                 type="button"
-                                onClick={() => openWebmailForAccount(acc)}
-                                className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center gap-1.5"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openWebmailForAccount(acc);
+                                }}
+                                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center gap-1.5 active:scale-95"
                               >
-                                <span>Open Webmail</span>
+                                <span>Webmail</span>
                                 <ArrowUpRight className="w-3.5 h-3.5" />
                               </button>
                             ) : acc.status === 'PENDING_SETUP' ? (
                               <button
                                 type="button"
-                                onClick={fetchAccounts}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  fetchAccounts();
+                                }}
                                 className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 text-xs font-bold transition flex items-center gap-1.5"
                               >
                                 <RefreshCw className="w-3.5 h-3.5" />
@@ -858,7 +889,10 @@ export default function InboxPage() {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => setIsConnectModalOpen(true)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setIsConnectModalOpen(true);
+                                }}
                                 className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30 text-xs font-bold transition"
                               >
                                 Re-submit Request
@@ -1188,6 +1222,14 @@ export default function InboxPage() {
         isOpen={isConnectModalOpen}
         onClose={() => setIsConnectModalOpen(false)}
         onAccountConnected={fetchAccounts}
+        existingDomains={userDomains}
+        remainingFreeGB={remainingFreeGB}
+        onOpenWebmailForAccount={(email) => {
+          const matched = accounts.find((a) => a.email === email);
+          if (matched) {
+            openWebmailForAccount(matched);
+          }
+        }}
       />
 
       <DomainDnsModal
