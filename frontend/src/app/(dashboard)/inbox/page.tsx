@@ -130,6 +130,7 @@ export default function InboxPage() {
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
   const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
+  const [selectedDnsDomain, setSelectedDnsDomain] = useState<string>('');
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeTo, setComposeTo] = useState('');
   const [composeSubject, setComposeSubject] = useState('');
@@ -583,7 +584,10 @@ export default function InboxPage() {
               <div className="flex flex-wrap items-center gap-2.5 z-10 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setIsDnsModalOpen(true)}
+                  onClick={() => {
+                    setSelectedDnsDomain(primaryDomain);
+                    setIsDnsModalOpen(true);
+                  }}
                   className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur border border-white/20 text-white text-xs font-bold transition flex items-center gap-2 shadow-lg"
                 >
                   <Globe className="w-4 h-4 text-sky-300" />
@@ -859,6 +863,22 @@ export default function InboxPage() {
                             >
                               <Sliders className="w-3.5 h-3.5 text-indigo-500" />
                               <span>{isEditing ? 'Cancel' : 'Adjust Storage'}</span>
+                            </button>
+
+                            {/* Domain DNS Records Button */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const dom = acc.email.split('@')[1];
+                                setSelectedDnsDomain(dom);
+                                setIsDnsModalOpen(true);
+                              }}
+                              className="px-3 py-2 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-xs font-bold text-sky-700 dark:text-sky-300 transition flex items-center gap-1.5"
+                              title="View & Add DNS Records for this Domain"
+                            >
+                              <Globe className="w-3.5 h-3.5 text-sky-500" />
+                              <span>DNS Records</span>
                             </button>
 
                             {/* Open Webmail or Check Status */}
@@ -1230,13 +1250,18 @@ export default function InboxPage() {
             openWebmailForAccount(matched);
           }
         }}
+        onOpenDnsForDomain={(dom) => {
+          setIsConnectModalOpen(false);
+          setSelectedDnsDomain(dom);
+          setIsDnsModalOpen(true);
+        }}
       />
 
       <DomainDnsModal
         isOpen={isDnsModalOpen}
         onClose={() => setIsDnsModalOpen(false)}
-        defaultDomain={userDomains[0] || 'yourdomain.com'}
-        domainsList={userDomains}
+        defaultDomain={selectedDnsDomain || primaryDomain}
+        domainsList={userDomains.length > 0 ? userDomains : ['techsolutionor.com']}
       />
 
       <UserStorageModal

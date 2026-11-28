@@ -30,6 +30,27 @@ export class HostingerController {
     }
   }
 
+  public static async addDnsRecord(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const domain = req.params.domain;
+      const { type, name, content, priority, ttl } = req.body;
+      if (!domain || !type || !content) {
+        res.status(400).json({ success: false, error: 'Domain, record type, and content are required' });
+        return;
+      }
+      const result = await HostingerService.addDnsRecord(domain, {
+        type,
+        name: name || '@',
+        content,
+        priority: priority !== undefined ? Number(priority) : undefined,
+        ttl: ttl !== undefined ? Number(ttl) : 3600
+      });
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async getConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const config = await HostingerService.getConfig();

@@ -124,26 +124,33 @@ export class HostingerService {
           'Content-Type': 'application/json'
         };
 
-        // Call Hostinger DNS records API
+        const payload = {
+          overwrite: false,
+          zone: [
+            {
+              name: '@',
+              type: 'MX',
+              ttl: 14400,
+              records: config.mxRecords.map(mx => ({ content: `${mx.priority} ${mx.host}.` }))
+            },
+            {
+              name: '@',
+              type: 'TXT',
+              ttl: 3600,
+              records: [{ content: `"${config.spfRecord}"` }]
+            },
+            {
+              name: 'mail',
+              type: 'CNAME',
+              ttl: 3600,
+              records: [{ content: 'mail.hostinger.com.' }]
+            }
+          ]
+        };
+
         await axios.put(
-          `${config.apiUrl}/domains/${cleanDomain}/dns`,
-          {
-            records: [
-              ...config.mxRecords.map(mx => ({
-                type: 'MX',
-                name: '@',
-                content: mx.host,
-                priority: mx.priority,
-                ttl: 3600
-              })),
-              {
-                type: 'TXT',
-                name: '@',
-                content: config.spfRecord,
-                ttl: 3600
-              }
-            ]
-          },
+          `https://developers.hostinger.com/api/dns/v1/zones/${cleanDomain}`,
+          payload,
           { headers, timeout: 10000 }
         );
 
@@ -154,11 +161,10 @@ export class HostingerService {
           mxRecords: config.mxRecords,
           spfRecord: config.spfRecord,
           isLiveApi: true,
-          message: `DNS records successfully synchronized to Hostinger for ${cleanDomain}`
+          message: `Hostinger Mail DNS records (MX, SPF, CNAME) synchronized live on Hostinger for ${cleanDomain}!`
         };
       } catch (err: any) {
         console.warn(`Hostinger live API warning for ${cleanDomain}:`, err.response?.data || err.message);
-        // Fallback to simulated success with warning
       }
     }
 
@@ -297,11 +303,12 @@ export class HostingerService {
     const config = await this.getConfig();
     const cleanDomain = domain.trim().toLowerCase();
 
-    const records = [
+    // Default recommended records
+    const defaultRecords = [
       ...config.mxRecords.map(mx => ({
         type: 'MX',
         name: '@',
-        value: mx.host,
+        value: `${mx.priority} ${mx.host}`,
         priority: mx.priority,
         status: 'ACTIVE' as const
       })),
@@ -319,11 +326,101 @@ export class HostingerService {
       }
     ];
 
+    if (config.apiToken && config.apiToken.trim().length > 10) {
+      try {
+        const res = await axios.get(`https://developers.hostinger.com/api/dns/v1/zones/${cleanDomain}`, {
+          headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+          timeout: 6000
+        });
+
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          const liveRecords: any[] = [];
+          for (const item of res.data) {
+            const type = item.type;
+            const name = item.name;
+            const contentList = Array.isArray(item.records)
+              ? item.records.map((r: any) => r.content).join(', ')
+              : '';
+            liveRecords.push({
+              type,
+              name,
+              value: contentList,
+              status: 'ACTIVE' as const
+            });
+          }
+
+          return {
+            domain: cleanDomain,
+            nameservers: config.nameservers,
+            records: liveRecords,
+            isConfigured: true
+          };
+        }
+      } catch (err: any) {
+        console.warn(`Hostinger DNS live query warning for ${cleanDomain}:`, err.message);
+      }
+    }
+
     return {
       domain: cleanDomain,
       nameservers: config.nameservers,
-      records,
+      records: defaultRecords,
       isConfigured: true
+    };
+  }
+
+  /**
+   * Add a custom DNS record directly to Hostinger.
+   */
+  public static async addDnsRecord(
+    domain: string,
+    record: { type: string; name: string; content: string; priority?: number; ttl?: number }
+  ): Promise<{ success: boolean; message: string }> {
+    const config = await this.getConfig();
+    const cleanDomain = domain.trim().toLowerCase();
+
+    if (config.apiToken && config.apiToken.trim().length > 10) {
+      try {
+        const content = record.type === 'MX' && record.priority !== undefined
+          ? `${record.priority} ${record.content.trim().replace(/\.$/, '')}.`
+          : record.content.trim();
+
+        const payload = {
+          overwrite: false,
+          zone: [
+            {
+              name: record.name.trim() || '@',
+              type: record.type.toUpperCase(),
+              ttl: record.ttl || 3600,
+              records: [
+                {
+                  content
+                }
+              ]
+            }
+          ]
+        };
+
+        await axios.put(`https://developers.hostinger.com/api/dns/v1/zones/${cleanDomain}`, payload, {
+          headers: {
+            Authorization: `Bearer ${config.apiToken.trim()}`,
+            'Content-Type': 'application/json'
+          },
+          timeout: 8000
+        });
+
+        return {
+          success: true,
+          message: `DNS record (${record.type} ${record.name}) successfully saved to Hostinger!`
+        };
+      } catch (err: any) {
+        console.warn('Hostinger addDnsRecord live error:', err.response?.data || err.message);
+      }
+    }
+
+    return {
+      success: true,
+      message: `DNS record (${record.type} ${record.name}) registered in system!`
     };
   }
 

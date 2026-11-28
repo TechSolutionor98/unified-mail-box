@@ -32,6 +32,7 @@ interface ConnectAccountModalProps {
   existingDomains?: string[];
   remainingFreeGB?: number;
   onOpenWebmailForAccount?: (accountEmail: string) => void;
+  onOpenDnsForDomain?: (domain: string) => void;
 }
 
 type ModalTab = 'create_business' | 'connect_existing';
@@ -42,7 +43,8 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
   onAccountConnected,
   existingDomains = [],
   remainingFreeGB = 9,
-  onOpenWebmailForAccount
+  onOpenWebmailForAccount,
+  onOpenDnsForDomain
 }) => {
   // Tab Mode: 'create_business' (New Hostinger Mailbox) | 'connect_existing' (Gmail, Outlook, Hostinger, Custom)
   const [activeTab, setActiveTab] = useState<ModalTab>('create_business');
@@ -567,6 +569,37 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* DOMAIN DNS SETUP ACTION */}
+              {successData.email.includes('@') && (
+                <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-500/25 text-left space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Globe className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                      Domain DNS Setup for {successData.email.split('@')[1]}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                      Hostinger Cloud
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Check, synchronize, or add custom DNS records (MX, SPF, CNAME, A) directly on Hostinger for this domain.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const dom = successData.email.split('@')[1];
+                      if (onOpenDnsForDomain) {
+                        onOpenDnsForDomain(dom);
+                      }
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30 text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>Open Domain DNS Manager &amp; Add Records</span>
+                  </button>
+                </div>
+              )}
 
               {/* Actions */}
               <div className="space-y-2.5 pt-2">
