@@ -39,6 +39,17 @@ interface ClaimFreeEmailModalProps {
 
 type WizardStep = 'SELECT_DOMAIN' | 'CONFIGURE_MAILBOX' | 'PROVISIONING' | 'SUCCESS';
 
+const PUBLIC_EMAIL_DOMAINS = [
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'ymail.com',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'icloud.com'
+];
+
 export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   isOpen,
   onClose,
@@ -50,8 +61,12 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 }) => {
   const [step, setStep] = useState<WizardStep>('SELECT_DOMAIN');
 
-  // Domains State
-  const [availableDomains, setAvailableDomains] = useState<string[]>(domainsList);
+  // Domains State (Filtered from public email providers)
+  const initialFiltered = useMemo(() => {
+    return domainsList.filter((d) => !PUBLIC_EMAIL_DOMAINS.includes(d.toLowerCase()));
+  }, [domainsList]);
+
+  const [availableDomains, setAvailableDomains] = useState<string[]>(initialFiltered);
   const [selectedDomain, setSelectedDomain] = useState<string>('');
   const [customDomainInput, setCustomDomainInput] = useState<string>('');
   const [isEnteringCustomDomain, setIsEnteringCustomDomain] = useState<boolean>(false);
@@ -85,17 +100,21 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
         const res = await api.get('/hostinger/domains');
         if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
           if (mounted) {
-            const merged = Array.from(new Set([...res.data.data, ...domainsList]));
+            const merged = Array.from(new Set([...res.data.data, ...domainsList]))
+              .filter((d) => !PUBLIC_EMAIL_DOMAINS.includes(d.toLowerCase()));
             setAvailableDomains(merged);
-            if (!selectedDomain) {
+            if (!selectedDomain && merged.length > 0) {
               setSelectedDomain(merged[0]);
             }
           }
         }
       } catch {
-        if (domainsList.length > 0 && !selectedDomain) {
-          setAvailableDomains(domainsList);
-          setSelectedDomain(domainsList[0]);
+        if (domainsList.length > 0) {
+          const filtered = domainsList.filter((d) => !PUBLIC_EMAIL_DOMAINS.includes(d.toLowerCase()));
+          setAvailableDomains(filtered);
+          if (!selectedDomain && filtered.length > 0) {
+            setSelectedDomain(filtered[0]);
+          }
         }
       }
     };
@@ -816,6 +835,28 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
             </div>
           )}
         </div>
+
+        {/* Sticky Footer for Step 1 (Always visible on screen without scrolling) */}
+        {step === 'SELECT_DOMAIN' && (
+          <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090d16] flex items-center justify-between gap-3 shrink-0">
+            <div className="text-xs">
+              <span className="text-slate-400">Selected Domain: </span>
+              <strong className="text-purple-600 dark:text-purple-400 font-mono font-bold">
+                {effectiveDomain || 'Select a domain'}
+              </strong>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDomainSelected}
+              disabled={!effectiveDomain || !effectiveDomain.includes('.')}
+              className="px-6 py-2.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-lg shadow-purple-600/30 flex items-center gap-2 disabled:opacity-50 active:scale-95"
+            >
+              <span>Continue to Mailbox Setup</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
