@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Mail,
   CheckCircle2,
@@ -146,7 +146,29 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [nsVerifyFeedback, setNsVerifyFeedback] = useState<string | null>(null);
   const [nsStatus, setNsStatus] = useState<any>(null);
   const [selectedRegistrar, setSelectedRegistrar] = useState<string>('Other');
-  const [verificationToken, setVerificationToken] = useState<string>('f38396b79c31407e990c74e1d7265a6f');
+  const [verificationToken, setVerificationToken] = useState<string>('');
+  const [fetchingToken, setFetchingToken] = useState<boolean>(false);
+  const [showCustomTokenInput, setShowCustomTokenInput] = useState<boolean>(false);
+  const [customTokenValue, setCustomTokenValue] = useState<string>('');
+
+  // Dynamically fetch verification token and DNS status for domain from Hostinger
+  const fetchDomainVerificationToken = useCallback(async (domainToFetch: string) => {
+    if (!domainToFetch || PUBLIC_EMAIL_DOMAINS.includes(domainToFetch.toLowerCase())) return;
+    setFetchingToken(true);
+    try {
+      const res = await api.get(`/hostinger/dns/${domainToFetch.trim().toLowerCase()}`);
+      if (res.data?.data?.verificationToken) {
+        setVerificationToken(res.data.data.verificationToken);
+      }
+      if (res.data?.data?.isConfigured) {
+        setNsStatus(res.data.data);
+      }
+    } catch (e) {
+      console.warn('Could not dynamically fetch verification token:', e);
+    } finally {
+      setFetchingToken(false);
+    }
+  }, []);
 
   // Set default domain based on user's own domains
   useEffect(() => {
@@ -253,7 +275,10 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     setVerifyingNs(true);
     setNsVerifyFeedback(null);
     try {
-      const res = await api.post('/hostinger/verify-and-onboard', { domain: effectiveDomain });
+      const res = await api.post('/hostinger/verify-and-onboard', {
+        domain: effectiveDomain,
+        customToken: verificationToken
+      });
       const data = res.data?.data;
       setNsStatus(data);
       if (data?.verificationToken) {
@@ -265,7 +290,9 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           setStep('CONFIGURE_MAILBOX');
         }, 1200);
       } else {
-        setNsVerifyFeedback(`⏳ Record not detected yet. DNS changes usually take 5–15 minutes. Rarely, it can take up to 24 hours.`);
+        const txtCount = data?.currentDns?.txt?.length || 0;
+        const mxCount = data?.currentDns?.mx?.length || 0;
+        setNsVerifyFeedback(`⏳ Record not detected yet (Live DNS detected: ${txtCount} TXT, ${mxCount} MX). DNS changes usually take 5–15 minutes. Rarely, it can take up to 24 hours.`);
       }
     } catch (err: any) {
       setNsVerifyFeedback(err.response?.data?.message || err.message || 'Verification check failed. Please try again.');
@@ -336,12 +363,16 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
       const res = await api.post('/hostinger/verify-and-onboard', { domain: effectiveDomain });
       const data = res.data?.data;
       setNsStatus(data);
+      if (data?.verificationToken) {
+        setVerificationToken(data.verificationToken);
+      }
       if (data?.verified) {
         setStep('CONFIGURE_MAILBOX');
       } else {
         setStep('CONNECT_NAMESERVERS');
       }
     } catch {
+      fetchDomainVerificationToken(effectiveDomain);
       setStep('CONNECT_NAMESERVERS');
     } finally {
       setCheckingDomainNs(false);
@@ -759,17 +790,26 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                           <td className="py-3 px-4 font-bold">TXT</td>
                           <td className="py-3 px-4">@</td>
                           <td className="py-3 px-4 font-mono text-[11px]">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate max-w-[160px] sm:max-w-xs">{verificationToken}</span>
-                              <button
-                                type="button"
-                                onClick={() => copyToClipboard(verificationToken, 'txt-token')}
-                                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition shrink-0"
-                                title="Copy Value"
-                              >
-                                {copiedKey === 'txt-token' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                              </button>
-                            </div>
+                            {fetchingToken ? (
+                              <div className="flex items-center gap-2 text-purple-600 dark:text-purple-400">
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                <span className="text-[11px] font-sans">Connecting to Hostinger...</span>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <span className="truncate max-w-[160px] sm:max-w-xs">{verificationToken || 'Resolving...'}</span>
+                                {verificationToken && (
+                                  <button
+                                    type="button"
+                                    onClick={() => copyToClipboard(verificationToken, 'txt-token')}
+                                    className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition shrink-0"
+                                    title="Copy Value"
+                                  >
+                                    {copiedKey === 'txt-token' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-right">3600</td>
                         </tr>
@@ -777,8 +817,51 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                     </table>
                   </div>
 
-                  <p className="text-[11px] text-slate-400 mt-2">
-                    Tip: If you prefer, Hostinger Mail MX records (<code>mx1.hostinger.com</code>) also verify your domain automatically!
+                  {/* Manual custom token entry toggle */}
+                  <div className="mt-2.5 flex items-center justify-between text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomTokenInput(!showCustomTokenInput)}
+                      className="text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1 font-semibold"
+                    >
+                      <span>{showCustomTokenInput ? '▲ Hide manual code entry' : '✏️ Have a custom verification code from Hostinger hPanel? Click to enter'}</span>
+                    </button>
+                    {verificationToken && !fetchingToken && (
+                      <span className="text-slate-400 dark:text-slate-500 font-mono text-[10px]">Hostinger Dynamic Token</span>
+                    )}
+                  </div>
+
+                  {showCustomTokenInput && (
+                    <div className="mt-2 p-2.5 bg-purple-50/70 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-800/40 rounded-xl space-y-1.5">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                        Paste the exact TXT verification hash displayed in your Hostinger hPanel:
+                      </p>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={customTokenValue}
+                          onChange={(e) => setCustomTokenValue(e.target.value)}
+                          placeholder="e.g. f38396b..."
+                          className="flex-1 px-3 py-1.5 text-xs font-mono rounded-lg border border-purple-200 dark:border-purple-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (customTokenValue.trim()) {
+                              setVerificationToken(customTokenValue.trim());
+                              setShowCustomTokenInput(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2.5 leading-relaxed">
+                    <strong>Tip:</strong> Alternatively, adding Hostinger Mail MX records (<code>mx1.hostinger.com</code>, Priority <code>5</code>) directly in your DNS also automatically verifies domain ownership!
                   </p>
                 </div>
               </div>

@@ -115,12 +115,12 @@ export class HostingerController {
 
   public static async verifyAndOnboard(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { domain } = req.body;
+      const { domain, customToken } = req.body;
       if (!domain) {
         res.status(400).json({ success: false, error: 'Domain is required' });
         return;
       }
-      const result = await HostingerService.verifyAndOnboardDomain(domain);
+      const result = await HostingerService.verifyAndOnboardDomain(domain, customToken);
       res.status(200).json({ success: true, data: result });
     } catch (error) {
       next(error);

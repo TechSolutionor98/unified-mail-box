@@ -462,15 +462,19 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                         <td className="py-3 px-4">@</td>
                         <td className="py-3 px-4 font-mono text-[11px]">
                           <div className="flex items-center gap-2">
-                            <span className="truncate max-w-[160px] sm:max-w-xs">{dnsData?.verificationToken || 'f38396b79c31407e990c74e1d7265a6f'}</span>
-                            <button
-                              type="button"
-                              onClick={() => copyToClipboard(dnsData?.verificationToken || 'f38396b79c31407e990c74e1d7265a6f', 'txt-token-dns')}
-                              className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition shrink-0"
-                              title="Copy Value"
-                            >
-                              {copiedKey === 'txt-token-dns' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                            </button>
+                            <span className="truncate max-w-[160px] sm:max-w-xs">
+                              {dnsData?.verificationToken || (loading ? 'Connecting to Hostinger...' : 'Resolving token...')}
+                            </span>
+                            {dnsData?.verificationToken && (
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(dnsData.verificationToken, 'txt-token-dns')}
+                                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition shrink-0"
+                                title="Copy Value"
+                              >
+                                {copiedKey === 'txt-token-dns' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                              </button>
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-right">3600</td>
