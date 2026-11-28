@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Production builds & cache
+dist/
+*/dist/
+.next/
+*/.next/
+.turbo/
+build/
+
+# Environment files
+.env
+.env.*
+.env.local
+!.env.example
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+coverage/
+.local-postgres/

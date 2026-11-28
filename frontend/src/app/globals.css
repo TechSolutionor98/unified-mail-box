@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+}
+
+.dark {
+  --background: #070a13;
+  --foreground: #f8fafc;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -0.015em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom Sleek Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #1e293b;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
+
+::selection {
+  background-color: rgba(99, 102, 241, 0.25);
+  color: #1e1b4b;
+}
+
+.dark ::selection {
+  background-color: rgba(99, 102, 241, 0.4);
+  color: #ffffff;
+}
+
+/* Glassmorphism & Mesh Backgrounds */
+.ambient-mesh {
+  background-image: 
+    radial-gradient(at 15% 15%, rgba(99, 102, 241, 0.08) 0px, transparent 55%),
+    radial-gradient(at 85% 20%, rgba(14, 165, 233, 0.06) 0px, transparent 50%),
+    radial-gradient(at 50% 85%, rgba(168, 85, 247, 0.06) 0px, transparent 55%);
+}
+
+.dark .ambient-mesh {
+  background-image: 
+    radial-gradient(at 15% 15%, rgba(99, 102, 241, 0.14) 0px, transparent 55%),
+    radial-gradient(at 85% 20%, rgba(14, 165, 233, 0.1) 0px, transparent 50%),
+    radial-gradient(at 50% 85%, rgba(168, 85, 247, 0.1) 0px, transparent 55%);
+}
+
+/* Clean Email HTML Viewport */
+.email-content-view img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.email-content-view a {
+  color: #4f46e5;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dark .email-content-view a {
+  color: #818cf8;
+}
+
+.email-content-view blockquote {
+  border-left: 3px solid #cbd5e1;
+  padding-left: 1rem;
+  margin: 1rem 0;
+  color: #64748b;
+  font-style: italic;
+}
+
+.dark .email-content-view blockquote {
+  border-left-color: #334155;
+  color: #94a3b8;
+}
+
+.email-content-view table {
+  max-width: 100%;
+  border-collapse: collapse;
+}

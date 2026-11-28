@@ -1,0 +1,12 @@
+{
+  "name": "unified-email-hub",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev:backend": "pnpm --filter email-hub-backend dev",
+    "dev:frontend": "pnpm --filter email-hub-frontend dev",
+    "build:backend": "pnpm --filter email-hub-backend build",
+    "build:frontend": "pnpm --filter email-hub-frontend build",
+    "test:backend": "pnpm --filter email-hub-backend test"
+  }
+}

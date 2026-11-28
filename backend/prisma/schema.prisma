@@ -1,0 +1,307 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  USER
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+enum AccountProvider {
+  GMAIL
+  OUTLOOK
+  IMAP_SMTP
+}
+
+enum AccountStatus {
+  PENDING_SETUP
+  ACTIVE
+  REJECTED
+  SYNCING
+  ERROR
+  NEEDS_RECONNECT
+  PAUSED
+}
+
+enum EmailDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum EmailStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  RECEIVED
+}
+
+enum FolderType {
+  INBOX
+  SENT
+  DRAFTS
+  TRASH
+  SPAM
+  ARCHIVE
+  CUSTOM
+}
+
+model User {
+  id                   String                 @id @default(uuid())
+  email                String                 @unique
+  passwordHash         String
+  name                 String
+  role                 Role                   @default(USER)
+  status               UserStatus             @default(ACTIVE)
+  twoFactorSecret      String?                // AES-256-GCM encrypted
+  twoFactorEnabled     Boolean                @default(false)
+  maxAccounts          Int                    @default(5)
+  dailySendLimit       Int                    @default(500)
+  storageQuotaBytes    BigInt                 @default(10737418240) // 10 GB
+  forcePasswordReset   Boolean                @default(false)
+  lastLoginAt          DateTime?
+  lastLoginIp          String?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  sessions             Session[]
+  emailAccounts        EmailAccount[]
+  auditLogsActed       AuditLog[]             @relation("ActorRelation")
+  auditLogsTargeted    AuditLog[]             @relation("TargetUserRelation")
+  impersonationsAdmin  ImpersonationSession[] @relation("AdminImpersonation")
+  impersonationsTarget ImpersonationSession[] @relation("TargetImpersonation")
+
+  @@index([role, status])
+}
+
+model Session {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token        String    @unique
+  ipAddress    String?
+  userAgent    String?
+  device       String?
+  isRevoked    Boolean   @default(false)
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, isRevoked])
+  @@index([token])
+}
+
+model EmailAccount {
+  id                   String          @id @default(uuid())
+  userId               String
+  user                 User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email                String
+  displayName          String?
+  provider             AccountProvider @default(IMAP_SMTP)
+  encryptedCredentials String?         @db.Text // JSON string encrypted via AES-256-GCM: iv:tag:ciphertext
+  initialPassword      String?         @db.Text // AES-256-GCM encrypted password submitted by user for setup
+  status               AccountStatus   @default(PENDING_SETUP)
+  storageQuotaBytes    BigInt          @default(1073741824) // 1 GB default per mail
+  storageUsedBytes     BigInt          @default(0)
+  adminNotes           String?         @db.Text
+  serverConfig         Json?           // IMAP/SMTP host, ports, security configured by admin
+  lastSyncAt          DateTime?
+  syncCursor           String?         // historyId, UID, or deltaToken
+  errorMessage         String?         @db.Text
+  isListenerActive     Boolean         @default(false)
+  watchExpiresAt       DateTime?       // For Gmail PubSub watch / Outlook subscriptions
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  emails               Email[]
+  folders              Folder[]
+  syncLogs             SyncLog[]
+  eventLogs            EventLog[]
+
+  @@unique([userId, email])
+  @@index([provider, status])
+  @@index([userId])
+}
+
+model Email {
+  id             String         @id @default(uuid())
+  accountId      String
+  account        EmailAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  messageId      String         @db.VarChar(500) // Provider Message-ID or generated
+  threadId       String?
+  from           String         @db.Text
+  to             Json?          // Array of recipient strings or objects
+  cc             Json?          // Array of CC recipient strings or objects
+  bcc            Json?          // Array of BCC recipient strings or objects
+  subject        String         @db.Text
+  bodyText       String?        @db.LongText
+  bodyHtml       String?        @db.LongText
+  snippet        String?        @db.Text
+  direction      EmailDirection
+  status         EmailStatus    @default(RECEIVED)
+  folder         FolderType     @default(INBOX)
+  customFolder   String?
+  isRead         Boolean        @default(false)
+  isStarred      Boolean        @default(false)
+  isArchived     Boolean        @default(false)
+  sentAt         DateTime?
+  receivedAt     DateTime       @default(now())
+  deletedAt      DateTime?      // Soft delete
+  sizeBytes      Int            @default(0)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  attachments    Attachment[]
+
+  @@unique([accountId, messageId(length: 255)])
+  @@index([accountId, folder, isRead])
+  @@index([accountId, receivedAt])
+  @@index([threadId])
+  @@index([deletedAt])
+}
+
+model Attachment {
+  id          String   @id @default(uuid())
+  emailId     String
+  email       Email    @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  filename    String
+  contentType String
+  sizeBytes   Int
+  contentId   String?  // For inline image references
+  storagePath String   @db.Text // Local disk path or cloud storage key
+  checksum    String?
+  createdAt   DateTime @default(now())
+
+  @@index([emailId])
+}
+
+model Folder {
+  id           String       @id @default(uuid())
+  accountId    String
+  account      EmailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name         String
+  type         FolderType   @default(CUSTOM)
+  externalId   String?      // Provider folder ID / IMAP mailbox path
+  unreadCount  Int          @default(0)
+  totalCount   Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([accountId, name])
+}
+
+model SyncLog {
+  id          String       @id @default(uuid())
+  accountId   String
+  account     EmailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  status      String       // SUCCESS, FAILED, IN_PROGRESS
+  itemsSynced Int          @default(0)
+  error       String?      @db.Text
+  startedAt   DateTime     @default(now())
+  completedAt DateTime?
+
+  @@index([accountId, startedAt])
+}
+
+model EventLog {
+  id          String       @id @default(uuid())
+  accountId   String
+  account     EmailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  eventType   String       // EMAIL_RECEIVED, EMAIL_SENT, EMAIL_READ, etc.
+  payload     Json?
+  createdAt   DateTime     @default(now())
+
+  @@index([accountId, eventType, createdAt])
+}
+
+model AuditLog {
+  id           String    @id @default(uuid())
+  actorId      String
+  actor        User      @relation("ActorRelation", fields: [actorId], references: [id])
+  action       String    // e.g. "USER_VIEW_MAILBOX", "USER_DELETE", "ACCOUNT_DISCONNECT"
+  targetUserId String?
+  targetUser   User?     @relation("TargetUserRelation", fields: [targetUserId], references: [id])
+  targetType   String?   // "EMAIL", "USER", "ACCOUNT", "QUEUE"
+  targetId     String?
+  metadata     Json?     // Query details, affected fields, IP, etc.
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime  @default(now()) // Immutable: no updatedAt
+
+  @@index([actorId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([action, createdAt])
+}
+
+model Permission {
+  id              String           @id @default(uuid())
+  name            String           @unique // e.g. "users:read", "emails:read_any"
+  description     String
+  module          String           // "USERS", "ACCOUNTS", "EMAILS", "SYSTEM", "MAILBOX"
+  rolePermissions RolePermission[]
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  role         Role
+  permissionId String
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([role, permissionId])
+}
+
+model BlockedSender {
+  id              String   @id @default(uuid())
+  pattern         String   @unique // email address (spammer@domain.com) or domain (@bad.com)
+  reason          String?
+  blockedByUserId String
+  createdAt       DateTime @default(now())
+}
+
+model SystemSetting {
+  id              String   @id @default(uuid())
+  key             String   @unique
+  value           Json
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+}
+
+model Announcement {
+  id              String   @id @default(uuid())
+  title           String
+  content         String   @db.Text
+  type            String   @default("INFO") // INFO, WARNING, CRITICAL
+  targetRole      Role?    // null for all
+  publishedAt     DateTime @default(now())
+  expiresAt       DateTime?
+  createdByUserId String
+  createdAt       DateTime @default(now())
+}
+
+model ImpersonationSession {
+  id           String    @id @default(uuid())
+  adminId      String
+  admin        User      @relation("AdminImpersonation", fields: [adminId], references: [id])
+  targetUserId String
+  targetUser   User      @relation("TargetImpersonation", fields: [targetUserId], references: [id])
+  token        String    @unique
+  startedAt    DateTime  @default(now())
+  expiresAt    DateTime
+  endedAt      DateTime?
+  reason       String    @db.Text
+  ipAddress    String?
+
+  @@index([adminId])
+  @@index([targetUserId])
+}

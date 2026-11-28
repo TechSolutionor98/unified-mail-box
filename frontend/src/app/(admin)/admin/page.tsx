@@ -1,0 +1,1217 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  Shield,
+  Users,
+  Mail,
+  Activity,
+  ArrowLeft,
+  KeyRound,
+  LogOut,
+  Lock,
+  CheckCircle2,
+  AlertTriangle,
+  Server,
+  Database,
+  RefreshCw,
+  Sun,
+  Moon,
+  Sparkles,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Sliders,
+  HardDrive,
+  Clock,
+  Search,
+  Filter,
+  ArrowUpRight,
+  XCircle,
+  FileText,
+  ExternalLink,
+  Globe
+} from 'lucide-react';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
+import { useTheme } from '@/lib/theme-context';
+
+interface MailRequest {
+  id: string;
+  email: string;
+  displayName?: string | null;
+  provider: string;
+  status: 'PENDING_SETUP' | 'ACTIVE' | 'REJECTED' | 'SYNCING' | 'ERROR' | 'NEEDS_RECONNECT' | 'PAUSED';
+  initialPassword?: string | null;
+  storageQuotaBytes: string;
+  storageUsedBytes: string;
+  adminNotes?: string | null;
+  serverConfig?: any;
+  createdAt: string;
+  emailCount: number;
+  user: {
+    id: string;
+    name?: string | null;
+    email: string;
+    storageQuotaBytes: string;
+  };
+}
+
+interface UserItem {
+  id: string;
+  name?: string | null;
+  email: string;
+  role: string;
+  storageQuotaBytes: string;
+  createdAt: string;
+  _count: {
+    emailAccounts: number;
+  };
+}
+
+export default function AdminPage() {
+  const router = useRouter();
+  const { user, loading: authLoading, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+
+  // Active Admin Sub-tab
+  const [activeTab, setActiveTab] = useState<'requests' | 'users' | 'system'>('requests');
+
+  // Mail Requests State
+  const [requests, setRequests] = useState<MailRequest[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING_SETUP' | 'ACTIVE' | 'REJECTED'>('PENDING_SETUP');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Password Visibility & Copy states
+  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Provisioning Modal State
+  const [selectedReq, setSelectedReq] = useState<MailRequest | null>(null);
+  const [isProvisionModalOpen, setIsProvisionModalOpen] = useState(false);
+  const [provImapHost, setProvImapHost] = useState('');
+  const [provImapPort, setProvImapPort] = useState(993);
+  const [provImapSecure, setProvImapSecure] = useState(true);
+  const [provSmtpHost, setProvSmtpHost] = useState('');
+  const [provSmtpPort, setProvSmtpPort] = useState(465);
+  const [provSmtpSecure, setProvSmtpSecure] = useState(true);
+  const [provPassword, setProvPassword] = useState('');
+  const [provStorageGB, setProvStorageGB] = useState(1);
+  const [provAdminNotes, setProvAdminNotes] = useState('');
+  const [provisioning, setProvisioning] = useState(false);
+
+  // Reject Modal State
+  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
+
+  // User Management State
+  const [usersList, setUsersList] = useState<UserItem[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [editingUser, setEditingUser] = useState<UserItem | null>(null);
+  const [newUserStorageGB, setNewUserStorageGB] = useState(10);
+  const [updatingUserStorage, setUpdatingUserStorage] = useState(false);
+
+  // General Notification
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Health Status
+  const [healthStatus, setHealthStatus] = useState<string>('Checking...');
+  const [auditPermission, setAuditPermission] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!authLoading) {
+      if (!user || (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN')) {
+        router.push('/admin/login');
+        return;
+      }
+      fetchRequests();
+      fetchUsers();
+      checkAdminAccess();
+    }
+  }, [user, authLoading, router]);
+
+  const checkAdminAccess = async () => {
+    try {
+      const res = await api.get('/admin/health');
+      setHealthStatus(res.data?.message || 'Admin Status OK');
+    } catch (err: any) {
+      setHealthStatus(err.response?.data?.error || 'Access Denied');
+    }
+    try {
+      const statsRes = await api.get('/admin/stats');
+      setAuditPermission(statsRes.data?.success === true);
+    } catch {
+      setAuditPermission(false);
+    }
+  };
+
+  const fetchRequests = async () => {
+    try {
+      setLoadingRequests(true);
+      const res = await api.get('/admin/mail-requests?status=ALL');
+      if (res.data?.success) {
+        setRequests(res.data.data);
+      }
+    } catch (err: any) {
+      setToast({
+        type: 'error',
+        message: err.response?.data?.error || 'Failed to fetch email requests'
+      });
+    } finally {
+      setLoadingRequests(false);
+    }
+  };
+
+  const fetchUsers = async () => {
+    try {
+      setLoadingUsers(true);
+      const res = await api.get('/admin/users');
+      if (res.data?.success) {
+        setUsersList(res.data.data);
+      }
+    } catch (err) {
+      console.error('Failed to load users:', err);
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  const toGB = (bytesStr?: string | bigint | number) => {
+    if (!bytesStr) return 0;
+    const num = Number(bytesStr);
+    return Number((num / (1024 * 1024 * 1024)).toFixed(2));
+  };
+
+  const togglePasswordVisibility = (id: string) => {
+    setVisiblePasswords((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const copyToClipboard = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  // Open Provisioning Modal
+  const openProvisionModal = (req: MailRequest) => {
+    setSelectedReq(req);
+    const domain = req.email.includes('@') ? req.email.split('@')[1] : 'yourdomain.com';
+
+    // Heuristics: if Hostinger/Spaceship was mentioned in notes
+    const notesLower = (req.adminNotes || '').toLowerCase();
+    if (notesLower.includes('hostinger')) {
+      setProvImapHost('imap.hostinger.com');
+      setProvSmtpHost('smtp.hostinger.com');
+    } else if (notesLower.includes('spaceship')) {
+      setProvImapHost('mail.spacemail.com');
+      setProvSmtpHost('mail.spacemail.com');
+    } else {
+      setProvImapHost(`mail.${domain}`);
+      setProvSmtpHost(`mail.${domain}`);
+    }
+
+    setProvImapPort(993);
+    setProvImapSecure(true);
+    setProvSmtpPort(465);
+    setProvSmtpSecure(true);
+    setProvPassword(req.initialPassword || '');
+    setProvStorageGB(Math.max(1, Math.round(toGB(req.storageQuotaBytes))));
+    setProvAdminNotes(`DNS configured & active. Connected via ${req.adminNotes || 'Custom Mail Host'}.`);
+    setIsProvisionModalOpen(true);
+  };
+
+  // Quick Preset Provider in Modal
+  const applyPresetToModal = (type: 'hostinger' | 'spaceship' | 'cpanel' | 'custom') => {
+    if (!selectedReq) return;
+    const domain = selectedReq.email.split('@')[1] || 'domain.com';
+    if (type === 'hostinger') {
+      setProvImapHost('imap.hostinger.com');
+      setProvSmtpHost('smtp.hostinger.com');
+      setProvImapPort(993);
+      setProvSmtpPort(465);
+    } else if (type === 'spaceship') {
+      setProvImapHost('mail.spacemail.com');
+      setProvSmtpHost('mail.spacemail.com');
+      setProvImapPort(993);
+      setProvSmtpPort(465);
+    } else if (type === 'cpanel' || type === 'custom') {
+      setProvImapHost(`mail.${domain}`);
+      setProvSmtpHost(`mail.${domain}`);
+      setProvImapPort(993);
+      setProvSmtpPort(465);
+    }
+  };
+
+  // Submit Provisioning
+  const handleApproveProvision = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedReq) return;
+    setProvisioning(true);
+    setToast(null);
+
+    try {
+      const storageBytes = Math.round(provStorageGB * 1024 * 1024 * 1024);
+      const res = await api.post(`/admin/mail-requests/${selectedReq.id}/provision`, {
+        imapHost: provImapHost.trim(),
+        imapPort: Number(provImapPort),
+        imapSecure: provImapSecure,
+        smtpHost: provSmtpHost.trim(),
+        smtpPort: Number(provSmtpPort),
+        smtpSecure: provSmtpSecure,
+        password: provPassword || undefined,
+        storageQuotaBytes: storageBytes,
+        adminNotes: provAdminNotes || undefined
+      });
+
+      if (res.data?.success) {
+        setToast({
+          type: 'success',
+          message: `Mailbox ${selectedReq.email} provisioned and activated successfully!`
+        });
+        setIsProvisionModalOpen(false);
+        await fetchRequests();
+      }
+    } catch (err: any) {
+      setToast({
+        type: 'error',
+        message: err.response?.data?.error || 'Failed to provision mailbox'
+      });
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  // Open Reject Modal
+  const openRejectModal = (req: MailRequest) => {
+    setSelectedReq(req);
+    setRejectReason('Domain MX records not found or incorrect mailbox password. Please verify your domain settings.');
+    setIsRejectModalOpen(true);
+  };
+
+  // Submit Rejection
+  const handleRejectRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedReq) return;
+    setRejecting(true);
+    setToast(null);
+
+    try {
+      const res = await api.post(`/admin/mail-requests/${selectedReq.id}/reject`, {
+        reason: rejectReason.trim()
+      });
+
+      if (res.data?.success) {
+        setToast({
+          type: 'success',
+          message: `Request for ${selectedReq.email} has been rejected.`
+        });
+        setIsRejectModalOpen(false);
+        await fetchRequests();
+      }
+    } catch (err: any) {
+      setToast({
+        type: 'error',
+        message: err.response?.data?.error || 'Failed to decline request'
+      });
+    } finally {
+      setRejecting(false);
+    }
+  };
+
+  // Update User Storage Quota
+  const handleSaveUserStorage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setUpdatingUserStorage(true);
+    setToast(null);
+
+    try {
+      const bytes = Math.round(newUserStorageGB * 1024 * 1024 * 1024);
+      const res = await api.patch(`/admin/users/${editingUser.id}/storage`, {
+        storageQuotaBytes: bytes
+      });
+
+      if (res.data?.success) {
+        setToast({
+          type: 'success',
+          message: `Storage for ${editingUser.email} updated to ${newUserStorageGB} GB!`
+        });
+        setEditingUser(null);
+        await fetchUsers();
+      }
+    } catch (err: any) {
+      setToast({
+        type: 'error',
+        message: err.response?.data?.error || 'Failed to update user storage'
+      });
+    } finally {
+      setUpdatingUserStorage(false);
+    }
+  };
+
+  const handleAdminLogout = async () => {
+    await logout();
+    router.push('/admin/login');
+  };
+
+  // Filtered requests
+  const filteredRequests = requests.filter((r) => {
+    if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      const matchEmail = r.email.toLowerCase().includes(query);
+      const matchUser = (r.user?.name || '').toLowerCase().includes(query) || r.user?.email.toLowerCase().includes(query);
+      return matchEmail || matchUser;
+    }
+    return true;
+  });
+
+  const pendingCount = requests.filter((r) => r.status === 'PENDING_SETUP').length;
+  const activeCount = requests.filter((r) => r.status === 'ACTIVE').length;
+
+  if (authLoading || (!user || (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN'))) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-[#070a13] flex flex-col items-center justify-center text-slate-500 gap-3">
+        <Shield className="w-8 h-8 text-amber-500 animate-pulse" />
+        <p className="text-xs font-mono font-bold">Verifying administrative security clearance...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-[#070a13] text-slate-900 dark:text-slate-100 flex flex-col relative overflow-hidden transition-colors duration-200">
+      {/* Top Atmosphere Ambient Glow */}
+      <div className="absolute top-0 right-1/4 w-[600px] h-[300px] bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+
+      {/* Header */}
+      <header className="h-16 border-b border-amber-200 dark:border-amber-500/20 bg-white/90 dark:bg-[#0a0e17]/90 backdrop-blur-xl px-6 md:px-8 flex items-center justify-between relative z-10 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/40 flex items-center justify-center shadow-md shadow-amber-500/10">
+            <Shield className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="font-extrabold text-sm md:text-base text-slate-900 dark:text-white tracking-tight leading-none">
+              Super Admin Console
+            </h1>
+            <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold tracking-wide uppercase mt-1">
+              Enterprise Mail DNS &amp; Quota Governance
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {/* Theme Toggle Button */}
+          <button
+            onClick={toggleTheme}
+            title={`Switch to ${theme === 'light' ? 'Dark Mode' : 'Light Mode'}`}
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm"
+          >
+            {theme === 'light' ? <Moon className="w-3.5 h-3.5 text-indigo-600" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+          </button>
+
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-[#0e1524] border border-amber-200 dark:border-amber-500/30 text-xs shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span className="text-slate-800 dark:text-slate-300 font-bold">{user.email}</span>
+            <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30">
+              {user.role}
+            </span>
+          </div>
+
+          <Link
+            href="/dashboard"
+            className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 transition flex items-center gap-2 shadow-sm"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Client Dashboard
+          </Link>
+
+          <button
+            onClick={handleAdminLogout}
+            className="px-3.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/20 text-xs font-bold transition flex items-center gap-1.5"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Logout
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto w-full p-6 md:p-8 space-y-6 relative z-10">
+        {/* Toast Alert */}
+        {toast && (
+          <div
+            className={`p-4 rounded-2xl border text-xs flex items-center justify-between shadow-lg ${
+              toast.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                : 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-800 dark:text-red-300'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              {toast.type === 'success' ? <CheckCircle2 className="w-5 h-5 text-emerald-500" /> : <AlertTriangle className="w-5 h-5 text-red-500" />}
+              <span className="font-bold">{toast.message}</span>
+            </div>
+            <button onClick={() => setToast(null)} className="font-bold text-slate-400 hover:text-slate-700 dark:hover:text-white">
+              &times;
+            </button>
+          </div>
+        )}
+
+        {/* Metric Cards Banner */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-amber-200 dark:border-amber-500/20 shadow-sm">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
+              <span>Pending Provisioning</span>
+              <Clock className="w-4 h-4 text-amber-500" />
+            </div>
+            <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 font-mono">
+              {pendingCount}
+            </div>
+            <p className="text-[10px] text-slate-400 mt-1">Awaiting DNS &amp; server connection</p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-emerald-200 dark:border-emerald-500/20 shadow-sm">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
+              <span>Active Mailboxes</span>
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+            </div>
+            <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
+              {activeCount}
+            </div>
+            <p className="text-[10px] text-slate-400 mt-1">Live synchronized inboxes</p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
+              <span>Registered Users</span>
+              <Users className="w-4 h-4 text-indigo-500" />
+            </div>
+            <div className="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 font-mono">
+              {usersList.length}
+            </div>
+            <p className="text-[10px] text-slate-400 mt-1">Accounts with storage quotas</p>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
+              <span>Security Diagnostic</span>
+              <Activity className="w-4 h-4 text-sky-500" />
+            </div>
+            <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 font-mono truncate mt-1">
+              {healthStatus}
+            </div>
+            <p className="text-[10px] text-slate-400 mt-1">AES-256-GCM Vault &bull; 2FA Armed</p>
+          </div>
+        </div>
+
+        {/* Tab Navigation */}
+        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <button
+            onClick={() => setActiveTab('requests')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
+              activeTab === 'requests'
+                ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Mail className="w-3.5 h-3.5" />
+            <span>Email Requests &amp; DNS Provisioning</span>
+            {pendingCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-slate-950 text-amber-400 text-[10px] font-mono">
+                {pendingCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('users')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
+              activeTab === 'users'
+                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>User Storage Quotas ({usersList.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('system')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
+              activeTab === 'system'
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-md'
+                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span>RBAC &amp; Health</span>
+          </button>
+        </div>
+
+        {/* TAB 1: MAIL REQUESTS & DNS PROVISIONING */}
+        {activeTab === 'requests' && (
+          <div className="space-y-4">
+            {/* Filter Bar */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                {[
+                  { key: 'PENDING_SETUP', label: 'Pending Setup', count: pendingCount },
+                  { key: 'ACTIVE', label: 'Active', count: activeCount },
+                  { key: 'REJECTED', label: 'Rejected', count: requests.filter((r) => r.status === 'REJECTED').length },
+                  { key: 'ALL', label: 'All Requests', count: requests.length }
+                ].map((item) => (
+                  <button
+                    key={item.key}
+                    onClick={() => setStatusFilter(item.key as any)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 ${
+                      statusFilter === item.key
+                        ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200 dark:bg-slate-800 font-mono">
+                      {item.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative min-w-[240px]">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter by email, domain, or user..."
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            {/* Requests Table / Cards */}
+            {loadingRequests ? (
+              <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
+                <RefreshCw className="w-6 h-6 animate-spin text-amber-500" />
+                <p className="text-xs">Loading email provisioning requests...</p>
+              </div>
+            ) : filteredRequests.length === 0 ? (
+              <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#0c121e] border border-dashed border-slate-300 dark:border-slate-800 text-slate-400 text-xs">
+                No email requests found for status &ldquo;{statusFilter}&rdquo;.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3.5">
+                {filteredRequests.map((req) => {
+                  const reqQuotaGB = toGB(req.storageQuotaBytes);
+                  const showPass = visiblePasswords[req.id];
+                  const isPending = req.status === 'PENDING_SETUP';
+
+                  return (
+                    <div
+                      key={req.id}
+                      className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border transition shadow-sm ${
+                        isPending
+                          ? 'border-amber-300 dark:border-amber-500/30 hover:border-amber-500'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                        {/* Mailbox Details */}
+                        <div className="space-y-1.5 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white font-mono">
+                              {req.email}
+                            </span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide border ${
+                                req.status === 'ACTIVE'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30'
+                                  : req.status === 'PENDING_SETUP'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
+                                  : req.status === 'REJECTED'
+                                  ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/30'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {req.status === 'PENDING_SETUP' ? '⏳ Pending DNS Setup' : req.status}
+                            </span>
+                            <span className="text-xs text-indigo-600 dark:text-indigo-400 font-bold font-mono">
+                              Storage: {reqQuotaGB} GB
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                            <span>
+                              Requested by: <strong className="text-slate-800 dark:text-slate-200">{req.user?.name || req.user?.email}</strong> ({req.user?.email})
+                            </span>
+                            <span>&bull;</span>
+                            <span>Submitted: {new Date(req.createdAt).toLocaleString()}</span>
+                          </div>
+
+                          {/* Decrypted Password Viewer for Admin */}
+                          <div className="pt-1 flex items-center gap-2 text-xs">
+                            <span className="font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                              <KeyRound className="w-3.5 h-3.5 text-amber-500" />
+                              Mailbox Password:
+                            </span>
+                            {req.initialPassword ? (
+                              <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1">
+                                <span className="font-mono text-xs font-bold text-slate-900 dark:text-amber-300">
+                                  {showPass ? req.initialPassword : '••••••••••••'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => togglePasswordVisibility(req.id)}
+                                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 ml-1"
+                                  title={showPass ? 'Hide Password' : 'Show Password'}
+                                >
+                                  {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => copyToClipboard(req.initialPassword!, req.id)}
+                                  className="text-slate-400 hover:text-indigo-600 ml-1"
+                                  title="Copy Password"
+                                >
+                                  {copiedId === req.id ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">(No password submitted)</span>
+                            )}
+                          </div>
+
+                          {/* Notes from user or admin */}
+                          {req.adminNotes && (
+                            <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                              <strong className="text-slate-700 dark:text-slate-200">Notes / Provider Info:</strong> {req.adminNotes}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Action Buttons */}
+                        <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
+                          {isPending ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openRejectModal(req)}
+                                className="px-3.5 py-2 rounded-xl border border-red-200 dark:border-red-500/25 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 text-xs font-bold transition"
+                              >
+                                Reject
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openProvisionModal(req)}
+                                className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-extrabold transition shadow-md shadow-amber-500/20 flex items-center gap-1.5"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                Provision &amp; Activate
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openProvisionModal(req)}
+                              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5"
+                            >
+                              <Server className="w-3.5 h-3.5" /> Re-configure
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: USER STORAGE MANAGEMENT */}
+        {activeTab === 'users' && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+              <div>
+                <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">
+                  Registered Users &amp; Storage Quotas
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Manage the total storage allotment for each user (default 10 GB).
+                </p>
+              </div>
+              <button
+                onClick={fetchUsers}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Refresh
+              </button>
+            </div>
+
+            {loadingUsers ? (
+              <div className="py-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
+                <RefreshCw className="w-5 h-5 animate-spin text-indigo-500" />
+                <p className="text-xs">Loading registered users...</p>
+              </div>
+            ) : (
+              <div className="bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider font-bold">
+                      <tr>
+                        <th className="py-3 px-4">User</th>
+                        <th className="py-3 px-4">Role</th>
+                        <th className="py-3 px-4">Total Storage Quota</th>
+                        <th className="py-3 px-4">Mailboxes</th>
+                        <th className="py-3 px-4">Joined</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {usersList.map((u) => {
+                        const quotaGB = toGB(u.storageQuotaBytes);
+                        return (
+                          <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition">
+                            <td className="py-3.5 px-4">
+                              <div className="font-extrabold text-slate-900 dark:text-white">
+                                {u.name || 'Unnamed User'}
+                              </div>
+                              <div className="text-[11px] text-slate-400">{u.email}</div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`px-2 py-0.5 rounded-md font-extrabold text-[10px] uppercase border ${
+                                  u.role === 'SUPER_ADMIN'
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                                }`}
+                              >
+                                {u.role}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span className="font-mono font-extrabold text-indigo-600 dark:text-indigo-400 text-sm">
+                                {quotaGB} GB
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono font-bold">
+                              {u._count?.emailAccounts || 0}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-400">
+                              {new Date(u.createdAt).toLocaleDateString()}
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              <button
+                                onClick={() => {
+                                  setEditingUser(u);
+                                  setNewUserStorageGB(Math.max(1, Math.round(quotaGB)));
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-200 dark:border-indigo-500/30 transition flex items-center gap-1.5 ml-auto"
+                              >
+                                <Sliders className="w-3.5 h-3.5" /> Adjust Storage
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: SYSTEM HEALTH & RBAC */}
+        {activeTab === 'system' && (
+          <div className="space-y-4">
+            <div className="p-6 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+              <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
+                Cryptographic &amp; RBAC Verification
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070a13] border border-slate-200 dark:border-slate-800/80">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Active Role</span>
+                  <p className="text-xl font-extrabold text-amber-600 dark:text-amber-400 mt-1">{user?.role}</p>
+                </div>
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070a13] border border-slate-200 dark:border-slate-800/80">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Health Guard</span>
+                  <p className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">{healthStatus}</p>
+                </div>
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070a13] border border-slate-200 dark:border-slate-800/80">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Audit Permissions</span>
+                  <p className="text-xl font-extrabold text-indigo-600 dark:text-sky-400 mt-1">
+                    {auditPermission ? 'Authorized (22 Permissions)' : 'Pending'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* PROVISIONING MODAL */}
+      {isProvisionModalOpen && selectedReq && (
+        <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-2xl bg-white dark:bg-[#0c121e] border border-amber-300 dark:border-amber-500/30 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in-50 zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="h-16 px-6 border-b border-amber-200 dark:border-amber-500/20 flex items-center justify-between shrink-0 bg-amber-50/50 dark:bg-[#0a0e17]">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-500 border border-amber-500/30 flex items-center justify-center">
+                  <Server className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
+                    Configure &amp; Provision Mailbox
+                  </h3>
+                  <p className="text-xs text-amber-600 dark:text-amber-400 font-bold">
+                    Target: {selectedReq.email} (User: {selectedReq.user?.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsProvisionModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg"
+              >
+                &times;
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleApproveProvision} className="p-6 overflow-y-auto space-y-4">
+              {/* Quick Provider Presets */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Auto-fill Preset Provider Hosts:
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => applyPresetToModal('hostinger')}
+                    className="px-3 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/20 dark:hover:bg-purple-500/30 text-purple-700 dark:text-purple-300 font-bold text-xs border border-purple-200 dark:border-purple-500/30"
+                  >
+                    Hostinger (imap.hostinger.com)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPresetToModal('spaceship')}
+                    className="px-3 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-500/20 dark:hover:bg-cyan-500/30 text-cyan-700 dark:text-cyan-300 font-bold text-xs border border-cyan-200 dark:border-cyan-500/30"
+                  >
+                    Spaceship (mail.spacemail.com)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPresetToModal('cpanel')}
+                    className="px-3 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 font-bold text-xs border border-amber-200 dark:border-amber-500/30"
+                  >
+                    cPanel (mail.domain.com)
+                  </button>
+                </div>
+              </div>
+
+              {/* IMAP Settings */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <span className="flex items-center gap-1.5">
+                    <Server className="w-3.5 h-3.5 text-indigo-500" /> Incoming Mail Server (IMAP)
+                  </span>
+                  <label className="flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={provImapSecure}
+                      onChange={(e) => setProvImapSecure(e.target.checked)}
+                      className="rounded text-amber-500"
+                    />
+                    SSL / TLS Enabled
+                  </label>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-2">
+                    <label className="block text-[10px] font-bold text-slate-400 mb-1">IMAP Host</label>
+                    <input
+                      type="text"
+                      required
+                      value={provImapHost}
+                      onChange={(e) => setProvImapHost(e.target.value)}
+                      placeholder="e.g. imap.hostinger.com"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 mb-1">Port</label>
+                    <input
+                      type="number"
+                      required
+                      value={provImapPort}
+                      onChange={(e) => setProvImapPort(Number(e.target.value))}
+                      placeholder="993"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SMTP Settings */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <span className="flex items-center gap-1.5">
+                    <Server className="w-3.5 h-3.5 text-sky-500" /> Outgoing Mail Server (SMTP)
+                  </span>
+                  <label className="flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={provSmtpSecure}
+                      onChange={(e) => setProvSmtpSecure(e.target.checked)}
+                      className="rounded text-amber-500"
+                    />
+                    SSL / TLS Enabled
+                  </label>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-2">
+                    <label className="block text-[10px] font-bold text-slate-400 mb-1">SMTP Host</label>
+                    <input
+                      type="text"
+                      required
+                      value={provSmtpHost}
+                      onChange={(e) => setProvSmtpHost(e.target.value)}
+                      placeholder="e.g. smtp.hostinger.com"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 mb-1">Port</label>
+                    <input
+                      type="number"
+                      required
+                      value={provSmtpPort}
+                      onChange={(e) => setProvSmtpPort(Number(e.target.value))}
+                      placeholder="465"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Password Confirmation */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Mailbox Password (Submitted by User)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={provPassword}
+                  onChange={(e) => setProvPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono font-bold text-slate-900 dark:text-amber-300"
+                />
+              </div>
+
+              {/* Storage Quota Assignment */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Storage Quota Allocation (GB)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={provStorageGB}
+                    onChange={(e) => setProvStorageGB(Number(e.target.value))}
+                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Admin Provisioning Note
+                  </label>
+                  <input
+                    type="text"
+                    value={provAdminNotes}
+                    onChange={(e) => setProvAdminNotes(e.target.value)}
+                    placeholder="e.g. DNS verified, mailbox active"
+                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              {/* DNS Helper Reference Guide */}
+              <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-500/20 text-xs space-y-1.5">
+                <span className="font-bold text-indigo-900 dark:text-indigo-300 flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-indigo-500" />
+                  Recommended Domain DNS Records:
+                </span>
+                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 space-y-1 bg-white dark:bg-[#070b14] p-2.5 rounded-xl border border-indigo-100 dark:border-indigo-950">
+                  <div><strong>MX:</strong> @ &rarr; mail.{selectedReq.email.split('@')[1] || 'domain.com'} (Priority: 10)</div>
+                  <div><strong>SPF (TXT):</strong> v=spf1 include:_spf.{selectedReq.email.split('@')[1] || 'domain.com'} ~all</div>
+                  <div><strong>DKIM (TXT):</strong> default._domainkey.{selectedReq.email.split('@')[1] || 'domain.com'}</div>
+                </div>
+              </div>
+
+              {/* Submit Actions */}
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsProvisionModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={provisioning || !provImapHost || !provSmtpHost || !provPassword}
+                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-extrabold transition shadow-lg shadow-emerald-600/20 flex items-center gap-2"
+                >
+                  {provisioning ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      Provisioning &amp; Syncing...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Approve &amp; Activate Mailbox
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* REJECT MODAL */}
+      {isRejectModalOpen && selectedReq && (
+        <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-red-300 dark:border-red-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-in fade-in-50 zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-500/30 flex items-center justify-center">
+                <XCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
+                  Decline Mailbox Request
+                </h3>
+                <p className="text-xs text-red-600 dark:text-red-400">
+                  {selectedReq.email}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleRejectRequest} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Reason for Rejection / Instructions for User
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsRejectModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={rejecting || !rejectReason.trim()}
+                  className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition shadow-md shadow-red-600/20"
+                >
+                  {rejecting ? 'Declining...' : 'Confirm Rejection'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT USER STORAGE MODAL */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-in fade-in-50 zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center">
+                <HardDrive className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
+                  Update Total Storage Quota
+                </h3>
+                <p className="text-xs text-indigo-600 dark:text-indigo-400">
+                  User: {editingUser.email}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveUserStorage} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Total Allowed Account Storage:
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={newUserStorageGB}
+                    onChange={(e) => setNewUserStorageGB(Number(e.target.value))}
+                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm font-extrabold text-slate-900 dark:text-white"
+                  />
+                  <span className="text-sm font-bold text-slate-500 dark:text-slate-400 font-mono">GB</span>
+                </div>
+              </div>
+
+              {/* Preset GB buttons */}
+              <div className="flex gap-2">
+                {[10, 25, 50, 100].map((gb) => (
+                  <button
+                    key={gb}
+                    type="button"
+                    onClick={() => setNewUserStorageGB(gb)}
+                    className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition ${
+                      newUserStorageGB === gb
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    {gb} GB
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingUserStorage}
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-md shadow-indigo-600/20"
+                >
+                  {updatingUserStorage ? 'Saving...' : 'Save Storage Quota'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,863 @@
+import { prisma, AccountProvider, AccountStatus, FolderType } from '../../db';
+import { defaultVault } from '../../crypto/vault';
+import { ConnectionTester } from './connection-tester';
+import { ProviderDetector } from './provider-detector';
+import { AuditService } from '../audit/audit.service';
+import type { ConnectImapSmtpInput } from '../../types';
+
+export class AccountsService {
+  /**
+   * Auto-detect provider settings based on email domain and DNS MX inspection.
+   */
+  public static async detectProvider(email: string) {
+    return ProviderDetector.detectWithMx(email);
+  }
+
+  /**
+   * Automatically populates missing server host, port, security and username fields
+   * so users only have to provide email and password!
+   */
+  public static async populateMissingServerSettings(input: ConnectImapSmtpInput): Promise<any> {
+    let imapHost = input.imapHost;
+    let imapPort = input.imapPort || 993;
+    let imapSecure = input.imapSecure !== undefined ? input.imapSecure : true;
+    let smtpHost = input.smtpHost;
+    let smtpPort = input.smtpPort || 465;
+    let smtpSecure = input.smtpSecure !== undefined ? input.smtpSecure : true;
+
+    if (!imapHost || !smtpHost) {
+      const detected = await ProviderDetector.detectWithMx(input.email);
+      const settings = (detected.preset || detected.fallbackSettings) as any;
+      if (!imapHost) {
+        imapHost = settings.imap.host;
+        imapPort = settings.imap.port;
+        imapSecure = settings.imap.secure;
+      }
+      if (!smtpHost) {
+        smtpHost = settings.smtp.host;
+        smtpPort = settings.smtp.port;
+        smtpSecure = settings.smtp.secure;
+      }
+    }
+
+    const imapUser = input.imapUser || input.email;
+    const smtpUser = input.smtpUser || imapUser;
+    const smtpPassword = input.smtpPassword || input.imapPassword;
+
+    return {
+      ...input,
+      imapHost: (imapHost || '').trim(),
+      imapPort,
+      imapSecure,
+      imapUser: imapUser.trim(),
+      imapPassword: input.imapPassword,
+      smtpHost: (smtpHost || '').trim(),
+      smtpPort,
+      smtpSecure,
+      smtpUser: smtpUser.trim(),
+      smtpPassword: smtpPassword.trim()
+    };
+  }
+
+  /**
+   * Test IMAP and SMTP connections without saving.
+   */
+  public static async testConnection(input: ConnectImapSmtpInput) {
+    const config = await this.populateMissingServerSettings(input);
+    return ConnectionTester.testFullConnection(config);
+  }
+
+  /**
+   * Connect and securely save an IMAP/SMTP account.
+   */
+  public static async connectImap(userId: string, input: ConnectImapSmtpInput) {
+    const populated = await this.populateMissingServerSettings(input);
+
+    // 1. Verify user quotas
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { _count: { select: { emailAccounts: true } } }
+    });
+
+    if (!user) {
+      const error = new Error('User not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    if (user._count.emailAccounts >= user.maxAccounts) {
+      const error = new Error(`Account connection limit reached. Maximum allowed: ${user.maxAccounts}`);
+      (error as any).statusCode = 403;
+      throw error;
+    }
+
+    // 2. Check for duplicate account
+    const existing = await prisma.emailAccount.findUnique({
+      where: {
+        userId_email: {
+          userId,
+          email: populated.email.toLowerCase()
+        }
+      }
+    });
+
+    if (existing) {
+      const error = new Error('This email account is already connected to your profile');
+      (error as any).statusCode = 409;
+      throw error;
+    }
+
+    // 3. Test IMAP & SMTP connections before saving
+    const testResult = await ConnectionTester.testFullConnection(populated);
+    if (!testResult.success) {
+      const error = new Error(testResult.message);
+      (error as any).statusCode = 400;
+      throw error;
+    }
+
+    // 4. Encrypt credentials with AES-256-GCM
+    const imapAuth = ConnectionTester.normalizeAuth(populated.imapHost, populated.imapUser, populated.imapPassword);
+    const smtpAuth = ConnectionTester.normalizeAuth(populated.smtpHost, populated.smtpUser, populated.smtpPassword);
+
+    const credentialsPayload = {
+      imapHost: populated.imapHost.trim(),
+      imapPort: populated.imapPort,
+      imapSecure: populated.imapSecure,
+      imapUser: imapAuth.user,
+      imapPassword: imapAuth.pass,
+      smtpHost: populated.smtpHost.trim(),
+      smtpPort: populated.smtpPort,
+      smtpSecure: populated.smtpSecure,
+      smtpUser: smtpAuth.user,
+      smtpPassword: smtpAuth.pass
+    };
+
+    const encryptedCredentials = defaultVault.encrypt(credentialsPayload);
+
+    // 5. Persist EmailAccount in database
+    const account = await prisma.emailAccount.create({
+      data: {
+        userId,
+        email: input.email.toLowerCase(),
+        displayName: input.displayName || input.email,
+        provider: AccountProvider.IMAP_SMTP,
+        encryptedCredentials,
+        status: AccountStatus.ACTIVE
+      }
+    });
+
+    // 6. Initialize default system folders
+    const defaultFolders = [
+      { name: 'INBOX', type: FolderType.INBOX },
+      { name: 'Sent', type: FolderType.SENT },
+      { name: 'Drafts', type: FolderType.DRAFTS },
+      { name: 'Trash', type: FolderType.TRASH }
+    ];
+
+    for (const f of defaultFolders) {
+      await prisma.folder.create({
+        data: {
+          accountId: account.id,
+          name: f.name,
+          type: f.type
+        }
+      });
+    }
+
+    // 7. Audit Log
+    await AuditService.log({
+      actorId: userId,
+      action: 'EMAIL_ACCOUNT_CONNECTED',
+      targetUserId: userId,
+      targetType: 'EMAIL_ACCOUNT',
+      targetId: account.id,
+      metadata: {
+        email: account.email,
+        provider: account.provider,
+        imapHost: input.imapHost,
+        smtpHost: input.smtpHost
+      }
+    });
+
+    return this.sanitizeAccount(account);
+  }
+
+  /**
+   * Connect or update OAuth-based email account (Gmail / Outlook).
+   */
+  public static async connectOAuth(
+    userId: string,
+    provider: AccountProvider,
+    data: {
+      email: string;
+      displayName?: string;
+      accessToken: string;
+      refreshToken: string;
+      expiresIn: number;
+    }
+  ) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { _count: { select: { emailAccounts: true } } }
+    });
+
+    if (!user) {
+      const error = new Error('User not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    const existing = await prisma.emailAccount.findUnique({
+      where: {
+        userId_email: {
+          userId,
+          email: data.email.toLowerCase()
+        }
+      }
+    });
+
+    if (!existing && user._count.emailAccounts >= user.maxAccounts) {
+      const error = new Error(`Account connection limit reached. Maximum allowed: ${user.maxAccounts}`);
+      (error as any).statusCode = 403;
+      throw error;
+    }
+
+    const credentialsPayload = {
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken,
+      tokenExpiresAt: Date.now() + data.expiresIn * 1000
+    };
+
+    const encryptedCredentials = defaultVault.encrypt(credentialsPayload);
+
+    let account;
+    if (existing) {
+      account = await prisma.emailAccount.update({
+        where: { id: existing.id },
+        data: {
+          encryptedCredentials,
+          status: AccountStatus.ACTIVE,
+          errorMessage: null
+        }
+      });
+    } else {
+      account = await prisma.emailAccount.create({
+        data: {
+          userId,
+          email: data.email.toLowerCase(),
+          displayName: data.displayName || data.email,
+          provider,
+          encryptedCredentials,
+          status: AccountStatus.ACTIVE
+        }
+      });
+
+      const defaultFolders = [
+        { name: 'INBOX', type: FolderType.INBOX },
+        { name: 'Sent', type: FolderType.SENT },
+        { name: 'Drafts', type: FolderType.DRAFTS },
+        { name: 'Trash', type: FolderType.TRASH }
+      ];
+
+      for (const f of defaultFolders) {
+        await prisma.folder.create({
+          data: {
+            accountId: account.id,
+            name: f.name,
+            type: f.type
+          }
+        });
+      }
+    }
+
+    await AuditService.log({
+      actorId: userId,
+      action: existing ? 'OAUTH_ACCOUNT_RECONNECTED' : 'OAUTH_ACCOUNT_CONNECTED',
+      targetUserId: userId,
+      targetType: 'EMAIL_ACCOUNT',
+      targetId: account.id,
+      metadata: { email: account.email, provider: account.provider }
+    });
+
+    return this.sanitizeAccount(account);
+  }
+
+  /**
+   * List all accounts for a specific user (stripped of secrets).
+   */
+  public static async listUserAccounts(userId: string) {
+    const accounts = await prisma.emailAccount.findMany({
+      where: { userId },
+      include: {
+        _count: {
+          select: { emails: true, folders: true }
+        }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    return accounts.map((acc) => ({
+      ...this.sanitizeAccount(acc),
+      emailCount: acc._count.emails,
+      folderCount: acc._count.folders
+    }));
+  }
+
+  /**
+   * Get single account details (stripped of secrets).
+   */
+  public static async getAccount(userId: string, accountId: string) {
+    const account = await prisma.emailAccount.findFirst({
+      where: { id: accountId, userId },
+      include: {
+        folders: true,
+        _count: {
+          select: { emails: true }
+        }
+      }
+    });
+
+    if (!account) {
+      const error = new Error('Email account not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    return {
+      ...this.sanitizeAccount(account),
+      folders: account.folders,
+      emailCount: account._count.emails
+    };
+  }
+
+  /**
+   * Pause account synchronization.
+   */
+  public static async pauseSync(userId: string, accountId: string) {
+    const account = await prisma.emailAccount.findFirst({
+      where: { id: accountId, userId }
+    });
+
+    if (!account) {
+      const error = new Error('Email account not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    const updated = await prisma.emailAccount.update({
+      where: { id: accountId },
+      data: { status: AccountStatus.PAUSED }
+    });
+
+    return this.sanitizeAccount(updated);
+  }
+
+  /**
+   * Resume account synchronization.
+   */
+  public static async resumeSync(userId: string, accountId: string) {
+    const account = await prisma.emailAccount.findFirst({
+      where: { id: accountId, userId }
+    });
+
+    if (!account) {
+      const error = new Error('Email account not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    const updated = await prisma.emailAccount.update({
+      where: { id: accountId },
+      data: { status: AccountStatus.ACTIVE, errorMessage: null }
+    });
+
+    return this.sanitizeAccount(updated);
+  }
+
+  /**
+   * Permanently disconnect and delete account along with all its emails and attachments.
+   */
+  public static async disconnectAccount(userId: string, accountId: string) {
+    const account = await prisma.emailAccount.findFirst({
+      where: { id: accountId, userId }
+    });
+
+    if (!account) {
+      const error = new Error('Email account not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    await prisma.emailAccount.delete({
+      where: { id: accountId }
+    });
+
+    await AuditService.log({
+      actorId: userId,
+      action: 'EMAIL_ACCOUNT_DISCONNECTED',
+      targetUserId: userId,
+      targetType: 'EMAIL_ACCOUNT',
+      targetId: accountId,
+      metadata: { email: account.email, provider: account.provider }
+    });
+
+    return { success: true, message: 'Account and associated emails permanently deleted' };
+  }
+
+  /**
+   * Internal helper: Decrypt credentials for background engine ONLY.
+   */
+  public static async getDecryptedCredentials<T = any>(accountId: string): Promise<T> {
+    const account = await prisma.emailAccount.findUnique({
+      where: { id: accountId }
+    });
+
+    if (!account) {
+      throw new Error(`Account ${accountId} not found`);
+    }
+
+    if (!account.encryptedCredentials) {
+      throw new Error(`Account ${accountId} has no credentials configured yet (status: ${account.status})`);
+    }
+
+    return defaultVault.decrypt<T>(account.encryptedCredentials);
+  }
+
+  /**
+   * User requests connection of an email account (with initial password and optional quota).
+   */
+  public static async requestEmailAccount(
+    userId: string,
+    data: {
+      email: string;
+      password?: string;
+      displayName?: string;
+      storageQuotaBytes?: number | string;
+      notes?: string;
+    }
+  ) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { emailAccounts: true }
+    });
+
+    if (!user) {
+      const error = new Error('User not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    const email = data.email.toLowerCase().trim();
+    const existing = await prisma.emailAccount.findUnique({
+      where: {
+        userId_email: {
+          userId,
+          email
+        }
+      }
+    });
+
+    if (existing) {
+      if (existing.status === AccountStatus.PENDING_SETUP) {
+        throw new Error('A setup request for this email is already pending admin setup & approval.');
+      } else if (existing.status === AccountStatus.ACTIVE) {
+        throw new Error('This email account is already connected and active.');
+      }
+    }
+
+    // Default 1 GB per mail
+    const requestedQuota = BigInt(data.storageQuotaBytes || 1073741824);
+
+    // Sum existing allocations
+    const currentAllocated = user.emailAccounts.reduce(
+      (sum, acc) => sum + (acc.id === existing?.id ? BigInt(0) : BigInt(acc.storageQuotaBytes || 1073741824)),
+      BigInt(0)
+    );
+
+    if (currentAllocated + requestedQuota > user.storageQuotaBytes) {
+      const availableGB = (Number(user.storageQuotaBytes - currentAllocated) / (1024 * 1024 * 1024)).toFixed(2);
+      throw new Error(`Insufficient account storage. You have ${availableGB} GB remaining in your user quota.`);
+    }
+
+    const initialPasswordEncrypted = data.password ? defaultVault.encrypt(data.password) : null;
+
+    let account;
+    if (existing) {
+      account = await prisma.emailAccount.update({
+        where: { id: existing.id },
+        data: {
+          displayName: data.displayName || email,
+          initialPassword: initialPasswordEncrypted,
+          status: AccountStatus.PENDING_SETUP,
+          storageQuotaBytes: requestedQuota,
+          adminNotes: data.notes || null,
+          errorMessage: null
+        }
+      });
+    } else {
+      account = await prisma.emailAccount.create({
+        data: {
+          userId,
+          email,
+          displayName: data.displayName || email,
+          provider: AccountProvider.IMAP_SMTP,
+          initialPassword: initialPasswordEncrypted,
+          status: AccountStatus.PENDING_SETUP,
+          storageQuotaBytes: requestedQuota,
+          adminNotes: data.notes || null
+        }
+      });
+    }
+
+    await AuditService.log({
+      actorId: userId,
+      action: 'EMAIL_CONNECTION_REQUESTED',
+      targetUserId: userId,
+      targetType: 'EMAIL_ACCOUNT',
+      targetId: account.id,
+      metadata: { email, requestedQuota: requestedQuota.toString(), notes: data.notes }
+    });
+
+    return this.sanitizeAccount(account);
+  }
+
+  /**
+   * Get all user requests with overall storage statistics.
+   */
+  public static async getUserRequestsWithStats(userId: string) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        emailAccounts: {
+          include: {
+            _count: {
+              select: { emails: true }
+            }
+          },
+          orderBy: { createdAt: 'desc' }
+        }
+      }
+    });
+
+    if (!user) {
+      const error = new Error('User not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    const totalAllocated = user.emailAccounts.reduce(
+      (sum, acc) => sum + BigInt(acc.storageQuotaBytes || 1073741824),
+      BigInt(0)
+    );
+
+    const totalUsed = user.emailAccounts.reduce(
+      (sum, acc) => sum + BigInt(acc.storageUsedBytes || 0),
+      BigInt(0)
+    );
+
+    return {
+      userQuota: {
+        totalBytes: user.storageQuotaBytes.toString(),
+        allocatedBytes: totalAllocated.toString(),
+        usedBytes: totalUsed.toString(),
+        remainingBytes: (user.storageQuotaBytes > totalAllocated ? user.storageQuotaBytes - totalAllocated : BigInt(0)).toString()
+      },
+      accounts: user.emailAccounts.map((acc) => ({
+        ...this.sanitizeAccount(acc),
+        storageQuotaBytes: acc.storageQuotaBytes.toString(),
+        storageUsedBytes: acc.storageUsedBytes.toString(),
+        emailCount: acc._count.emails
+      }))
+    };
+  }
+
+  /**
+   * User reallocates storage quota for one of their own mailboxes.
+   */
+  public static async updateMailStorageQuota(userId: string, accountId: string, newQuotaBytes: number | string) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { emailAccounts: true }
+    });
+
+    if (!user) {
+      const error = new Error('User not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    const account = user.emailAccounts.find((a) => a.id === accountId);
+    if (!account) {
+      const error = new Error('Email account not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    const quotaBigInt = BigInt(newQuotaBytes);
+
+    if (quotaBigInt < account.storageUsedBytes) {
+      throw new Error(`Cannot reduce storage quota below current usage (${account.storageUsedBytes} bytes)`);
+    }
+
+    const otherAllocations = user.emailAccounts
+      .filter((a) => a.id !== accountId)
+      .reduce((sum, a) => sum + BigInt(a.storageQuotaBytes || 1073741824), BigInt(0));
+
+    if (otherAllocations + quotaBigInt > user.storageQuotaBytes) {
+      const availableBytes = user.storageQuotaBytes - otherAllocations;
+      const availableGB = (Number(availableBytes) / (1024 * 1024 * 1024)).toFixed(2);
+      throw new Error(`Exceeds total account quota. You can allocate at most ${availableGB} GB to this mailbox.`);
+    }
+
+    const updated = await prisma.emailAccount.update({
+      where: { id: accountId },
+      data: { storageQuotaBytes: quotaBigInt }
+    });
+
+    return this.sanitizeAccount(updated);
+  }
+
+  /**
+   * Admin lists all requests across users.
+   */
+  public static async adminListRequests(statusFilter?: string) {
+    const whereClause: any = {};
+    if (statusFilter && statusFilter !== 'ALL') {
+      whereClause.status = statusFilter;
+    }
+
+    const accounts = await prisma.emailAccount.findMany({
+      where: whereClause,
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            storageQuotaBytes: true
+          }
+        },
+        _count: {
+          select: { emails: true }
+        }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    return accounts.map((acc) => {
+      let initialPasswordDecrypted: string | null = null;
+      if (acc.initialPassword) {
+        try {
+          initialPasswordDecrypted = defaultVault.decrypt(acc.initialPassword);
+        } catch {
+          initialPasswordDecrypted = '(Encrypted)';
+        }
+      }
+
+      return {
+        ...this.sanitizeAccount(acc),
+        initialPassword: initialPasswordDecrypted,
+        user: {
+          id: acc.user.id,
+          name: acc.user.name,
+          email: acc.user.email,
+          storageQuotaBytes: acc.user.storageQuotaBytes.toString()
+        },
+        storageQuotaBytes: acc.storageQuotaBytes.toString(),
+        storageUsedBytes: acc.storageUsedBytes.toString(),
+        emailCount: acc._count.emails
+      };
+    });
+  }
+
+  /**
+   * Admin provisions DNS, mail server, sets credentials and activates an email account.
+   */
+  public static async adminProvisionRequest(
+    adminUserId: string,
+    accountId: string,
+    data: {
+      imapHost: string;
+      imapPort?: number;
+      imapSecure?: boolean;
+      smtpHost: string;
+      smtpPort?: number;
+      smtpSecure?: boolean;
+      password?: string;
+      storageQuotaBytes?: number | string;
+      adminNotes?: string;
+    }
+  ) {
+    const account = await prisma.emailAccount.findUnique({
+      where: { id: accountId }
+    });
+
+    if (!account) {
+      const error = new Error('Email request not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    let passToUse = data.password;
+    if (!passToUse && account.initialPassword) {
+      try {
+        passToUse = defaultVault.decrypt(account.initialPassword);
+      } catch {}
+    }
+
+    if (!passToUse) {
+      throw new Error('A mailbox password is required to configure and activate the account.');
+    }
+
+    const imapPort = Number(data.imapPort || 993);
+    const imapSecure = data.imapSecure !== undefined ? Boolean(data.imapSecure) : true;
+    const smtpPort = Number(data.smtpPort || 465);
+    const smtpSecure = data.smtpSecure !== undefined ? Boolean(data.smtpSecure) : true;
+
+    const credentialsPayload = {
+      imapHost: data.imapHost.trim(),
+      imapPort,
+      imapSecure,
+      imapUser: account.email,
+      imapPassword: passToUse,
+      smtpHost: data.smtpHost.trim(),
+      smtpPort,
+      smtpSecure,
+      smtpUser: account.email,
+      smtpPassword: passToUse
+    };
+
+    const encryptedCredentials = defaultVault.encrypt(credentialsPayload);
+
+    const updated = await prisma.emailAccount.update({
+      where: { id: accountId },
+      data: {
+        encryptedCredentials,
+        status: AccountStatus.ACTIVE,
+        storageQuotaBytes: data.storageQuotaBytes ? BigInt(data.storageQuotaBytes) : account.storageQuotaBytes,
+        serverConfig: {
+          imapHost: data.imapHost.trim(),
+          imapPort,
+          imapSecure,
+          smtpHost: data.smtpHost.trim(),
+          smtpPort,
+          smtpSecure
+        },
+        adminNotes: data.adminNotes || 'Approved and configured by administrator',
+        errorMessage: null
+      }
+    });
+
+    // Create default folders if they don't exist
+    const defaultFolders = [
+      { name: 'INBOX', type: FolderType.INBOX },
+      { name: 'Sent', type: FolderType.SENT },
+      { name: 'Drafts', type: FolderType.DRAFTS },
+      { name: 'Trash', type: FolderType.TRASH }
+    ];
+
+    for (const f of defaultFolders) {
+      await prisma.folder.upsert({
+        where: {
+          accountId_name: {
+            accountId: account.id,
+            name: f.name
+          }
+        },
+        update: {},
+        create: {
+          accountId: account.id,
+          name: f.name,
+          type: f.type
+        }
+      });
+    }
+
+    // Trigger initial background sync
+    try {
+      const { SyncService } = await import('../emails/sync.service');
+      SyncService.syncAccount(accountId, account.userId, 100, false).catch((err) => {
+        console.warn(`[SyncService] Initial sync for provisioned ${account.email} notice:`, err.message);
+      });
+    } catch {}
+
+    await AuditService.log({
+      actorId: adminUserId,
+      action: 'ADMIN_PROVISIONED_EMAIL_ACCOUNT',
+      targetUserId: account.userId,
+      targetType: 'EMAIL_ACCOUNT',
+      targetId: account.id,
+      metadata: { email: account.email, imapHost: data.imapHost, smtpHost: data.smtpHost }
+    });
+
+    return this.sanitizeAccount(updated);
+  }
+
+  /**
+   * Admin rejects an email setup request.
+   */
+  public static async adminRejectRequest(adminUserId: string, accountId: string, reason: string) {
+    const account = await prisma.emailAccount.findUnique({
+      where: { id: accountId }
+    });
+
+    if (!account) {
+      const error = new Error('Email request not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+
+    const updated = await prisma.emailAccount.update({
+      where: { id: accountId },
+      data: {
+        status: AccountStatus.REJECTED,
+        adminNotes: reason || 'Setup request was declined by administrator'
+      }
+    });
+
+    await AuditService.log({
+      actorId: adminUserId,
+      action: 'ADMIN_REJECTED_EMAIL_REQUEST',
+      targetUserId: account.userId,
+      targetType: 'EMAIL_ACCOUNT',
+      targetId: account.id,
+      metadata: { email: account.email, reason }
+    });
+
+    return this.sanitizeAccount(updated);
+  }
+
+  /**
+   * Admin assigns/updates total storage quota for a user.
+   */
+  public static async adminUpdateUserStorage(adminUserId: string, targetUserId: string, storageQuotaBytes: number | string) {
+    const user = await prisma.user.update({
+      where: { id: targetUserId },
+      data: { storageQuotaBytes: BigInt(storageQuotaBytes) }
+    });
+
+    await AuditService.log({
+      actorId: adminUserId,
+      action: 'ADMIN_UPDATED_USER_STORAGE',
+      targetUserId,
+      targetType: 'USER',
+      targetId: targetUserId,
+      metadata: { newQuotaBytes: storageQuotaBytes.toString() }
+    });
+
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      storageQuotaBytes: user.storageQuotaBytes.toString()
+    };
+  }
+
+  /**
+   * Strip sensitive encryptedCredentials and initialPassword from output.
+   */
+  private static sanitizeAccount(account: any) {
+    const { encryptedCredentials, initialPassword, ...safeAccount } = account;
+    return safeAccount;
+  }
+}
