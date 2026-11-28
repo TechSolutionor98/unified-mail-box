@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { prisma, AccountProvider, AccountStatus, FolderType } from '../../db';
 import { defaultVault } from '../../crypto/vault';
 import { ConnectionTester } from './connection-tester';
@@ -284,9 +285,92 @@ export class AccountsService {
   }
 
   /**
+   * Checks pending Hostinger email accounts and automatically activates & provisions
+   * them on Hostinger mail server as soon as the domain is added to Hostinger hPanel!
+   */
+  public static async autoActivatePendingHostingerAccounts(userId: string): Promise<void> {
+    try {
+      const pendingAccounts = await prisma.emailAccount.findMany({
+        where: {
+          userId,
+          status: AccountStatus.PENDING_SETUP,
+          initialPassword: { not: null }
+        }
+      });
+
+      if (pendingAccounts.length === 0) return;
+
+      const hostingerConfig = await HostingerService.getConfig();
+      if (!hostingerConfig.apiToken || hostingerConfig.apiToken.trim().length < 10) return;
+
+      const ordersRes = await axios.get('https://developers.hostinger.com/api/mail/v1/orders', {
+        headers: { Authorization: `Bearer ${hostingerConfig.apiToken.trim()}` },
+        timeout: 6000
+      });
+
+      const orders: any[] = ordersRes.data?.data || [];
+
+      for (const acc of pendingAccounts) {
+        const domain = acc.email.split('@')[1]?.toLowerCase();
+        const matchingOrder = orders.find((o: any) => o.domain?.name?.toLowerCase() === domain);
+
+        if (matchingOrder && acc.initialPassword) {
+          const rawPassword = String(defaultVault.decrypt(acc.initialPassword));
+          const provResult = await HostingerService.provisionHostingerMailbox(
+            acc.email,
+            rawPassword,
+            acc.storageQuotaBytes
+          );
+
+          if (provResult.isLiveApi) {
+            const credentialsPayload = {
+              imapHost: hostingerConfig.imapHost || 'imap.hostinger.com',
+              imapPort: hostingerConfig.imapPort || 993,
+              imapSecure: hostingerConfig.imapSecure !== undefined ? hostingerConfig.imapSecure : true,
+              imapUser: acc.email,
+              imapPassword: rawPassword,
+              smtpHost: hostingerConfig.smtpHost || 'smtp.hostinger.com',
+              smtpPort: hostingerConfig.smtpPort || 465,
+              smtpSecure: hostingerConfig.smtpSecure !== undefined ? hostingerConfig.smtpSecure : true,
+              smtpUser: acc.email,
+              smtpPassword: rawPassword
+            };
+
+            await prisma.emailAccount.update({
+              where: { id: acc.id },
+              data: {
+                status: AccountStatus.ACTIVE,
+                encryptedCredentials: defaultVault.encrypt(credentialsPayload),
+                adminNotes: `Live Hostinger Cloud Mailbox (Order: ${matchingOrder.id})`,
+                serverConfig: {
+                  provider: 'HOSTINGER',
+                  autoProvisioned: true,
+                  isLiveHostinger: true,
+                  orderId: matchingOrder.id,
+                  domain,
+                  imapHost: hostingerConfig.imapHost || 'imap.hostinger.com',
+                  imapPort: hostingerConfig.imapPort || 993,
+                  smtpHost: hostingerConfig.smtpHost || 'smtp.hostinger.com',
+                  smtpPort: hostingerConfig.smtpPort || 465,
+                  syncedAt: new Date().toISOString()
+                },
+                errorMessage: null
+              }
+            });
+          }
+        }
+      }
+    } catch (err: any) {
+      console.warn('autoActivatePendingHostingerAccounts check warning:', err.message);
+    }
+  }
+
+  /**
    * List all accounts for a specific user (stripped of secrets).
    */
   public static async listUserAccounts(userId: string) {
+    await this.autoActivatePendingHostingerAccounts(userId);
+
     const accounts = await prisma.emailAccount.findMany({
       where: { userId },
       include: {
@@ -449,6 +533,7 @@ export class AccountsService {
     }
 
     const email = data.email.toLowerCase().trim();
+    const domain = email.split('@')[1] || '';
     const existing = await prisma.emailAccount.findUnique({
       where: {
         userId_email: {
@@ -460,9 +545,13 @@ export class AccountsService {
 
     if (existing) {
       if (existing.status === AccountStatus.PENDING_SETUP) {
-        throw new Error('A setup request for this email is already pending admin setup & approval.');
+        const error: any = new Error(`A setup request for ${email} is already pending. Please ensure ${domain} is added in your Hostinger hPanel.`);
+        error.statusCode = 400;
+        throw error;
       } else if (existing.status === AccountStatus.ACTIVE) {
-        throw new Error('This email account is already connected and active.');
+        const error: any = new Error(`This email account (${email}) is already connected and active.`);
+        error.statusCode = 400;
+        throw error;
       }
     }
 
@@ -477,7 +566,9 @@ export class AccountsService {
 
     if (currentAllocated + requestedQuota > user.storageQuotaBytes) {
       const availableGB = (Number(user.storageQuotaBytes - currentAllocated) / (1024 * 1024 * 1024)).toFixed(2);
-      throw new Error(`Insufficient account storage. You have ${availableGB} GB remaining in your user quota.`);
+      const error: any = new Error(`Insufficient account storage. You have ${availableGB} GB remaining in your user quota.`);
+      error.statusCode = 400;
+      throw error;
     }
 
     const initialPasswordEncrypted = data.password ? defaultVault.encrypt(data.password) : null;
@@ -485,13 +576,13 @@ export class AccountsService {
     // Check if Automated Hostinger Provisioning is enabled
     const hostingerConfig = await HostingerService.getConfig();
     const shouldAutoProvision = Boolean(hostingerConfig.autoProvision && data.password);
-    const domain = email.split('@')[1] || '';
 
     let initialStatus: AccountStatus = AccountStatus.PENDING_SETUP;
     let encryptedCredentials: string | null = null;
     let serverConfig: any = null;
 
     let isExternalDomain = false;
+    let isLiveHostinger = false;
 
     if (shouldAutoProvision && domain) {
       try {
@@ -501,8 +592,9 @@ export class AccountsService {
         // 2. Provision mailbox on Hostinger mail server
         const provResult = await HostingerService.provisionHostingerMailbox(email, data.password!, requestedQuota);
         isExternalDomain = Boolean(provResult.isExternalDomain);
+        isLiveHostinger = Boolean(provResult.isLiveApi);
 
-        // 3. Prepare encrypted credentials
+        // Prepare credentials
         const credentialsPayload = {
           imapHost: hostingerConfig.imapHost || 'imap.hostinger.com',
           imapPort: hostingerConfig.imapPort || 993,
@@ -517,11 +609,11 @@ export class AccountsService {
         };
 
         encryptedCredentials = defaultVault.encrypt(credentialsPayload);
-        initialStatus = AccountStatus.ACTIVE;
+        initialStatus = isLiveHostinger ? AccountStatus.ACTIVE : AccountStatus.PENDING_SETUP;
         serverConfig = {
           provider: 'HOSTINGER',
-          autoProvisioned: provResult.isLiveApi,
-          isLiveHostinger: provResult.isLiveApi,
+          autoProvisioned: isLiveHostinger,
+          isLiveHostinger,
           isExternalDomain,
           needsRegistrarDns: isExternalDomain,
           domain,
@@ -535,15 +627,13 @@ export class AccountsService {
         };
       } catch (err: any) {
         console.warn(`Hostinger automated provisioning encountered warning: ${err.message}`);
-        // Fall back to pending setup if provisioning encounters fatal error
+        initialStatus = AccountStatus.PENDING_SETUP;
       }
     }
 
-    const noteText = isExternalDomain
-      ? 'External Domain Mailbox (Registered in local vault; requires MX records at domain registrar and claim in Hostinger hPanel).'
-      : shouldAutoProvision && initialStatus === AccountStatus.ACTIVE
+    const noteText = isLiveHostinger
       ? 'Live Hostinger Cloud Mailbox (Verified active on Hostinger mail servers).'
-      : (data.notes || null);
+      : `Hostinger Domain Activation Required: Please add "${domain}" in your Hostinger hPanel under Emails -> Add Domain. Once added, this mailbox will automatically activate.`;
 
     let account;
     if (existing) {

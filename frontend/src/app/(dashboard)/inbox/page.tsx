@@ -801,8 +801,12 @@ export default function InboxPage() {
                       const domainAccounts = accounts.filter(
                         (a) => a.email.split('@')[1]?.toLowerCase() === domain.toLowerCase()
                       );
-                      const activeCount = domainAccounts.filter((a) => a.status === 'ACTIVE').length;
-                      const hasPending = domainAccounts.some((a) => a.status === 'PENDING_SETUP');
+                      const isLiveHostinger = domainAccounts.some(
+                        (a) => a.status === 'ACTIVE' && (a as any).serverConfig?.isLiveHostinger !== false
+                      );
+                      const hasPending = domainAccounts.some(
+                        (a) => a.status === 'PENDING_SETUP' || (a as any).serverConfig?.isLiveHostinger === false
+                      );
                       const totalDomainQuotaGB = domainAccounts.reduce(
                         (sum, a) => sum + toGB(a.storageQuotaBytes),
                         0
@@ -826,20 +830,21 @@ export default function InboxPage() {
                                 </h3>
                                 <span
                                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide border ${
-                                    activeCount > 0
+                                    isLiveHostinger
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30'
-                                      : hasPending
-                                      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
-                                      : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                                      : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
                                   }`}
                                 >
-                                  {activeCount > 0
-                                    ? '✓ Active & Connected'
-                                    : hasPending
-                                    ? '⏳ DNS Setup Pending'
-                                    : 'Inactive'}
+                                  {isLiveHostinger ? '✓ Live on Hostinger' : '⏳ Awaiting Hostinger hPanel Setup'}
                                 </span>
                               </div>
+
+                              {hasPending && !isLiveHostinger && (
+                                <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1.5 pt-0.5">
+                                  <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                  <span>Add <strong className="font-mono">{domain}</strong> in Hostinger hPanel (Emails &rarr; Add Domain) to link Hostinger mail server.</span>
+                                </p>
+                              )}
 
                               <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                                 <span className="flex items-center gap-1 font-medium">
