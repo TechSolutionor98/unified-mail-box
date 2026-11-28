@@ -22,10 +22,12 @@ import {
   LogOut,
   Paperclip,
   ChevronDown,
+  ChevronRight,
   Check,
   Menu,
   X,
   ArrowLeft,
+  ArrowRight,
   Sun,
   Moon,
   Sparkles,
@@ -101,6 +103,9 @@ export default function InboxPage() {
 
   // View Mode: 'manager' (Default Mailbox & Storage Hub) | 'webmail' (Full Webmail Inbox)
   const [viewMode, setViewMode] = useState<'manager' | 'webmail'>('manager');
+
+  // Domain View: null = Show All Domains list (Hostinger style) | string = Show specific domain's mailboxes
+  const [selectedDomainView, setSelectedDomainView] = useState<string | null>(null);
 
   // Accounts & Quota State
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
@@ -464,10 +469,21 @@ export default function InboxPage() {
   });
 
   const userDomains = useMemo(() => {
-    return Array.from(new Set(accounts.map((a) => a.email.split('@')[1]).filter(Boolean)));
+    return Array.from(new Set(accounts.map((a) => a.email.split('@')[1]?.toLowerCase()).filter(Boolean)));
   }, [accounts]);
 
-  const primaryDomain = userDomains[0] || (user?.email?.split('@')[1]) || 'yourdomain.com';
+  const domainFilteredMailboxes = useMemo(() => {
+    if (!selectedDomainView) return accounts;
+    return accounts.filter((acc) => {
+      const dom = acc.email.split('@')[1]?.toLowerCase();
+      if (dom !== selectedDomainView.toLowerCase()) return false;
+      if (!mailboxSearch) return true;
+      const q = mailboxSearch.toLowerCase();
+      return acc.email.toLowerCase().includes(q) || (acc.displayName || '').toLowerCase().includes(q);
+    });
+  }, [accounts, selectedDomainView, mailboxSearch]);
+
+  const primaryDomain = selectedDomainView || userDomains[0] || (user?.email?.split('@')[1]) || 'yourdomain.com';
 
   return (
     <div className="flex flex-col h-screen w-screen bg-slate-50 dark:bg-[#070a13] text-slate-800 dark:text-slate-100 overflow-hidden font-sans select-none transition-colors duration-200">
@@ -575,13 +591,29 @@ export default function InboxPage() {
           <div className="flex-1 overflow-y-auto p-4 sm:p-8 max-w-7xl mx-auto w-full space-y-6">
             {/* Hostinger Breadcrumbs */}
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
-                <Globe className="w-3.5 h-3.5" /> Emails
-              </span>
-              <span>&gt;</span>
-              <span className="text-slate-800 dark:text-slate-200 font-bold">{primaryDomain}</span>
-              <span>&gt;</span>
-              <span>Manage email accounts</span>
+              {selectedDomainView ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDomainView(null)}
+                    className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 hover:underline font-bold"
+                  >
+                    <Globe className="w-3.5 h-3.5" /> All Domains
+                  </button>
+                  <span>&gt;</span>
+                  <span className="text-slate-800 dark:text-slate-200 font-extrabold font-mono">{selectedDomainView}</span>
+                  <span>&gt;</span>
+                  <span>Mailboxes</span>
+                </>
+              ) : (
+                <>
+                  <span className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-bold">
+                    <Globe className="w-3.5 h-3.5" /> Emails
+                  </span>
+                  <span>&gt;</span>
+                  <span className="text-slate-800 dark:text-slate-200 font-bold">Domains Overview</span>
+                </>
+              )}
             </div>
 
             {/* Hostinger Domain Management Hero Card */}
@@ -589,32 +621,56 @@ export default function InboxPage() {
               <div className="absolute top-0 right-0 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
 
               <div className="space-y-2 z-10">
+                {selectedDomainView && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDomainView(null)}
+                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center gap-1.5 w-fit mb-2"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Back to All Domains
+                  </button>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" /> Hostinger Cloud Mail
+                    <Sparkles className="w-3.5 h-3.5" /> {selectedDomainView ? selectedDomainView : 'Hostinger Cloud Mail'}
                   </span>
                   <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-extrabold inline-flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    Domain Connected &amp; Live
+                    {selectedDomainView ? 'Domain Active' : `${userDomains.length} Active Domain${userDomains.length === 1 ? '' : 's'}`}
                   </span>
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  {primaryDomain}
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight font-mono">
+                  {selectedDomainView ? selectedDomainView : 'Your Email Domains'}
                 </h1>
                 <p className="text-xs sm:text-sm text-indigo-200/80 max-w-xl leading-relaxed">
-                  Business mailboxes routed through Hostinger mail servers. Inbound/outbound emails are securely stored in your high-capacity local platform vault.
+                  {selectedDomainView
+                    ? `Business mailboxes configured for @${selectedDomainView}.`
+                    : 'Manage your connected business domains. Click "Mailboxes" on any domain to view and configure its email accounts.'}
                 </p>
               </div>
 
-              {/* PRIMARY ACTION: CLAIM FREE EMAIL */}
+              {/* PRIMARY ACTION BUTTONS */}
               <div className="flex flex-wrap items-center gap-2.5 z-10 shrink-0">
+                {selectedDomainView && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDnsDomain(selectedDomainView);
+                      setIsDnsModalOpen(true);
+                    }}
+                    className="px-4 py-3.5 rounded-2xl border border-white/20 hover:bg-white/10 text-white text-xs font-bold transition flex items-center gap-2"
+                  >
+                    <Globe className="w-4 h-4 text-sky-400" />
+                    <span>DNS Settings</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setIsClaimModalOpen(true)}
                   className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-sm font-extrabold transition shadow-xl shadow-purple-600/30 flex items-center gap-2.5 active:scale-[0.98]"
                 >
-                  <Gift className="w-5 h-5 fill-white" />
-                  <span>Claim Free Email</span>
+                  <Plus className="w-5 h-5 fill-white" />
+                  <span>{selectedDomainView ? `+ Create Mailbox (@${selectedDomainView})` : 'Claim Free Email / Add Domain'}</span>
                 </button>
               </div>
             </div>
@@ -701,78 +757,264 @@ export default function InboxPage() {
               </div>
             </div>
 
-            {/* MAILBOXES SECTION */}
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                    Your Email Accounts ({accounts.length})
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Review assigned storage, check used bytes, and open webmail.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <div className="relative flex-1 sm:w-64">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={mailboxSearch}
-                      onChange={(e) => setMailboxSearch(e.target.value)}
-                      placeholder="Search email accounts..."
-                      className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm"
-                    />
-                  </div>
-
-                  <button
-                    onClick={handleSyncHostingerMailboxes}
-                    disabled={isSyncingHostinger}
-                    className="px-3.5 py-1.5 rounded-xl border border-purple-200 dark:border-purple-500/30 bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap disabled:opacity-50"
-                    title="Import & synchronize all active mailboxes directly from Hostinger"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingHostinger ? 'animate-spin' : ''}`} />
-                    <span>{isSyncingHostinger ? 'Syncing...' : 'Sync Hostinger Mailboxes'}</span>
-                  </button>
-
-                  <button
-                    onClick={fetchAccounts}
-                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shadow-sm"
-                    title="Refresh Mailboxes"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {loadingAccounts ? (
-                <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
-                  <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
-                  <p className="text-xs">Loading your email accounts...</p>
-                </div>
-              ) : filteredMailboxes.length === 0 ? (
-                <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#0c121e] border border-dashed border-slate-300 dark:border-slate-800 space-y-4 shadow-sm">
-                  <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
-                    <Mail className="w-7 h-7" />
-                  </div>
+            {/* 1. HOSTINGER-STYLE VIEW: DOMAINS VIEW VS SPECIFIC DOMAIN MAILBOXES VIEW */}
+            {!selectedDomainView ? (
+              /* DOMAINS LIST VIEW (Hostinger style: user sees their domains first) */
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div>
-                    <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
-                      No Mailboxes Added Yet
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
-                      Click below to create your first email address. It will be assigned 1 GB storage by default.
+                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Globe className="w-5 h-5 text-indigo-500" />
+                      <span>Connected Domains ({userDomains.length})</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Manage your domains. Click &quot;Mailboxes&quot; on any domain to view and configure its email accounts.
                     </p>
                   </div>
-                  <button
-                    onClick={() => setIsClaimModalOpen(true)}
-                    className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-purple-600/25 inline-flex items-center gap-2"
-                  >
-                    <Gift className="w-4 h-4" /> Claim Free Email
-                  </button>
+
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <button
+                      onClick={handleSyncHostingerMailboxes}
+                      disabled={isSyncingHostinger}
+                      className="px-3.5 py-1.5 rounded-xl border border-purple-200 dark:border-purple-500/30 bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap disabled:opacity-50"
+                      title="Import & synchronize all active mailboxes directly from Hostinger"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingHostinger ? 'animate-spin' : ''}`} />
+                      <span>{isSyncingHostinger ? 'Syncing...' : 'Sync Hostinger'}</span>
+                    </button>
+
+                    <button
+                      onClick={fetchAccounts}
+                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shadow-sm"
+                      title="Refresh"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      onClick={() => setIsClaimModalOpen(true)}
+                      className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Domain / Email</span>
+                    </button>
+                  </div>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4">
-                  {filteredMailboxes.map((acc) => {
+
+                {loadingAccounts ? (
+                  <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
+                    <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                    <p className="text-xs">Loading your domains...</p>
+                  </div>
+                ) : userDomains.length === 0 ? (
+                  <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#0c121e] border border-dashed border-slate-300 dark:border-slate-800 space-y-4 shadow-sm">
+                    <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
+                      <Globe className="w-7 h-7" />
+                    </div>
+                    <div>
+                      <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
+                        No Domains Added Yet
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
+                        Claim your free business email or connect your domain to get started.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setIsClaimModalOpen(true)}
+                      className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-purple-600/25 inline-flex items-center gap-2"
+                    >
+                      <Gift className="w-4 h-4" /> Claim Free Email
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4">
+                    {userDomains.map((domain) => {
+                      const domainAccounts = accounts.filter(
+                        (a) => a.email.split('@')[1]?.toLowerCase() === domain.toLowerCase()
+                      );
+                      const activeCount = domainAccounts.filter((a) => a.status === 'ACTIVE').length;
+                      const hasPending = domainAccounts.some((a) => a.status === 'PENDING_SETUP');
+                      const totalDomainQuotaGB = domainAccounts.reduce(
+                        (sum, a) => sum + toGB(a.storageQuotaBytes),
+                        0
+                      );
+
+                      return (
+                        <div
+                          key={domain}
+                          onClick={() => setSelectedDomainView(domain)}
+                          className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 hover:border-indigo-500/50 hover:shadow-lg transition-all duration-200 cursor-pointer group flex flex-col md:flex-row items-start md:items-center justify-between gap-5"
+                        >
+                          <div className="flex items-center gap-4 min-w-0">
+                            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 text-white flex items-center justify-center font-bold text-lg shadow-md shrink-0">
+                              <Globe className="w-6 h-6" />
+                            </div>
+
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <h3 className="font-mono font-extrabold text-base text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition truncate">
+                                  {domain}
+                                </h3>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide border ${
+                                    activeCount > 0
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30'
+                                      : hasPending
+                                      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
+                                      : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {activeCount > 0
+                                    ? '✓ Active & Connected'
+                                    : hasPending
+                                    ? '⏳ DNS Setup Pending'
+                                    : 'Inactive'}
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                                <span className="flex items-center gap-1 font-medium">
+                                  <Mail className="w-3.5 h-3.5 text-indigo-500" />
+                                  <strong>{domainAccounts.length}</strong> {domainAccounts.length === 1 ? 'Mailbox' : 'Mailboxes'}
+                                </span>
+                                <span>&bull;</span>
+                                <span className="flex items-center gap-1 font-medium">
+                                  <HardDrive className="w-3.5 h-3.5 text-purple-500" />
+                                  <strong>{totalDomainQuotaGB} GB</strong> Assigned
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2.5 w-full md:w-auto justify-end" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedDnsDomain(domain);
+                                setIsDnsModalOpen(true);
+                              }}
+                              className="px-3.5 py-2 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-xs font-bold text-sky-700 dark:text-sky-300 transition flex items-center gap-1.5"
+                              title="View DNS Records for this domain"
+                            >
+                              <Globe className="w-3.5 h-3.5 text-sky-500" />
+                              <span>DNS Records</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedDomainView(domain);
+                                setIsClaimModalOpen(true);
+                              }}
+                              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5"
+                            >
+                              <Plus className="w-3.5 h-3.5 text-indigo-500" />
+                              <span>+ Add Mailbox</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDomainView(domain)}
+                              className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center gap-1.5 active:scale-95"
+                            >
+                              <span>Mailboxes</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* 2. MAILBOXES FOR SELECTED DOMAIN */
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <button
+                        onClick={() => setSelectedDomainView(null)}
+                        className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
+                      >
+                        <ArrowLeft className="w-3 h-3" /> All Domains
+                      </button>
+                      <span className="text-slate-400 text-xs">/</span>
+                      <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
+                        {selectedDomainView}
+                      </span>
+                    </div>
+                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                      Mailboxes for {selectedDomainView} ({domainFilteredMailboxes.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Manage mailboxes, storage allocation, and open webmail for @{selectedDomainView}.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <div className="relative flex-1 sm:w-64">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={mailboxSearch}
+                        onChange={(e) => setMailboxSearch(e.target.value)}
+                        placeholder={`Search @${selectedDomainView}...`}
+                        className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm"
+                      />
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        setSelectedDnsDomain(selectedDomainView);
+                        setIsDnsModalOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap"
+                    >
+                      <Globe className="w-3.5 h-3.5 text-sky-500" />
+                      <span>DNS</span>
+                    </button>
+
+                    <button
+                      onClick={() => setIsClaimModalOpen(true)}
+                      className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+ Create Mailbox</span>
+                    </button>
+                  </div>
+                </div>
+
+                {loadingAccounts ? (
+                  <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
+                    <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                    <p className="text-xs">Loading mailboxes...</p>
+                  </div>
+                ) : domainFilteredMailboxes.length === 0 ? (
+                  <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#0c121e] border border-dashed border-slate-300 dark:border-slate-800 space-y-4 shadow-sm">
+                    <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
+                      <Mail className="w-7 h-7" />
+                    </div>
+                    <div>
+                      <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
+                        No Mailboxes for @{selectedDomainView}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
+                        Click below to create your first email address on @{selectedDomainView}.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setIsClaimModalOpen(true)}
+                      className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-purple-600/25 inline-flex items-center gap-2"
+                    >
+                      <Plus className="w-4 h-4" /> Create Mailbox (@{selectedDomainView})
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4">
+                    {domainFilteredMailboxes.map((acc) => {
                     const accQuotaGB = toGB(acc.storageQuotaBytes);
                     const accUsedGB = toGB(acc.storageUsedBytes);
                     const usagePercent = accQuotaGB > 0 ? Math.min(100, Math.round((accUsedGB / accQuotaGB) * 100)) : 0;
@@ -1020,6 +1262,7 @@ export default function InboxPage() {
                 </div>
               )}
             </div>
+            )}
           </div>
         ) : (
           /* ========================================================================= */
@@ -1290,6 +1533,7 @@ export default function InboxPage() {
         onAccountClaimed={fetchAccounts}
         domainsList={userDomains.length > 0 ? userDomains : ['techsolutionor.com']}
         remainingFreeGB={remainingFreeGB}
+        preselectedDomain={selectedDomainView || undefined}
         onOpenWebmailForAccount={(email) => {
           const matched = accounts.find((a) => a.email === email);
           if (matched) {

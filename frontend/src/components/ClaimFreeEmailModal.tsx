@@ -37,6 +37,7 @@ interface ClaimFreeEmailModalProps {
   remainingFreeGB?: number;
   onOpenWebmailForAccount?: (accountEmail: string) => void;
   onOpenDnsForDomain?: (domain: string) => void;
+  preselectedDomain?: string;
 }
 
 type WizardStep = 'SELECT_DOMAIN' | 'CONFIGURE_MAILBOX' | 'PROVISIONING' | 'CONNECT_DNS' | 'SUCCESS';
@@ -107,7 +108,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   domainsList = [],
   remainingFreeGB = 9,
   onOpenWebmailForAccount,
-  onOpenDnsForDomain
+  onOpenDnsForDomain,
+  preselectedDomain
 }) => {
   const [step, setStep] = useState<WizardStep>('SELECT_DOMAIN');
 
@@ -118,7 +120,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 
   const [availableDomains, setAvailableDomains] = useState<string[]>(initialFiltered);
   const [hostingerActiveDomains, setHostingerActiveDomains] = useState<string[]>([]);
-  const [selectedDomain, setSelectedDomain] = useState<string>('');
+  const [selectedDomain, setSelectedDomain] = useState<string>(preselectedDomain || '');
   const [customDomainInput, setCustomDomainInput] = useState<string>('');
   const [isEnteringCustomDomain, setIsEnteringCustomDomain] = useState<boolean>(false);
 
@@ -192,10 +194,19 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 
   // Set default domain
   useEffect(() => {
-    if (availableDomains.length > 0 && !selectedDomain) {
-      setSelectedDomain(availableDomains[0]);
+    if (isOpen) {
+      if (preselectedDomain) {
+        setSelectedDomain(preselectedDomain);
+        setIsEnteringCustomDomain(false);
+        setStep('CONFIGURE_MAILBOX');
+      } else {
+        setStep('SELECT_DOMAIN');
+        if (availableDomains.length > 0 && !selectedDomain) {
+          setSelectedDomain(availableDomains[0]);
+        }
+      }
     }
-  }, [availableDomains]);
+  }, [availableDomains, preselectedDomain, isOpen]);
 
   // Generate strong 14-char password
   const generateStrongPassword = () => {
