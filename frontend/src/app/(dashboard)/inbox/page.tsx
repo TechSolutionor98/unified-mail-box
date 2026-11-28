@@ -140,28 +140,6 @@ export default function InboxPage() {
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
   const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
   const [selectedDnsDomain, setSelectedDnsDomain] = useState<string>('');
-  const [isSyncingHostinger, setIsSyncingHostinger] = useState(false);
-
-  const handleSyncHostingerMailboxes = async () => {
-    try {
-      setIsSyncingHostinger(true);
-      const res = await api.post('/hostinger/sync-mailboxes');
-      if (res.data?.success) {
-        setNotification({
-          type: 'success',
-          message: res.data.message || 'Hostinger mailboxes synchronized successfully!'
-        });
-        await fetchAccounts();
-      }
-    } catch (err: any) {
-      setNotification({
-        type: 'error',
-        message: err.response?.data?.error || 'Failed to sync Hostinger mailboxes.'
-      });
-    } finally {
-      setIsSyncingHostinger(false);
-    }
-  };
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeTo, setComposeTo] = useState('');
   const [composeSubject, setComposeSubject] = useState('');
@@ -483,7 +461,7 @@ export default function InboxPage() {
     });
   }, [accounts, selectedDomainView, mailboxSearch]);
 
-  const primaryDomain = selectedDomainView || userDomains[0] || (user?.email?.split('@')[1]) || 'yourdomain.com';
+  const primaryDomain = selectedDomainView || userDomains[0] || '';
 
   return (
     <div className="flex flex-col h-screen w-screen bg-slate-50 dark:bg-[#070a13] text-slate-800 dark:text-slate-100 overflow-hidden font-sans select-none transition-colors duration-200">
@@ -774,21 +752,12 @@ export default function InboxPage() {
 
                   <div className="flex items-center gap-2 w-full sm:w-auto">
                     <button
-                      onClick={handleSyncHostingerMailboxes}
-                      disabled={isSyncingHostinger}
-                      className="px-3.5 py-1.5 rounded-xl border border-purple-200 dark:border-purple-500/30 bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap disabled:opacity-50"
-                      title="Import & synchronize all active mailboxes directly from Hostinger"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingHostinger ? 'animate-spin' : ''}`} />
-                      <span>{isSyncingHostinger ? 'Syncing...' : 'Sync Hostinger'}</span>
-                    </button>
-
-                    <button
                       onClick={fetchAccounts}
-                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shadow-sm"
+                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shadow-sm flex items-center gap-1.5 text-xs font-bold px-3 py-1.5"
                       title="Refresh"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Refresh</span>
                     </button>
 
                     <button
@@ -1531,7 +1500,7 @@ export default function InboxPage() {
         isOpen={isClaimModalOpen}
         onClose={() => setIsClaimModalOpen(false)}
         onAccountClaimed={fetchAccounts}
-        domainsList={userDomains.length > 0 ? userDomains : ['techsolutionor.com']}
+        domainsList={userDomains}
         remainingFreeGB={remainingFreeGB}
         preselectedDomain={selectedDomainView || undefined}
         onOpenWebmailForAccount={(email) => {
@@ -1569,7 +1538,7 @@ export default function InboxPage() {
         isOpen={isDnsModalOpen}
         onClose={() => setIsDnsModalOpen(false)}
         defaultDomain={selectedDnsDomain || primaryDomain}
-        domainsList={userDomains.length > 0 ? userDomains : ['techsolutionor.com']}
+        domainsList={userDomains}
       />
 
       <UserStorageModal

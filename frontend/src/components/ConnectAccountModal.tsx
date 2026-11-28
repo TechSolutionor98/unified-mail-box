@@ -90,43 +90,19 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
   } | null>(null);
   const [showAppConfigs, setShowAppConfigs] = useState(false);
 
-  // Fetch verified Hostinger domains on modal open
+  // Available domains strictly from user's own existingDomains
   useEffect(() => {
-    if (!isOpen) return;
-
-    let mounted = true;
-    const fetchDomains = async () => {
-      try {
-        const res = await api.get('/hostinger/domains');
-        if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
-          if (mounted) {
-            const merged = Array.from(new Set([...res.data.data, ...existingDomains]));
-            setAvailableDomains(merged);
-            if (!merged.includes(domain)) {
-              setDomain(merged[0]);
-            }
-          }
-        }
-      } catch {
-        if (existingDomains.length > 0) {
-          setAvailableDomains(existingDomains);
-        }
+    if (existingDomains.length > 0) {
+      setAvailableDomains(existingDomains);
+      if (!existingDomains.includes(domain)) {
+        setDomain(existingDomains[0]);
       }
-    };
-
-    fetchDomains();
-    return () => {
-      mounted = false;
-    };
-  }, [isOpen, existingDomains]);
-
-  // Set default domain from list if available
-  useEffect(() => {
-    if (availableDomains.length > 0 && !domain) {
-      setDomain(availableDomains[0]);
       setIsCustomDomain(false);
+    } else {
+      setAvailableDomains([]);
+      setIsCustomDomain(true);
     }
-  }, [availableDomains]);
+  }, [existingDomains, isOpen]);
 
   // Generate strong 14-character password
   const generateStrongPassword = () => {

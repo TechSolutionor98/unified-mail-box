@@ -113,13 +113,11 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 }) => {
   const [step, setStep] = useState<WizardStep>('SELECT_DOMAIN');
 
-  // Domains State (Filtered from public email providers)
-  const initialFiltered = useMemo(() => {
+  // Domains State (Only domains belonging to this user)
+  const availableDomains = useMemo(() => {
     return domainsList.filter((d) => !PUBLIC_EMAIL_DOMAINS.includes(d.toLowerCase()));
   }, [domainsList]);
 
-  const [availableDomains, setAvailableDomains] = useState<string[]>(initialFiltered);
-  const [hostingerActiveDomains, setHostingerActiveDomains] = useState<string[]>([]);
   const [selectedDomain, setSelectedDomain] = useState<string>(preselectedDomain || '');
   const [customDomainInput, setCustomDomainInput] = useState<string>('');
   const [isEnteringCustomDomain, setIsEnteringCustomDomain] = useState<boolean>(false);
@@ -144,55 +142,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [showAppConfigs, setShowAppConfigs] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Fetch verified Hostinger domains on modal open
-  useEffect(() => {
-    if (!isOpen) return;
-
-    let mounted = true;
-    const fetchDomains = async () => {
-      try {
-        const res = await api.get('/hostinger/domains/detailed');
-        if (res.data?.success && res.data.data) {
-          const activeMail = (res.data.data.activeMailDomains || [])
-            .map((d: string) => d.toLowerCase())
-            .filter((d: string) => !PUBLIC_EMAIL_DOMAINS.includes(d));
-
-          if (mounted) {
-            setHostingerActiveDomains(activeMail);
-            setAvailableDomains(activeMail);
-            if (!selectedDomain && activeMail.length > 0) {
-              setSelectedDomain(activeMail[0]);
-            }
-          }
-          return;
-        }
-      } catch {}
-
-      // Fallback
-      try {
-        const resOld = await api.get('/hostinger/domains');
-        if (resOld.data?.success && Array.isArray(resOld.data.data) && resOld.data.data.length > 0) {
-          if (mounted) {
-            const list = resOld.data.data
-              .map((d: string) => d.toLowerCase())
-              .filter((d: string) => !PUBLIC_EMAIL_DOMAINS.includes(d));
-            setAvailableDomains(list);
-            setHostingerActiveDomains(list);
-            if (!selectedDomain && list.length > 0) {
-              setSelectedDomain(list[0]);
-            }
-          }
-        }
-      } catch {}
-    };
-
-    fetchDomains();
-    return () => {
-      mounted = false;
-    };
-  }, [isOpen]);
-
-  // Set default domain
+  // Set default domain based on user's own domains
   useEffect(() => {
     if (isOpen) {
       if (preselectedDomain) {
@@ -201,8 +151,12 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
         setStep('CONFIGURE_MAILBOX');
       } else {
         setStep('SELECT_DOMAIN');
-        if (availableDomains.length > 0 && !selectedDomain) {
+        if (availableDomains.length > 0) {
           setSelectedDomain(availableDomains[0]);
+          setIsEnteringCustomDomain(false);
+        } else {
+          setSelectedDomain('');
+          setIsEnteringCustomDomain(true);
         }
       }
     }
@@ -563,7 +517,6 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
               <div className="space-y-2">
                 {availableDomains.map((d) => {
                   const isSelected = selectedDomain === d && !isEnteringCustomDomain;
-                  const isHostingerLive = hostingerActiveDomains.includes(d);
                   return (
                     <div
                       key={d}
@@ -589,7 +542,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                           </span>
                           <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            {isHostingerLive ? 'Hostinger Cloud Verified (Instant hPanel Sync)' : 'Eligible for business email'}
+                            Your Connected Domain
                           </span>
                         </div>
                       </div>
