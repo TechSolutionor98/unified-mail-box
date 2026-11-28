@@ -141,6 +141,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [claimedPassword, setClaimedPassword] = useState<string>('');
   const [showAppConfigs, setShowAppConfigs] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [verifyingNs, setVerifyingNs] = useState<boolean>(false);
+  const [nsVerifyFeedback, setNsVerifyFeedback] = useState<string | null>(null);
 
   // Set default domain based on user's own domains
   useEffect(() => {
@@ -240,6 +242,24 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     navigator.clipboard.writeText(text);
     setCopiedKey('all');
     setTimeout(() => setCopiedKey(null), 2500);
+  };
+
+  const handleVerifyNameservers = async () => {
+    if (!effectiveDomain) return;
+    setVerifyingNs(true);
+    setNsVerifyFeedback(null);
+    try {
+      const res = await api.post('/hostinger/verify-and-onboard', { domain: effectiveDomain });
+      if (res.data?.data?.verified) {
+        setNsVerifyFeedback(`✓ Nameservers pointing to Hostinger! (${res.data.data.message})`);
+      } else {
+        setNsVerifyFeedback(`⏳ ${res.data?.data?.message || 'Nameservers have not propagated yet. Please wait a few minutes and try again.'}`);
+      }
+    } catch (err: any) {
+      setNsVerifyFeedback(`Error: ${err.response?.data?.message || err.message}`);
+    } finally {
+      setVerifyingNs(false);
+    }
   };
 
   // Password checks
@@ -840,6 +860,80 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           {/* ========================================================================= */}
           {step === 'CONNECT_DNS' && (
             <div className="space-y-4 animate-in fade-in-50 duration-200">
+              {/* METHOD 1: POINT NAMESERVERS (RECOMMENDED 1-CLICK AUTOMATED SETUP) */}
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-purple-500/10 via-indigo-500/5 to-transparent border-2 border-purple-200 dark:border-purple-500/30 space-y-3 shadow-sm">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-purple-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <div>
+                      <h5 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                        <span>Method 1: Point Nameservers (1-Click Auto Setup)</span>
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
+                          ★ Recommended
+                        </span>
+                      </h5>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Point these two nameservers at your domain registrar (GoDaddy, Namecheap, etc.) to automate all DNS &amp; email:
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleVerifyNameservers}
+                    disabled={verifyingNs}
+                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${verifyingNs ? 'animate-spin' : ''}`} />
+                    <span>{verifyingNs ? 'Checking...' : '⚡ Verify & Auto-Activate'}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-xs">
+                  {['ns1.dns-parking.com', 'ns2.dns-parking.com'].map((ns, idx) => (
+                    <div
+                      key={ns}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-md bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[10px] font-bold flex items-center justify-center">
+                          NS{idx + 1}
+                        </span>
+                        <span className="text-slate-800 dark:text-slate-200 font-bold">{ns}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(ns, `claim-ns-${idx}`)}
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-purple-600 transition"
+                      >
+                        {copiedKey === `claim-ns-${idx}` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {nsVerifyFeedback && (
+                  <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 text-xs font-semibold text-purple-800 dark:text-purple-300 leading-relaxed">
+                    {nsVerifyFeedback}
+                  </div>
+                )}
+              </div>
+
+              {/* Section Divider */}
+              <div className="relative flex py-1 items-center">
+                <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
+                <span className="flex-shrink mx-4 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+                  OR Method 2: Manual DNS Records (MX &amp; SPF)
+                </span>
+                <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
+              </div>
+
               {/* Header & 1-Click Copy All Bar */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800">
                 <div>

@@ -113,15 +113,15 @@ export class HostingerController {
     }
   }
 
-  public static async syncMailboxes(req: Request, res: Response, next: NextFunction): Promise<void> {
+  public static async verifyAndOnboard(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const userId = req.user!.id;
-      const result = await HostingerService.syncHostingerMailboxes(userId);
-      res.status(200).json({
-        success: true,
-        message: `Successfully synchronized ${result.syncedCount} Hostinger mailboxes into your workspace!`,
-        data: result
-      });
+      const { domain } = req.body;
+      if (!domain) {
+        res.status(400).json({ success: false, error: 'Domain is required' });
+        return;
+      }
+      const result = await HostingerService.verifyAndOnboardDomain(domain);
+      res.status(200).json({ success: true, data: result });
     } catch (error) {
       next(error);
     }

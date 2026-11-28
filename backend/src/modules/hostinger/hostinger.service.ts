@@ -356,6 +356,140 @@ export class HostingerService {
   }
 
   /**
+   * Automatically verifies if a domain has pointed its nameservers to Hostinger
+   * (ns1.dns-parking.com & ns2.dns-parking.com). If verified, it automatically calls
+   * Hostinger's Onboarding API to attach the domain and create mail orders!
+   */
+  public static async verifyAndOnboardDomain(domain: string): Promise<{
+    verified: boolean;
+    currentNameservers: string[];
+    onboarded?: boolean;
+    message: string;
+  }> {
+    const cleanDomain = domain.trim().toLowerCase();
+    const config = await this.getConfig();
+
+    let currentNs: string[] = [];
+    try {
+      const dns = await import('dns/promises');
+      currentNs = await dns.resolveNs(cleanDomain);
+    } catch (e: any) {
+      console.warn(`Could not resolve NS for ${cleanDomain}:`, e.message);
+    }
+
+    const isPointedToHostinger = currentNs.some(
+      (ns) => ns.toLowerCase().includes('dns-parking.com') || ns.toLowerCase().includes('hostinger')
+    );
+
+    if (!isPointedToHostinger) {
+      return {
+        verified: false,
+        currentNameservers: currentNs,
+        onboarded: false,
+        message: `Domain ${cleanDomain} does not have Hostinger nameservers yet. Please point nameservers to ns1.dns-parking.com & ns2.dns-parking.com at your registrar (GoDaddy/Namecheap), then click Check again.`
+      };
+    }
+
+    if (!config.apiToken || config.apiToken.trim().length < 10) {
+      return {
+        verified: true,
+        currentNameservers: currentNs,
+        onboarded: false,
+        message: 'Hostinger nameservers verified, but Hostinger API token is missing.'
+      };
+    }
+
+    // Call Hostinger Onboarding & Website APIs
+    try {
+      const headers = {
+        Authorization: `Bearer ${config.apiToken.trim()}`,
+        'Content-Type': 'application/json'
+      };
+
+      const hostingOrdersRes = await axios.get('https://developers.hostinger.com/api/hosting/v1/orders', {
+        headers,
+        timeout: 5000
+      });
+      const hostingOrderId = hostingOrdersRes.data?.data?.[0]?.id;
+
+      if (!hostingOrderId) {
+        throw new Error('No active hosting order found on Hostinger.');
+      }
+
+      let onboarded = false;
+      let apiMessage = '';
+
+      // 1. Try creating website on hosting order
+      try {
+        const wsRes = await axios.post(
+          'https://developers.hostinger.com/api/hosting/v1/websites',
+          { order_id: hostingOrderId, domain: cleanDomain },
+          { headers, timeout: 10000 }
+        );
+        if (wsRes.status === 200 || wsRes.status === 201 || wsRes.status === 202) {
+          onboarded = true;
+          apiMessage = `Domain ${cleanDomain} added to Hostinger hosting plan.`;
+        }
+      } catch (wsErr: any) {
+        console.warn(`Hostinger create website attempt for ${cleanDomain}:`, wsErr.response?.data?.message || wsErr.message);
+      }
+
+      // 2. Try onboarding endpoint if not already onboarded
+      if (!onboarded) {
+        try {
+          const onboardRes = await axios.post(
+            `https://developers.hostinger.com/api/hosting/v1/orders/${hostingOrderId}/onboardings`,
+            { domain: cleanDomain },
+            { headers, timeout: 10000 }
+          );
+          if (onboardRes.status === 200 || onboardRes.status === 201 || onboardRes.status === 202) {
+            onboarded = true;
+            apiMessage = `Domain ${cleanDomain} onboarded to Hostinger.`;
+          }
+        } catch (obErr: any) {
+          console.warn(`Hostinger onboarding attempt for ${cleanDomain}:`, obErr.response?.data?.message || obErr.message);
+        }
+      }
+
+      // Auto-activate any pending accounts in our database for this domain
+      if (onboarded) {
+        try {
+          await prisma.emailAccount.updateMany({
+            where: {
+              email: { endsWith: `@${cleanDomain}` },
+              status: AccountStatus.PENDING_SETUP
+            },
+            data: {
+              status: AccountStatus.ACTIVE
+            }
+          });
+        } catch (e: any) {
+          console.warn('Could not auto-activate pending accounts:', e.message);
+        }
+      }
+
+      return {
+        verified: true,
+        currentNameservers: currentNs,
+        onboarded,
+        message: onboarded
+          ? `Success! Domain ${cleanDomain} verified and automatically onboarded to Hostinger.`
+          : `Hostinger nameservers verified on ${cleanDomain}! It may take 5-15 minutes for Hostinger cloud servers to refresh.`
+      };
+    } catch (apiErr: any) {
+      return {
+        verified: true,
+        currentNameservers: currentNs,
+        onboarded: false,
+        message:
+          apiErr.response?.data?.message ||
+          apiErr.message ||
+          'Hostinger API onboarding returned an error.'
+      };
+    }
+  }
+
+  /**
    * Check DNS status for a domain (Nameservers & MX Records).
    */
   public static async getDomainDnsStatus(domain: string): Promise<{
