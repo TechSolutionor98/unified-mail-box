@@ -87,6 +87,15 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
     return Number((num / (1024 * 1024 * 1024)).toFixed(2));
   };
 
+  const formatStorage = (bytesStr?: string | bigint | number) => {
+    if (!bytesStr) return '0 MB';
+    const num = typeof bytesStr === 'bigint' ? Number(bytesStr) : Number(bytesStr);
+    if (isNaN(num) || num <= 0) return '0 MB';
+    if (num < 1024 * 1024) return `${(num / 1024).toFixed(0)} KB`;
+    if (num < 1024 * 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(num / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  };
+
   const totalGB = toGB(quotaInfo?.totalBytes);
   const allocatedGB = toGB(quotaInfo?.allocatedBytes);
   const usedGB = toGB(quotaInfo?.usedBytes);
@@ -362,8 +371,8 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                             </div>
                           ) : (
                             <div className="pt-2 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between">
-                              <span className="text-[11px] text-slate-400">
-                                Storage Used: {toGB(acc.storageUsedBytes)} GB of {accQuotaGB} GB
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                                Storage Used: <strong className="text-slate-700 dark:text-slate-200">{formatStorage(acc.storageUsedBytes)}</strong> of {accQuotaGB} GB (Local Platform Vault)
                               </span>
                               <button
                                 type="button"

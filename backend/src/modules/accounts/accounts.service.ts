@@ -3,6 +3,7 @@ import { defaultVault } from '../../crypto/vault';
 import { ConnectionTester } from './connection-tester';
 import { ProviderDetector } from './provider-detector';
 import { AuditService } from '../audit/audit.service';
+import { HostingerService } from '../hostinger/hostinger.service';
 import type { ConnectImapSmtpInput } from '../../types';
 
 export class AccountsService {
@@ -481,6 +482,57 @@ export class AccountsService {
 
     const initialPasswordEncrypted = data.password ? defaultVault.encrypt(data.password) : null;
 
+    // Check if Automated Hostinger Provisioning is enabled
+    const hostingerConfig = await HostingerService.getConfig();
+    const shouldAutoProvision = Boolean(hostingerConfig.autoProvision && data.password);
+    const domain = email.split('@')[1] || '';
+
+    let initialStatus: AccountStatus = AccountStatus.PENDING_SETUP;
+    let encryptedCredentials: string | null = null;
+    let serverConfig: any = null;
+
+    if (shouldAutoProvision && domain) {
+      try {
+        // 1. Sync domain DNS on Hostinger
+        await HostingerService.syncDomainDns(domain);
+
+        // 2. Provision mailbox on Hostinger mail server
+        await HostingerService.provisionHostingerMailbox(email, data.password!, requestedQuota);
+
+        // 3. Prepare encrypted credentials
+        const credentialsPayload = {
+          imapHost: hostingerConfig.imapHost || 'imap.hostinger.com',
+          imapPort: hostingerConfig.imapPort || 993,
+          imapSecure: hostingerConfig.imapSecure !== undefined ? hostingerConfig.imapSecure : true,
+          imapUser: email,
+          imapPassword: data.password!,
+          smtpHost: hostingerConfig.smtpHost || 'smtp.hostinger.com',
+          smtpPort: hostingerConfig.smtpPort || 465,
+          smtpSecure: hostingerConfig.smtpSecure !== undefined ? hostingerConfig.smtpSecure : true,
+          smtpUser: email,
+          smtpPassword: data.password!
+        };
+
+        encryptedCredentials = defaultVault.encrypt(credentialsPayload);
+        initialStatus = AccountStatus.ACTIVE;
+        serverConfig = {
+          provider: 'HOSTINGER',
+          autoProvisioned: true,
+          domain,
+          imapHost: hostingerConfig.imapHost || 'imap.hostinger.com',
+          imapPort: hostingerConfig.imapPort || 993,
+          smtpHost: hostingerConfig.smtpHost || 'smtp.hostinger.com',
+          smtpPort: hostingerConfig.smtpPort || 465,
+          dnsSynced: true,
+          nameservers: hostingerConfig.nameservers,
+          syncedAt: new Date().toISOString()
+        };
+      } catch (err: any) {
+        console.warn(`Hostinger automated provisioning encountered warning: ${err.message}`);
+        // Fall back to pending setup if provisioning encounters fatal error
+      }
+    }
+
     let account;
     if (existing) {
       account = await prisma.emailAccount.update({
@@ -488,9 +540,13 @@ export class AccountsService {
         data: {
           displayName: data.displayName || email,
           initialPassword: initialPasswordEncrypted,
-          status: AccountStatus.PENDING_SETUP,
+          encryptedCredentials: encryptedCredentials || existing.encryptedCredentials,
+          serverConfig: serverConfig || existing.serverConfig,
+          status: initialStatus,
           storageQuotaBytes: requestedQuota,
-          adminNotes: data.notes || null,
+          adminNotes: shouldAutoProvision && initialStatus === AccountStatus.ACTIVE
+            ? 'Automatically provisioned and activated via Hostinger Cloud API.'
+            : (data.notes || null),
           errorMessage: null
         }
       });
@@ -502,11 +558,43 @@ export class AccountsService {
           displayName: data.displayName || email,
           provider: AccountProvider.IMAP_SMTP,
           initialPassword: initialPasswordEncrypted,
-          status: AccountStatus.PENDING_SETUP,
+          encryptedCredentials,
+          serverConfig,
+          status: initialStatus,
           storageQuotaBytes: requestedQuota,
-          adminNotes: data.notes || null
+          adminNotes: shouldAutoProvision && initialStatus === AccountStatus.ACTIVE
+            ? 'Automatically provisioned and activated via Hostinger Cloud API.'
+            : (data.notes || null)
         }
       });
+    }
+
+    // If auto-provisioned active, initialize default folders
+    if (initialStatus === AccountStatus.ACTIVE) {
+      const defaultFolders = [
+        { name: 'INBOX', type: FolderType.INBOX },
+        { name: 'SENT', type: FolderType.SENT },
+        { name: 'DRAFTS', type: FolderType.DRAFTS },
+        { name: 'TRASH', type: FolderType.TRASH },
+        { name: 'ARCHIVE', type: FolderType.ARCHIVE }
+      ];
+
+      for (const f of defaultFolders) {
+        await prisma.folder.upsert({
+          where: {
+            accountId_name: {
+              accountId: account.id,
+              name: f.name
+            }
+          },
+          update: {},
+          create: {
+            accountId: account.id,
+            name: f.name,
+            type: f.type
+          }
+        });
+      }
     }
 
     await AuditService.log({

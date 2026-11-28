@@ -6,6 +6,7 @@ import { authRoutes } from './modules/auth/auth.routes';
 import { adminRoutes } from './modules/admin/admin.routes';
 import { accountRoutes } from './modules/accounts/accounts.routes';
 import { emailRoutes } from './modules/emails/emails.routes';
+import { hostingerRoutes } from './modules/hostinger/hostinger.routes';
 import { errorHandler } from './middleware/error.middleware';
 import { rateLimit } from './middleware/rate-limit.middleware';
 
@@ -44,6 +45,7 @@ export const createApp = () => {
   app.use('/api/admin', adminRoutes);
   app.use('/api/accounts', accountRoutes);
   app.use('/api/emails', emailRoutes);
+  app.use('/api/hostinger', hostingerRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({ success: false, error: 'Endpoint not found' });

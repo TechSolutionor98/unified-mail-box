@@ -5,6 +5,7 @@ import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
 import { EmailQueueService } from './email-queue.service';
 import { sanitizeString, safeSnippet, sanitizeStringArray } from '../../utils/sanitize';
+import { StorageService } from './storage.service';
 import type { SendEmailInput } from '../../types';
 
 export class EmailSenderService {
@@ -64,6 +65,19 @@ export class EmailSenderService {
     const bodyHtmlClean = sanitizeString(input.bodyHtml || input.bodyText || '');
     const snippetClean = safeSnippet(bodyTextClean || subjectClean, 150);
 
+    // Compute message byte size
+    const bodyBytes = Buffer.byteLength(bodyHtmlClean || bodyTextClean || '', 'utf8');
+    const subjectBytes = Buffer.byteLength(subjectClean, 'utf8');
+    const estimatedSizeBytes = bodyBytes + subjectBytes + 1024;
+
+    // Check local platform storage quota
+    const hasStorage = await StorageService.hasAvailableStorage(account.userId, account.id, estimatedSizeBytes);
+    if (!hasStorage) {
+      const err = new Error('Local platform storage quota exceeded for this account. Please reassign or increase storage quota in the Client Portal.');
+      (err as any).statusCode = 413;
+      throw err;
+    }
+
     // 4. Save outbound email with status QUEUED
     const emailRecord = await prisma.email.create({
       data: {
@@ -80,9 +94,13 @@ export class EmailSenderService {
         direction: EmailDirection.OUTBOUND,
         status: EmailStatus.QUEUED,
         folder: FolderType.SENT,
-        isRead: true
+        isRead: true,
+        sizeBytes: estimatedSizeBytes
       }
     });
+
+    // Increment account storage in local platform database
+    await StorageService.incrementAccountStorage(account.id, estimatedSizeBytes);
 
     // 5. Enqueue sending job
     await EmailQueueService.enqueueSend({ emailId: emailRecord.id });
@@ -247,8 +265,10 @@ export class EmailSenderService {
 
       await client.append(targetPath, Buffer.from(rawMessage), ['\\Seen'], new Date());
       await client.logout();
-    } catch {
-      // Ignore IMAP append failure gracefully
+    } catch (appendErr: any) {
+      // If Hostinger's Sent folder or mailbox quota is full, safely catch and ignore.
+      // The email was already dispatched over SMTP and is permanently vaulted in our local platform database.
+      console.warn(`[Hostinger IMAP Append] Sent folder append bypassed (${appendErr.message}). Outbound transmission succeeded and email is preserved in local vault.`);
     }
   }
 }

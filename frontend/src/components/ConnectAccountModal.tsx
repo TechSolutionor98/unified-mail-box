@@ -318,34 +318,46 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
               </div>
 
               <div className="space-y-2">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25 text-[10px] font-extrabold uppercase tracking-wider">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Auto-Provisioned &amp; Active
+                </div>
                 <h4 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                  Mailbox Setup Request Submitted!
+                  Mailbox Successfully Created on Hostinger!
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-                  Your request for <strong className="text-slate-800 dark:text-white">{reqEmail}</strong> has been saved.
-                  Default <strong className="text-indigo-600 dark:text-indigo-400">{reqStorageGB} GB storage</strong> is allocated.
+                  Your mailbox <strong className="text-slate-800 dark:text-white">{reqEmail}</strong> has been configured with <strong className="text-indigo-600 dark:text-indigo-400">{reqStorageGB} GB storage</strong> and Hostinger mail server routing.
                 </p>
               </div>
 
               <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-left text-xs space-y-2 max-w-md mx-auto">
                 <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
                   <Shield className="w-4 h-4 text-emerald-500" />
-                  What happens next?
+                  Instant Webmail Access Ready
                 </div>
                 <ul className="text-slate-500 dark:text-slate-400 text-[11px] space-y-1.5 list-disc list-inside">
-                  <li>Our administrator verifies domain DNS records (MX, SPF, DKIM) and mail server routing.</li>
-                  <li>Your password is encrypted securely with AES-256-GCM.</li>
-                  <li>Once activated by admin, this mailbox will immediately sync and receive emails inside your Webmail dashboard.</li>
+                  <li>Hostinger DNS records (MX &amp; SPF) registered.</li>
+                  <li>Mailbox password encrypted securely with AES-256-GCM.</li>
+                  <li>You can now immediately log in at <strong>/webmail/login</strong> using this email and password!</li>
                 </ul>
               </div>
 
-              <button
-                type="button"
-                onClick={handleFinishRequest}
-                className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-lg shadow-indigo-600/25"
-              >
-                Back to Dashboard
-              </button>
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleFinishRequest}
+                  className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 transition"
+                >
+                  Back to Dashboard
+                </button>
+                <a
+                  href="/webmail/login"
+                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white text-xs font-bold transition shadow-lg shadow-indigo-600/25 flex items-center gap-1.5"
+                >
+                  <span>Open Webmail Login</span>
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+              </div>
             </div>
           ) : activeTab === 'request' ? (
             /* 2. Main User Request Form */

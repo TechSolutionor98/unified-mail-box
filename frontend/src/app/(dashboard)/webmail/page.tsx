@@ -277,6 +277,15 @@ export default function DedicatedWebmailPage() {
     return Number((bytes / (1024 * 1024 * 1024)).toFixed(2));
   };
 
+  const formatStorage = (bytesStr?: string | bigint | number) => {
+    if (!bytesStr) return '0 MB';
+    const bytes = Number(bytesStr);
+    if (isNaN(bytes) || bytes <= 0) return '0 MB';
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  };
+
   if (loadingAccount) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-[#070a13] flex flex-col items-center justify-center gap-3">
@@ -315,16 +324,25 @@ export default function DedicatedWebmailPage() {
 
         {/* Center / Right controls */}
         <div className="flex items-center gap-3">
-          {/* Quota Progress Badge */}
-          <div className="hidden md:flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-[11px]">
-            <HardDrive className="w-3.5 h-3.5 text-indigo-500" />
-            <span className="font-mono text-slate-600 dark:text-slate-300">
-              {usedGB} GB / {quotaGB} GB ({usagePercent}%)
-            </span>
-            <div className="w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+          {/* Local Platform Vault Storage Badge */}
+          <div
+            title="Local Platform Vault: All mail is securely stored in our local database vault. If Hostinger mailbox quota fills up, emails are auto-offloaded so sending and receiving never stops."
+            className="hidden md:flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-[11px]"
+          >
+            <HardDrive className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <div className="flex flex-col">
+              <span className="font-mono text-slate-800 dark:text-slate-200 font-bold leading-tight">
+                {formatStorage(activeAccount?.storageUsedBytes)} / {toGB(activeAccount?.storageQuotaBytes)} GB ({usagePercent}%)
+              </span>
+              <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+                Vault Master &bull; Hostinger Buffer
+              </span>
+            </div>
+            <div className="w-14 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden ml-1">
               <div
                 style={{ width: `${Math.max(4, usagePercent)}%` }}
-                className="h-full bg-indigo-500"
+                className={`h-full ${usagePercent > 85 ? 'bg-amber-500' : 'bg-indigo-500'}`}
               />
             </div>
           </div>

@@ -1,0 +1,249 @@
+import { ImapFlow } from 'imapflow';
+import { prisma } from '../../db';
+import { HostingerService } from '../hostinger/hostinger.service';
+
+export interface StorageBreakdown {
+  storageQuotaBytes: string;
+  storageUsedBytes: string;
+  availableBytes: string;
+  usagePercent: number;
+  emailCount: number;
+  formattedUsed: string;
+  formattedQuota: string;
+}
+
+export class StorageService {
+  /**
+   * Recalculate exact storage used by an email account by summing sizeBytes of active emails in local database.
+   */
+  public static async recalculateAccountStorage(accountId: string): Promise<bigint> {
+    const agg = await prisma.email.aggregate({
+      where: {
+        accountId,
+        deletedAt: null
+      },
+      _sum: {
+        sizeBytes: true
+      }
+    });
+
+    const totalBytes = BigInt(agg._sum.sizeBytes || 0);
+
+    await prisma.emailAccount.update({
+      where: { id: accountId },
+      data: {
+        storageUsedBytes: totalBytes
+      }
+    });
+
+    return totalBytes;
+  }
+
+  /**
+   * Recalculate storage for all active email accounts across the entire platform.
+   */
+  public static async recalculateAllAccounts(): Promise<void> {
+    const accounts = await prisma.emailAccount.findMany({
+      select: { id: true, email: true }
+    });
+
+    for (const acc of accounts) {
+      try {
+        const used = await this.recalculateAccountStorage(acc.id);
+        console.log(`[StorageService] Initialized storage for ${acc.email}: ${this.formatBytes(used)}`);
+      } catch (err: any) {
+        console.warn(`[StorageService] Failed recalculating storage for ${acc.email}:`, err.message);
+      }
+    }
+  }
+
+  /**
+   * Increment account storage when an email is created or sent locally.
+   */
+  public static async incrementAccountStorage(accountId: string, sizeBytes: number): Promise<void> {
+    if (sizeBytes <= 0) return;
+    await prisma.emailAccount.update({
+      where: { id: accountId },
+      data: {
+        storageUsedBytes: {
+          increment: BigInt(sizeBytes)
+        }
+      }
+    });
+  }
+
+  /**
+   * Check if user and account have sufficient storage capacity in local platform vault.
+   */
+  public static async hasAvailableStorage(userId: string, accountId: string, additionalBytes: number): Promise<boolean> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        emailAccounts: true
+      }
+    });
+
+    if (!user) return false;
+
+    const account = user.emailAccounts.find((a) => a.id === accountId);
+    if (!account) return false;
+
+    // Account-level quota check
+    const currentAccUsage = BigInt(account.storageUsedBytes || 0);
+    const accQuota = BigInt(account.storageQuotaBytes || 1073741824); // default 1 GB
+    if (currentAccUsage + BigInt(additionalBytes) > accQuota) {
+      return false;
+    }
+
+    // Overall user-level quota check
+    const totalUsedAcrossAccounts = user.emailAccounts.reduce(
+      (sum, a) => sum + BigInt(a.storageUsedBytes || 0),
+      BigInt(0)
+    );
+    if (totalUsedAcrossAccounts + BigInt(additionalBytes) > user.storageQuotaBytes) {
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Format bytes into clean human readable string (B, KB, MB, GB).
+   */
+  public static formatBytes(bytes: bigint | number | string): string {
+    const n = typeof bytes === 'bigint' ? Number(bytes) : Number(bytes);
+    if (isNaN(n) || n <= 0) return '0 MB';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  /**
+   * Get detailed storage breakdown for an email account.
+   */
+  public static async getAccountStorageBreakdown(accountId: string): Promise<StorageBreakdown | null> {
+    const account = await prisma.emailAccount.findUnique({
+      where: { id: accountId },
+      include: {
+        _count: {
+          select: {
+            emails: {
+              where: { deletedAt: null }
+            }
+          }
+        }
+      }
+    });
+
+    if (!account) return null;
+
+    const used = BigInt(account.storageUsedBytes || 0);
+    const quota = BigInt(account.storageQuotaBytes || 1073741824);
+    const avail = quota > used ? quota - used : BigInt(0);
+    const percent = quota > 0 ? Math.min(100, Math.round((Number(used) / Number(quota)) * 100)) : 0;
+
+    return {
+      storageQuotaBytes: quota.toString(),
+      storageUsedBytes: used.toString(),
+      availableBytes: avail.toString(),
+      usagePercent: percent,
+      emailCount: account._count.emails,
+      formattedUsed: this.formatBytes(used),
+      formattedQuota: this.formatBytes(quota)
+    };
+  }
+
+  /**
+   * Hostinger Zero-Bounce Engine:
+   * Inspects Hostinger IMAP server mailbox and auto-prunes already-vaulted emails
+   * so Hostinger mailbox quota never fills up and inbound mail never bounces!
+   */
+  public static async checkAndPruneHostingerMailbox(
+    client: ImapFlow,
+    accountId: string
+  ): Promise<{ prunedCount: number; freedBytes: number; quotaStatus: string }> {
+    const config = await HostingerService.getConfig();
+
+    if (!config.autoPruneHostinger) {
+      return { prunedCount: 0, freedBytes: 0, quotaStatus: 'Auto-prune disabled' };
+    }
+
+    let isNearQuota = false;
+    let quotaSummary = 'Hostinger IMAP quota unconstrained';
+
+    // 1. Try querying IMAP QUOTA extension
+    try {
+      const quota = await client.getQuota('INBOX');
+      if (quota && quota.storage && quota.storage.limit > 0) {
+        const usageRatio = quota.storage.used / quota.storage.limit;
+        const usagePercent = Math.round(usageRatio * 100);
+        quotaSummary = `Hostinger IMAP Quota: ${usagePercent}% used (${quota.storage.used}/${quota.storage.limit})`;
+        if (usagePercent >= (config.pruneThresholdPercent || 75)) {
+          isNearQuota = true;
+          console.log(`[StorageService] Hostinger quota threshold exceeded (${usagePercent}% >= ${config.pruneThresholdPercent}%). Initiating zero-bounce offload pruning.`);
+        }
+      }
+    } catch {
+      // Server does not support GETQUOTA or QUOTA extension
+    }
+
+    let prunedCount = 0;
+    let freedBytes = 0;
+
+    // Check INBOX for emails already safely preserved in our local database
+    const lock = await client.getMailboxLock('INBOX');
+    try {
+      const status = client.mailbox;
+      if (!status || status.exists === 0) {
+        return { prunedCount: 0, freedBytes: 0, quotaStatus: quotaSummary };
+      }
+
+      // If near quota threshold or mailbox has more than 100 messages, prune vaulted emails
+      if (isNearQuota || status.exists > 100) {
+        for await (const msg of client.fetch('1:*', { envelope: true, uid: true, size: true })) {
+          if (!msg.envelope || !msg.uid) continue;
+
+          const rawId = msg.envelope.messageId || '';
+          if (!rawId) continue;
+
+          // Check if this email exists safely in our local database
+          const vaultedEmail = await prisma.email.findFirst({
+            where: {
+              accountId,
+              messageId: { contains: rawId.substring(0, 50) }
+            }
+          });
+
+          // If safely vaulted and stored on our platform:
+          if (vaultedEmail) {
+            try {
+              await client.messageDelete(String(msg.uid), { uid: true });
+              prunedCount++;
+              freedBytes += msg.size || 0;
+            } catch (delErr: any) {
+              console.warn(`[StorageService] Could not prune UID ${msg.uid} from Hostinger:`, delErr.message);
+            }
+
+            // Prune in batches of up to 50 per sync to avoid IMAP timeouts
+            if (prunedCount >= 50) break;
+          }
+        }
+
+        if (prunedCount > 0) {
+          console.log(`[StorageService] Zero-Bounce Active: Offloaded ${prunedCount} emails (~${this.formatBytes(freedBytes)}) from Hostinger server to Local Platform Vault for account ${accountId}.`);
+        }
+      }
+    } catch (err: any) {
+      console.warn(`[StorageService] Hostinger pruning lock warning:`, err.message);
+    } finally {
+      lock.release();
+    }
+
+    return {
+      prunedCount,
+      freedBytes,
+      quotaStatus: quotaSummary
+    };
+  }
+}

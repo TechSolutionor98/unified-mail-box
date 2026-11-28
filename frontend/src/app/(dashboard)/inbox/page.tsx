@@ -38,7 +38,8 @@ import {
   ArrowUpRight,
   KeyRound,
   Lock,
-  Server
+  Server,
+  Globe
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -46,6 +47,7 @@ import { useTheme } from '@/lib/theme-context';
 import { ConnectAccountModal } from '@/components/ConnectAccountModal';
 import { UserStorageModal } from '@/components/UserStorageModal';
 import { ComposeModal } from '@/components/ComposeModal';
+import { DomainDnsModal } from '@/components/DomainDnsModal';
 
 interface ConnectedAccount {
   id: string;
@@ -127,6 +129,7 @@ export default function InboxPage() {
   // Modals
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
+  const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeTo, setComposeTo] = useState('');
   const [composeSubject, setComposeSubject] = useState('');
@@ -173,6 +176,15 @@ export default function InboxPage() {
     if (!bytesStr) return 0;
     const num = Number(bytesStr);
     return Number((num / (1024 * 1024 * 1024)).toFixed(2));
+  };
+
+  const formatStorage = (bytesStr?: string | bigint | number) => {
+    if (!bytesStr) return '0 MB';
+    const num = Number(bytesStr);
+    if (isNaN(num) || num <= 0) return '0 MB';
+    if (num < 1024 * 1024) return `${(num / 1024).toFixed(0)} KB`;
+    if (num < 1024 * 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(num / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   };
 
   const fetchAccounts = async () => {
@@ -424,6 +436,10 @@ export default function InboxPage() {
     return acc.email.toLowerCase().includes(q) || (acc.displayName || '').toLowerCase().includes(q);
   });
 
+  const userDomains = useMemo(() => {
+    return Array.from(new Set(accounts.map((a) => a.email.split('@')[1]).filter(Boolean)));
+  }, [accounts]);
+
   return (
     <div className="flex flex-col h-screen w-screen bg-slate-50 dark:bg-[#070a13] text-slate-800 dark:text-slate-100 overflow-hidden font-sans select-none transition-colors duration-200">
       {/* GLOBAL NAVBAR */}
@@ -544,15 +560,26 @@ export default function InboxPage() {
                 </p>
               </div>
 
-              {/* PRIMARY ACTION: CREATE NEW MAIL */}
-              <button
-                type="button"
-                onClick={() => setIsConnectModalOpen(true)}
-                className="z-10 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-500 hover:from-blue-400 hover:to-violet-400 text-white text-sm font-extrabold transition shadow-xl shadow-indigo-500/30 flex items-center gap-2.5 active:scale-[0.98] shrink-0"
-              >
-                <Plus className="w-5 h-5 stroke-[2.5]" />
-                <span>Create New Mail</span>
-              </button>
+              {/* PRIMARY ACTIONS: DOMAIN DNS & CREATE NEW MAIL */}
+              <div className="flex flex-wrap items-center gap-2.5 z-10 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDnsModalOpen(true)}
+                  className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur border border-white/20 text-white text-xs font-bold transition flex items-center gap-2 shadow-lg"
+                >
+                  <Globe className="w-4 h-4 text-sky-300" />
+                  <span>Domain DNS &amp; Hostinger</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsConnectModalOpen(true)}
+                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-500 hover:from-blue-400 hover:to-violet-400 text-white text-sm font-extrabold transition shadow-xl shadow-indigo-500/30 flex items-center gap-2.5 active:scale-[0.98]"
+                >
+                  <Plus className="w-5 h-5 stroke-[2.5]" />
+                  <span>Create New Mail</span>
+                </button>
+              </div>
             </div>
 
             {/* STORAGE OVERVIEW METRIC CARDS */}
@@ -785,8 +812,8 @@ export default function InboxPage() {
                             </div>
 
                             <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                              <span>Used: <strong className="text-slate-700 dark:text-slate-300">{accUsedGB} GB</strong></span>
-                              <span>Free: <strong>{(accQuotaGB - accUsedGB).toFixed(2)} GB</strong></span>
+                              <span>Used: <strong className="text-slate-700 dark:text-slate-300">{formatStorage(acc.storageUsedBytes)}</strong></span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-medium">Local Platform Vault</span>
                             </div>
                           </div>
 
@@ -1161,6 +1188,13 @@ export default function InboxPage() {
         isOpen={isConnectModalOpen}
         onClose={() => setIsConnectModalOpen(false)}
         onAccountConnected={fetchAccounts}
+      />
+
+      <DomainDnsModal
+        isOpen={isDnsModalOpen}
+        onClose={() => setIsDnsModalOpen(false)}
+        defaultDomain={userDomains[0] || 'yourdomain.com'}
+        domainsList={userDomains}
       />
 
       <UserStorageModal

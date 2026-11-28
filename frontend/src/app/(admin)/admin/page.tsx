@@ -78,7 +78,17 @@ export default function AdminPage() {
   const { theme, toggleTheme } = useTheme();
 
   // Active Admin Sub-tab
-  const [activeTab, setActiveTab] = useState<'requests' | 'users' | 'system'>('requests');
+  const [activeTab, setActiveTab] = useState<'requests' | 'users' | 'system' | 'hostinger'>('requests');
+
+  // Hostinger Cloud Integration State
+  const [hostingerConfig, setHostingerConfig] = useState<any>(null);
+  const [hostingerApiTokenInput, setHostingerApiTokenInput] = useState('');
+  const [hostingerAutoProvision, setHostingerAutoProvision] = useState(true);
+  const [hostingerAutoPrune, setHostingerAutoPrune] = useState(true);
+  const [loadingHostinger, setLoadingHostinger] = useState(false);
+  const [savingHostinger, setSavingHostinger] = useState(false);
+  const [testingHostinger, setTestingHostinger] = useState(false);
+  const [hostingerTestResult, setHostingerTestResult] = useState<any>(null);
 
   // Mail Requests State
   const [requests, setRequests] = useState<MailRequest[]>([]);
@@ -132,8 +142,69 @@ export default function AdminPage() {
       fetchRequests();
       fetchUsers();
       checkAdminAccess();
+      fetchHostingerConfig();
     }
   }, [user, authLoading, router]);
+
+  useEffect(() => {
+    if (activeTab === 'hostinger') {
+      fetchHostingerConfig();
+    }
+  }, [activeTab]);
+
+  const fetchHostingerConfig = async () => {
+    setLoadingHostinger(true);
+    try {
+      const res = await api.get('/hostinger/config');
+      if (res.data?.success) {
+        setHostingerConfig(res.data.data);
+        setHostingerAutoProvision(res.data.data.autoProvision ?? true);
+        setHostingerAutoPrune(res.data.data.autoPruneHostinger ?? true);
+        if (res.data.data.apiToken) {
+          setHostingerApiTokenInput(res.data.data.apiToken);
+        }
+      }
+    } catch {}
+    finally {
+      setLoadingHostinger(false);
+    }
+  };
+
+  const handleSaveHostingerConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingHostinger(true);
+    try {
+      const res = await api.put('/hostinger/config', {
+        apiToken: hostingerApiTokenInput.trim(),
+        autoProvision: hostingerAutoProvision,
+        autoPruneHostinger: hostingerAutoPrune
+      });
+      if (res.data?.success) {
+        setToast({ type: 'success', message: 'Hostinger Cloud settings updated successfully!' });
+        await fetchHostingerConfig();
+      }
+    } catch (err: any) {
+      setToast({ type: 'error', message: err.response?.data?.error || 'Failed to update Hostinger settings' });
+    } finally {
+      setSavingHostinger(false);
+      setTimeout(() => setToast(null), 4000);
+    }
+  };
+
+  const handleTestHostinger = async () => {
+    setTestingHostinger(true);
+    setHostingerTestResult(null);
+    try {
+      const res = await api.post('/hostinger/test-connection', {
+        apiToken: hostingerApiTokenInput.trim()
+      });
+      setHostingerTestResult(res.data?.data);
+    } catch (err: any) {
+      setHostingerTestResult({ connected: false, message: err.message });
+    } finally {
+      setTestingHostinger(false);
+    }
+  };
 
   const checkAdminAccess = async () => {
     try {
@@ -548,6 +619,18 @@ export default function AdminPage() {
             <Shield className="w-3.5 h-3.5" />
             <span>RBAC &amp; Health</span>
           </button>
+
+          <button
+            onClick={() => setActiveTab('hostinger')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
+              activeTab === 'hostinger'
+                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5 text-blue-400" />
+            <span>Hostinger Cloud Integration</span>
+          </button>
         </div>
 
         {/* TAB 1: MAIL REQUESTS & DNS PROVISIONING */}
@@ -847,6 +930,182 @@ export default function AdminPage() {
                   </p>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: HOSTINGER CLOUD INTEGRATION */}
+        {activeTab === 'hostinger' && (
+          <div className="space-y-5">
+            <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-blue-600/30">
+                    <Globe className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="font-extrabold text-lg text-slate-900 dark:text-white">
+                      Hostinger Cloud API &amp; Automated Provisioning
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Synchronize client domains, DNS zones, and automated mailbox creation with Hostinger.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25 text-xs font-extrabold flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    Auto-Provision Active
+                  </span>
+                </div>
+              </div>
+
+              {/* Hostinger API Settings Form */}
+              <form onSubmit={handleSaveHostingerConfig} className="space-y-5">
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Hostinger API Token
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      Generate from Hostinger hPanel &gt; API Tokens
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="password"
+                      value={hostingerApiTokenInput}
+                      onChange={(e) => setHostingerApiTokenInput(e.target.value)}
+                      placeholder="Paste your Hostinger API Token here (e.g. hst_sec_...)"
+                      className="flex-1 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 font-mono shadow-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleTestHostinger}
+                      disabled={testingHostinger}
+                      className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-50 transition shadow-sm flex items-center gap-1.5 shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${testingHostinger ? 'animate-spin' : ''}`} />
+                      <span>{testingHostinger ? 'Testing...' : 'Test Connection'}</span>
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                    If no token is supplied, the system operates in <strong>Automated Built-in Hostinger Provisioning Mode</strong>, auto-configuring DNS and enabling instant Webmail access.
+                  </p>
+                </div>
+
+                {/* Test Result Feedback */}
+                {hostingerTestResult && (
+                  <div
+                    className={`p-3.5 rounded-xl border text-xs flex items-center gap-2 ${
+                      hostingerTestResult.connected
+                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {hostingerTestResult.connected ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                    )}
+                    <span>{hostingerTestResult.message}</span>
+                  </div>
+                )}
+
+                {/* Auto Provision Toggle */}
+                <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800">
+                  <div>
+                    <h4 className="font-extrabold text-xs text-slate-900 dark:text-white">
+                      Instant Auto-Provisioning on User Mail Creation
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Automatically registers DNS (MX, SPF) and sets mailbox status to ACTIVE immediately when a client creates an email.
+                    </p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hostingerAutoProvision}
+                      onChange={(e) => setHostingerAutoProvision(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                  </label>
+                </div>
+
+                {/* Local Platform Vault & Hostinger Zero-Bounce Engine */}
+                <div className="flex items-center justify-between p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/40">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <HardDrive className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                      <h4 className="font-extrabold text-xs text-slate-900 dark:text-white">
+                        Local Platform Vault &amp; Zero-Bounce Overflow Protection
+                      </h4>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                        Active Master
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 max-w-xl">
+                      All mail is securely preserved in our database vault. If Hostinger mailbox disk quota becomes full, vaulted emails are safely offloaded from Hostinger IMAP so senders never receive bounce errors and webmail sending/receiving never halts.
+                    </p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-4">
+                    <input
+                      type="checkbox"
+                      checked={hostingerAutoPrune}
+                      onChange={(e) => setHostingerAutoPrune(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                  </label>
+                </div>
+
+                {/* Default Infrastructure Presets Preview */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center gap-2 font-bold text-xs text-slate-900 dark:text-white">
+                      <Server className="w-4 h-4 text-indigo-500" />
+                      Hostinger Default Endpoints
+                    </div>
+                    <div className="font-mono text-[11px] space-y-1 text-slate-600 dark:text-slate-400">
+                      <div>IMAP: <strong>imap.hostinger.com:993 (SSL)</strong></div>
+                      <div>SMTP: <strong>smtp.hostinger.com:465 (SSL)</strong></div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center gap-2 font-bold text-xs text-slate-900 dark:text-white">
+                      <Shield className="w-4 h-4 text-emerald-500" />
+                      Hostinger Default Nameservers
+                    </div>
+                    <div className="font-mono text-[11px] space-y-1 text-slate-600 dark:text-slate-400">
+                      <div>NS 1: <strong>ns1.dns-parking.com</strong></div>
+                      <div>NS 2: <strong>ns2.dns-parking.com</strong></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingHostinger}
+                    className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white font-extrabold text-xs transition shadow-lg shadow-indigo-600/25 flex items-center gap-2"
+                  >
+                    {savingHostinger ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Saving Settings...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Save Hostinger Integration Settings</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}

@@ -3,6 +3,7 @@ import { simpleParser } from 'mailparser';
 import { prisma, EmailDirection, EmailStatus, FolderType } from '../../db';
 import { defaultVault } from '../../crypto/vault';
 import { sanitizeString, safeSnippet } from '../../utils/sanitize';
+import { StorageService } from './storage.service';
 
 export class SyncService {
   /**
@@ -78,12 +79,21 @@ export class SyncService {
         foldersChecked.push(sentBox.name);
       }
 
+      // Check Hostinger IMAP quota & execute Auto-Offload buffer pruning before logging out
+      await StorageService.checkAndPruneHostingerMailbox(client, account.id).catch((pruneErr) => {
+        console.warn(`[SyncService] Hostinger zero-bounce check notice:`, pruneErr.message);
+      });
+
       await client.logout();
+
+      // Recalculate storage used on local platform vault
+      const totalUsedBytes = await StorageService.recalculateAccountStorage(account.id);
 
       // Update account sync state
       await prisma.emailAccount.update({
         where: { id: account.id },
         data: {
+          storageUsedBytes: totalUsedBytes,
           lastSyncAt: new Date(),
           errorMessage: null,
           status: 'ACTIVE'
@@ -147,7 +157,7 @@ export class SyncService {
         : 1;
       const sequence = `${startSeq}:*`;
 
-      for await (const message of client.fetch(sequence, { source: true, flags: true, envelope: true })) {
+      for await (const message of client.fetch(sequence, { source: true, flags: true, envelope: true, uid: true, size: true })) {
         if (!message.source) continue;
 
         try {
@@ -206,7 +216,7 @@ export class SyncService {
               isStarred,
               receivedAt: receivedDate,
               sentAt: direction === EmailDirection.OUTBOUND ? receivedDate : null,
-              sizeBytes: message.source.length
+              sizeBytes: message.source ? message.source.length : (message.size || 0)
             }
           });
 

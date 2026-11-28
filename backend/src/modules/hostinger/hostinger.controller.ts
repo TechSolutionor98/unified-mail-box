@@ -1,0 +1,76 @@
+import type { Request, Response, NextFunction } from 'express';
+import { HostingerService } from './hostinger.service';
+
+export class HostingerController {
+  public static async getDomainDns(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const domain = req.params.domain;
+      if (!domain) {
+        res.status(400).json({ success: false, error: 'Domain parameter is required' });
+        return;
+      }
+      const data = await HostingerService.getDomainDnsStatus(domain);
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async syncDns(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { domain } = req.body;
+      if (!domain) {
+        res.status(400).json({ success: false, error: 'Domain is required in request body' });
+        return;
+      }
+      const result = await HostingerService.syncDomainDns(domain);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const config = await HostingerService.getConfig();
+      // Mask API token for security in response
+      const maskedToken = config.apiToken
+        ? `${config.apiToken.slice(0, 4)}••••••••${config.apiToken.slice(-4)}`
+        : '';
+
+      res.status(200).json({
+        success: true,
+        data: {
+          ...config,
+          apiTokenMasked: maskedToken,
+          hasApiToken: Boolean(config.apiToken && config.apiToken.length > 5)
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async updateConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const updated = await HostingerService.saveConfig(req.body, req.user?.id);
+      res.status(200).json({
+        success: true,
+        message: 'Hostinger configuration updated successfully',
+        data: updated
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async testConnection(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { apiToken } = req.body;
+      const result = await HostingerService.testConnection(apiToken);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+}

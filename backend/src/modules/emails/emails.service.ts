@@ -1,4 +1,5 @@
 import { prisma, FolderType } from '../../db';
+import { StorageService } from './storage.service';
 import type { ListEmailsQuery } from '../../types';
 
 export class EmailsService {
@@ -232,6 +233,8 @@ export class EmailsService {
       await prisma.email.delete({
         where: { id: emailId }
       });
+      // Recalculate local storage for account
+      await StorageService.recalculateAccountStorage(email.accountId).catch(() => {});
       return { success: true, message: 'Email permanently deleted' };
     }
 
