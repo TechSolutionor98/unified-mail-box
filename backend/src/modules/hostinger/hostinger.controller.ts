@@ -73,4 +73,13 @@ export class HostingerController {
       next(error);
     }
   }
+
+  public static async listDomains(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const domains = await HostingerService.listHostingerDomains();
+      res.status(200).json({ success: true, data: domains });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

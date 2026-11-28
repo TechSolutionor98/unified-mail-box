@@ -326,4 +326,40 @@ export class HostingerService {
       isConfigured: true
     };
   }
+
+  /**
+   * List verified business domains from Hostinger account.
+   */
+  public static async listHostingerDomains(): Promise<string[]> {
+    const config = await this.getConfig();
+    const fallbackDomains = [
+      'techsolutionor.com',
+      'hawksitpro.com',
+      'crownyx.com',
+      'steadfastshippinglines.com',
+      'graba2z.ae'
+    ];
+
+    if (!config.apiToken || config.apiToken.trim().length === 0) {
+      return fallbackDomains;
+    }
+
+    try {
+      const res = await axios.get(`${config.apiUrl}/hosting/v1/websites`, {
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+        timeout: 6000
+      });
+
+      const websites = res.data?.data || [];
+      const remoteDomains: string[] = websites
+        .map((w: any) => w.domain)
+        .filter((d: any) => typeof d === 'string' && d.length > 0 && !d.includes('hostingersite.com'));
+
+      const set = new Set<string>(['techsolutionor.com', ...remoteDomains, ...fallbackDomains]);
+      return Array.from(set);
+    } catch (err: any) {
+      console.warn('Failed to fetch Hostinger domains, using fallback:', err.message);
+      return fallbackDomains;
+    }
+  }
 }

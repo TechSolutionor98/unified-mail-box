@@ -7,6 +7,7 @@ import { Role } from '../../db';
 const router = Router();
 
 // Public / Client Accessible endpoints (with auth)
+router.get('/domains', authenticate, HostingerController.listDomains);
 router.get('/dns/:domain', authenticate, HostingerController.getDomainDns);
 router.post('/sync-dns', authenticate, HostingerController.syncDns);
 
