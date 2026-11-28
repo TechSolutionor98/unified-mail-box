@@ -22,7 +22,7 @@ export interface HostingerConfig {
 
 const DEFAULT_HOSTINGER_CONFIG: HostingerConfig = {
   apiToken: process.env.HOSTINGER_API_TOKEN || '',
-  apiUrl: process.env.HOSTINGER_API_URL || 'https://api.hostinger.com/v1',
+  apiUrl: process.env.HOSTINGER_API_URL || 'https://developers.hostinger.com/api',
   autoProvision: true,
   nameservers: ['ns1.dns-parking.com', 'ns2.dns-parking.com'],
   imapHost: 'imap.hostinger.com',
@@ -265,15 +265,16 @@ export class HostingerService {
 
     const start = Date.now();
     try {
-      const res = await axios.get(`${config.apiUrl}/account`, {
+      const res = await axios.get(`${config.apiUrl}/hosting/v1/websites`, {
         headers: { Authorization: `Bearer ${tokenToUse.trim()}` },
         timeout: 6000
       });
 
+      const totalWebsites = res.data?.meta?.total ?? res.data?.data?.length ?? 0;
       return {
         connected: res.status >= 200 && res.status < 300,
         latencyMs: Date.now() - start,
-        message: 'Hostinger API connected successfully!'
+        message: `Hostinger API connected successfully! (${totalWebsites} websites/domains authorized)`
       };
     } catch (err: any) {
       return {
