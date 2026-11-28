@@ -39,12 +39,14 @@ import {
   KeyRound,
   Lock,
   Server,
-  Globe
+  Globe,
+  Gift
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { ConnectAccountModal } from '@/components/ConnectAccountModal';
+import { ClaimFreeEmailModal } from '@/components/ClaimFreeEmailModal';
 import { UserStorageModal } from '@/components/UserStorageModal';
 import { ComposeModal } from '@/components/ComposeModal';
 import { DomainDnsModal } from '@/components/DomainDnsModal';
@@ -127,6 +129,7 @@ export default function InboxPage() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // Modals
+  const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
   const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
@@ -580,8 +583,17 @@ export default function InboxPage() {
                 </p>
               </div>
 
-              {/* PRIMARY ACTIONS: CREATE EMAIL ACCOUNT & DOMAIN DNS */}
+              {/* PRIMARY ACTIONS: CLAIM FREE EMAIL, CREATE EMAIL ACCOUNT & DOMAIN DNS */}
               <div className="flex flex-wrap items-center gap-2.5 z-10 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsClaimModalOpen(true)}
+                  className="px-5 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white text-sm font-extrabold transition shadow-xl shadow-orange-500/25 flex items-center gap-2 active:scale-[0.98] ring-2 ring-amber-300/40"
+                >
+                  <Gift className="w-5 h-5 fill-white" />
+                  <span>Claim Free Email</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -1238,6 +1250,24 @@ export default function InboxPage() {
       </div>
 
       {/* MODALS */}
+      <ClaimFreeEmailModal
+        isOpen={isClaimModalOpen}
+        onClose={() => setIsClaimModalOpen(false)}
+        onAccountClaimed={fetchAccounts}
+        domainsList={userDomains.length > 0 ? userDomains : ['techsolutionor.com']}
+        remainingFreeGB={remainingFreeGB}
+        onOpenWebmailForAccount={(email) => {
+          const matched = accounts.find((a) => a.email === email);
+          if (matched) {
+            openWebmailForAccount(matched);
+          }
+        }}
+        onOpenDnsForDomain={(dom) => {
+          setSelectedDnsDomain(dom);
+          setIsDnsModalOpen(true);
+        }}
+      />
+
       <ConnectAccountModal
         isOpen={isConnectModalOpen}
         onClose={() => setIsConnectModalOpen(false)}
