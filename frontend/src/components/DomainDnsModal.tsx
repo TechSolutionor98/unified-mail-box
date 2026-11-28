@@ -108,6 +108,7 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
   const [copiedAll, setCopiedAll] = useState(false);
   const [verifyingNs, setVerifyingNs] = useState(false);
   const [nsVerifyResult, setNsVerifyResult] = useState<any>(null);
+  const [selectedRegistrar, setSelectedRegistrar] = useState<string>('Other');
 
   // Add DNS Record Form State
   const [showAddRecord, setShowAddRecord] = useState(false);
@@ -393,87 +394,136 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
           )}
 
           {/* ========================================================================= */}
-          {/* METHOD 1: POINT NAMESERVERS (RECOMMENDED - 1-CLICK AUTOMATED SETUP)       */}
+          {/* STEP 1: VERIFY DOMAIN DNS (EXACT HOSTINGER HPANEL STYLE)                   */}
           {/* ========================================================================= */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-purple-500/10 via-indigo-500/5 to-transparent border-2 border-purple-200 dark:border-purple-500/30 space-y-3.5 shadow-sm">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-lg bg-purple-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0">
+          <div className="space-y-3.5">
+            {/* CARD 1: Open DNS management */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3 shadow-xs">
+              <div className="flex items-start gap-3.5">
+                <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
                   1
-                </span>
-                <div>
-                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <span>Point Nameservers (1-Click Auto Setup)</span>
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
-                      ★ Recommended
-                    </span>
+                </div>
+                <div className="space-y-1 flex-1">
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Open DNS management
                   </h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Replace existing nameservers at your domain registrar (GoDaddy, Namecheap, etc.) with these two:
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Log in to your domain provider and open the DNS management for <strong className="text-slate-800 dark:text-slate-200 font-mono">{selectedDomain}</strong>.
                   </p>
                 </div>
               </div>
 
-              {/* Verify Nameservers Button */}
+              <div className="pl-10">
+                <select
+                  value={selectedRegistrar}
+                  onChange={(e) => setSelectedRegistrar(e.target.value)}
+                  className="w-full sm:w-60 bg-white dark:bg-[#0c121e] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-purple-600 shadow-xs"
+                >
+                  <option value="Other">Other</option>
+                  <option value="GoDaddy">GoDaddy</option>
+                  <option value="Namecheap">Namecheap</option>
+                  <option value="Cloudflare">Cloudflare</option>
+                  <option value="Hostinger">Hostinger</option>
+                </select>
+              </div>
+            </div>
+
+            {/* CARD 2: Add this TXT record to your DNS settings */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3.5 shadow-xs">
+              <div className="flex items-start gap-3.5">
+                <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                  2
+                </div>
+                <div className="space-y-1 flex-1">
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Add this TXT record to your DNS settings
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Head to the DNS record management area at your domain provider and add the following record:
+                  </p>
+                </div>
+              </div>
+
+              {/* Exact Table from Screenshot */}
+              <div className="pl-10">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white dark:bg-[#0c121e] shadow-xs">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-slate-900/50">
+                        <th className="py-2.5 px-4">Type</th>
+                        <th className="py-2.5 px-4">Name</th>
+                        <th className="py-2.5 px-4">Value</th>
+                        <th className="py-2.5 px-4 text-right">TTL</th>
+                      </tr>
+                    </thead>
+                    <tbody className="font-mono text-xs text-slate-800 dark:text-slate-200 divide-y divide-slate-100 dark:divide-slate-800/60">
+                      <tr>
+                        <td className="py-3 px-4 font-bold">TXT</td>
+                        <td className="py-3 px-4">@</td>
+                        <td className="py-3 px-4 font-mono text-[11px]">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate max-w-[160px] sm:max-w-xs">{dnsData?.verificationToken || 'f38396b79c31407e990c74e1d7265a6f'}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(dnsData?.verificationToken || 'f38396b79c31407e990c74e1d7265a6f', 'txt-token-dns')}
+                              className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition shrink-0"
+                              title="Copy Value"
+                            >
+                              {copiedKey === 'txt-token-dns' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right">3600</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <p className="text-[11px] text-slate-400 mt-2">
+                  Tip: If you prefer, Hostinger Mail MX records (<code>mx1.hostinger.com</code>) also verify your domain automatically!
+                </p>
+              </div>
+            </div>
+
+            {/* CARD 3: Wait 5-15 minutes */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start gap-3.5">
+                <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                  3
+                </div>
+                <div className="space-y-0.5 flex-1">
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Wait 5–15 minutes
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    After adding the record, the changes usually take <strong>5–15 minutes</strong> to sync. Rarely, it can take up to 24 hours.
+                  </p>
+                </div>
+              </div>
+
+              {/* Check status button (pill style like screenshot) */}
               <button
                 type="button"
                 onClick={handleVerifyNameservers}
                 disabled={verifyingNs || !selectedDomain}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center justify-center gap-2 disabled:opacity-50 shrink-0"
+                className="px-5 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-white text-xs font-bold transition shadow-xs flex items-center gap-2 disabled:opacity-50 shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${verifyingNs ? 'animate-spin' : ''}`} />
-                <span>{verifyingNs ? 'Checking DNS...' : '⚡ Verify & Auto-Activate'}</span>
+                <span>Check status</span>
               </button>
             </div>
 
-            {/* Nameservers Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-mono text-xs">
-              {(dnsData?.nameservers || ['ns1.dns-parking.com', 'ns2.dns-parking.com']).map((ns: string, idx: number) => (
-                <div
-                  key={ns}
-                  className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-md bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[10px] font-bold flex items-center justify-center">
-                      NS{idx + 1}
-                    </span>
-                    <span className="text-slate-800 dark:text-slate-200 font-bold">{ns}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(ns, `ns-${idx}`)}
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-purple-600 transition"
-                    title="Copy Nameserver"
-                  >
-                    {copiedKey === `ns-${idx}` ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {/* Live Nameservers Feedback */}
+            {/* Feedback alert if check status was pressed */}
             {nsVerifyResult && (
-              <div className={`p-3 rounded-xl text-xs font-medium border ${
+              <div className={`p-3 rounded-xl text-xs font-semibold border ${
                 nsVerifyResult.verified
                   ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
                   : 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
               }`}>
-                <div className="flex items-center gap-2 font-bold mb-1">
-                  {nsVerifyResult.verified ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertCircle className="w-4 h-4 text-amber-600" />}
-                  <span>{nsVerifyResult.verified ? 'Nameservers Pointing to Hostinger!' : 'Current Nameservers Detected:'}</span>
+                <div className="flex items-center gap-2">
+                  {nsVerifyResult.verified ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />}
+                  <span>{nsVerifyResult.message}</span>
                 </div>
-                <div className="font-mono text-[11px] pl-6 space-y-0.5">
-                  {nsVerifyResult.currentNameservers && nsVerifyResult.currentNameservers.length > 0 ? (
-                    nsVerifyResult.currentNameservers.map((ns: string) => <div key={ns}>• {ns}</div>)
-                  ) : (
-                    <div>• None (Domain not yet pointed or propagation pending)</div>
-                  )}
-                </div>
-                <p className="mt-2 text-[11px] leading-relaxed pl-6">{nsVerifyResult.message}</p>
               </div>
             )}
           </div>
@@ -482,7 +532,7 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
           <div className="relative flex py-1 items-center">
             <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
             <span className="flex-shrink mx-4 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
-              OR Method 2: Manual DNS Records (MX &amp; SPF)
+              Hostinger Mail DNS Records (MX &amp; SPF)
             </span>
             <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
           </div>

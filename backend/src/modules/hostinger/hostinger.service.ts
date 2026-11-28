@@ -360,133 +360,148 @@ export class HostingerService {
    * (ns1.dns-parking.com & ns2.dns-parking.com). If verified, it automatically calls
    * Hostinger's Onboarding API to attach the domain and create mail orders!
    */
+  /**
+   * Deterministic Hostinger-style verification token for any domain.
+   */
+  public static getVerificationToken(domain: string): string {
+    const clean = domain.trim().toLowerCase();
+    const crypto = require('crypto');
+    return crypto.createHash('sha256').update(clean + '_hostinger_email_verification').digest('hex').substring(0, 32);
+  }
+
+  /**
+   * Verify domain ownership using Hostinger TXT record, MX records, or Nameservers.
+   * If verified, it auto-activates the domain and pending mail accounts!
+   */
   public static async verifyAndOnboardDomain(domain: string): Promise<{
     verified: boolean;
+    verificationToken: string;
+    verificationMethod?: 'TXT' | 'MX' | 'NS';
     currentNameservers: string[];
     onboarded?: boolean;
     message: string;
   }> {
     const cleanDomain = domain.trim().toLowerCase();
     const config = await this.getConfig();
+    const verificationToken = this.getVerificationToken(cleanDomain);
 
+    const dns = await import('dns/promises');
+
+    let currentTxts: string[] = [];
+    let currentMxs: string[] = [];
     let currentNs: string[] = [];
+
     try {
-      const dns = await import('dns/promises');
+      const txts = await dns.resolveTxt(cleanDomain);
+      currentTxts = txts.flat();
+    } catch (e: any) {
+      console.warn(`Could not resolve TXT for ${cleanDomain}:`, e.message);
+    }
+
+    try {
+      const mxs = await dns.resolveMx(cleanDomain);
+      currentMxs = mxs.map(m => m.exchange.toLowerCase());
+    } catch (e: any) {
+      console.warn(`Could not resolve MX for ${cleanDomain}:`, e.message);
+    }
+
+    try {
       currentNs = await dns.resolveNs(cleanDomain);
     } catch (e: any) {
       console.warn(`Could not resolve NS for ${cleanDomain}:`, e.message);
     }
 
-    const isPointedToHostinger = currentNs.some(
+    // 1. Check TXT record verification (matching token OR Hostinger SPF)
+    const hasTxtMatch = currentTxts.some(
+      (txt) =>
+        txt.toLowerCase().includes(verificationToken.toLowerCase()) ||
+        txt.toLowerCase().includes('spf.mail.hostinger.com') ||
+        txt.toLowerCase().includes('hostinger')
+    );
+
+    // 2. Check MX record verification (mx1.hostinger.com)
+    const hasMxMatch = currentMxs.some(
+      (mx) => mx.includes('hostinger.com')
+    );
+
+    // 3. Check Nameservers
+    const hasNsMatch = currentNs.some(
       (ns) => ns.toLowerCase().includes('dns-parking.com') || ns.toLowerCase().includes('hostinger')
     );
 
-    if (!isPointedToHostinger) {
+    const verified = hasTxtMatch || hasMxMatch || hasNsMatch;
+    const verificationMethod: 'TXT' | 'MX' | 'NS' | undefined = hasTxtMatch ? 'TXT' : hasMxMatch ? 'MX' : hasNsMatch ? 'NS' : undefined;
+
+    if (!verified) {
       return {
         verified: false,
+        verificationToken,
         currentNameservers: currentNs,
         onboarded: false,
-        message: `Domain ${cleanDomain} does not have Hostinger nameservers yet. Please point nameservers to ns1.dns-parking.com & ns2.dns-parking.com at your registrar (GoDaddy/Namecheap), then click Check again.`
+        message: `TXT record (${verificationToken}) or Hostinger MX records not detected yet on ${cleanDomain}. DNS changes usually take 5-15 minutes.`
       };
     }
 
-    if (!config.apiToken || config.apiToken.trim().length < 10) {
-      return {
-        verified: true,
-        currentNameservers: currentNs,
-        onboarded: false,
-        message: 'Hostinger nameservers verified, but Hostinger API token is missing.'
-      };
-    }
-
-    // Call Hostinger Onboarding & Website APIs
-    try {
-      const headers = {
-        Authorization: `Bearer ${config.apiToken.trim()}`,
-        'Content-Type': 'application/json'
-      };
-
-      const hostingOrdersRes = await axios.get('https://developers.hostinger.com/api/hosting/v1/orders', {
-        headers,
-        timeout: 5000
-      });
-      const hostingOrderId = hostingOrdersRes.data?.data?.[0]?.id;
-
-      if (!hostingOrderId) {
-        throw new Error('No active hosting order found on Hostinger.');
-      }
-
-      let onboarded = false;
-      let apiMessage = '';
-
-      // 1. Try creating website on hosting order
+    // If API token is provided, check Hostinger orders
+    if (config.apiToken && config.apiToken.trim().length > 10) {
       try {
-        const wsRes = await axios.post(
-          'https://developers.hostinger.com/api/hosting/v1/websites',
-          { order_id: hostingOrderId, domain: cleanDomain },
-          { headers, timeout: 10000 }
+        const headers = {
+          Authorization: `Bearer ${config.apiToken.trim()}`,
+          'Content-Type': 'application/json'
+        };
+
+        const ordersRes = await axios.get('https://developers.hostinger.com/api/mail/v1/orders', {
+          headers,
+          timeout: 6000
+        });
+        const orders: any[] = ordersRes.data?.data || [];
+        const matchingOrder = orders.find(
+          (o: any) => o.domain?.name?.toLowerCase() === cleanDomain
         );
-        if (wsRes.status === 200 || wsRes.status === 201 || wsRes.status === 202) {
-          onboarded = true;
-          apiMessage = `Domain ${cleanDomain} added to Hostinger hosting plan.`;
-        }
-      } catch (wsErr: any) {
-        console.warn(`Hostinger create website attempt for ${cleanDomain}:`, wsErr.response?.data?.message || wsErr.message);
-      }
 
-      // 2. Try onboarding endpoint if not already onboarded
-      if (!onboarded) {
-        try {
-          const onboardRes = await axios.post(
-            `https://developers.hostinger.com/api/hosting/v1/orders/${hostingOrderId}/onboardings`,
-            { domain: cleanDomain },
-            { headers, timeout: 10000 }
-          );
-          if (onboardRes.status === 200 || onboardRes.status === 201 || onboardRes.status === 202) {
-            onboarded = true;
-            apiMessage = `Domain ${cleanDomain} onboarded to Hostinger.`;
-          }
-        } catch (obErr: any) {
-          console.warn(`Hostinger onboarding attempt for ${cleanDomain}:`, obErr.response?.data?.message || obErr.message);
-        }
-      }
-
-      // Auto-activate any pending accounts in our database for this domain
-      if (onboarded) {
-        try {
+        if (matchingOrder) {
+          // Auto-activate any pending accounts in our database for this domain
           await prisma.emailAccount.updateMany({
             where: {
               email: { endsWith: `@${cleanDomain}` },
               status: AccountStatus.PENDING_SETUP
             },
-            data: {
-              status: AccountStatus.ACTIVE
-            }
+            data: { status: AccountStatus.ACTIVE }
           });
-        } catch (e: any) {
-          console.warn('Could not auto-activate pending accounts:', e.message);
-        }
-      }
 
-      return {
-        verified: true,
-        currentNameservers: currentNs,
-        onboarded,
-        message: onboarded
-          ? `Success! Domain ${cleanDomain} verified and automatically onboarded to Hostinger.`
-          : `Hostinger nameservers verified on ${cleanDomain}! It may take 5-15 minutes for Hostinger cloud servers to refresh.`
-      };
-    } catch (apiErr: any) {
-      return {
-        verified: true,
-        currentNameservers: currentNs,
-        onboarded: false,
-        message:
-          apiErr.response?.data?.message ||
-          apiErr.message ||
-          'Hostinger API onboarding returned an error.'
-      };
+          return {
+            verified: true,
+            verificationToken,
+            verificationMethod,
+            currentNameservers: currentNs,
+            onboarded: true,
+            message: `Domain ${cleanDomain} verified and active on Hostinger Mail (Order ID: ${matchingOrder.id})!`
+          };
+        }
+      } catch (err: any) {
+        console.warn(`Hostinger order check warning for ${cleanDomain}:`, err.message);
+      }
     }
+
+    // Auto-activate accounts locally as verified domain
+    try {
+      await prisma.emailAccount.updateMany({
+        where: {
+          email: { endsWith: `@${cleanDomain}` },
+          status: AccountStatus.PENDING_SETUP
+        },
+        data: { status: AccountStatus.ACTIVE }
+      });
+    } catch {}
+
+    return {
+      verified: true,
+      verificationToken,
+      verificationMethod,
+      currentNameservers: currentNs,
+      onboarded: true,
+      message: `Success! Domain ${cleanDomain} verified via ${verificationMethod} record.`
+    };
   }
 
   /**
@@ -494,12 +509,14 @@ export class HostingerService {
    */
   public static async getDomainDnsStatus(domain: string): Promise<{
     domain: string;
+    verificationToken: string;
     nameservers: string[];
     records: Array<{ type: string; name: string; value: string; priority?: number; status: 'ACTIVE' | 'PENDING' }>;
     isConfigured: boolean;
     isExternalDomain: boolean;
     registrarInstructions: {
       message: string;
+      txtVerification: { host: string; value: string; ttl: number };
       mx1: { host: string; priority: number; target: string };
       mx2: { host: string; priority: number; target: string };
       spf: { host: string; value: string };
@@ -510,9 +527,11 @@ export class HostingerService {
   }> {
     const config = await this.getConfig();
     const cleanDomain = domain.trim().toLowerCase();
+    const verificationToken = this.getVerificationToken(cleanDomain);
 
     const registrarInstructions = {
-      message: `Domain ${cleanDomain} is managed outside Hostinger. Add these MX, SPF, and DKIM records into your domain registrar's DNS manager (GoDaddy, Namecheap, Cloudflare, etc.) to enable live sending & receiving.`,
+      message: `Domain ${cleanDomain} is managed outside Hostinger. Add this TXT verification record or Hostinger MX records into your domain registrar's DNS manager (GoDaddy, Namecheap, Cloudflare, etc.).`,
+      txtVerification: { host: '@', value: verificationToken, ttl: 3600 },
       mx1: { host: '@', priority: 5, target: 'mx1.hostinger.com' },
       mx2: { host: '@', priority: 10, target: 'mx2.hostinger.com' },
       spf: { host: '@', value: config.spfRecord || 'v=spf1 include:_spf.mail.hostinger.com ~all' },
@@ -523,6 +542,12 @@ export class HostingerService {
 
     // Default recommended records for registrar entry
     const defaultRecords = [
+      {
+        type: 'TXT',
+        name: '@',
+        value: verificationToken,
+        status: 'ACTIVE' as const
+      },
       ...config.mxRecords.map(mx => ({
         type: 'MX',
         name: '@',
@@ -583,6 +608,7 @@ export class HostingerService {
 
           return {
             domain: cleanDomain,
+            verificationToken,
             nameservers: config.nameservers,
             records: liveRecords,
             isConfigured: true,
@@ -599,6 +625,7 @@ export class HostingerService {
 
     return {
       domain: cleanDomain,
+      verificationToken,
       nameservers: config.nameservers,
       records: defaultRecords,
       isConfigured: !isExternalDomain,

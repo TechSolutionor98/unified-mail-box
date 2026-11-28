@@ -145,6 +145,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [checkingDomainNs, setCheckingDomainNs] = useState<boolean>(false);
   const [nsVerifyFeedback, setNsVerifyFeedback] = useState<string | null>(null);
   const [nsStatus, setNsStatus] = useState<any>(null);
+  const [selectedRegistrar, setSelectedRegistrar] = useState<string>('Other');
+  const [verificationToken, setVerificationToken] = useState<string>('f38396b79c31407e990c74e1d7265a6f');
 
   // Set default domain based on user's own domains
   useEffect(() => {
@@ -246,7 +248,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     setTimeout(() => setCopiedKey(null), 2500);
   };
 
-  const handleVerifyNameservers = async () => {
+  const handleCheckStatus = async () => {
     if (!effectiveDomain) return;
     setVerifyingNs(true);
     setNsVerifyFeedback(null);
@@ -254,20 +256,25 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
       const res = await api.post('/hostinger/verify-and-onboard', { domain: effectiveDomain });
       const data = res.data?.data;
       setNsStatus(data);
+      if (data?.verificationToken) {
+        setVerificationToken(data.verificationToken);
+      }
       if (data?.verified) {
-        setNsVerifyFeedback(`✓ Nameservers successfully pointing to Hostinger!`);
+        setNsVerifyFeedback(`✓ Domain verification successful! Proceeding to mailbox setup...`);
         setTimeout(() => {
           setStep('CONFIGURE_MAILBOX');
         }, 1200);
       } else {
-        setNsVerifyFeedback(`⏳ ${data?.message || 'Nameservers have not propagated yet. Please wait 5-15 mins and try again.'}`);
+        setNsVerifyFeedback(`⏳ Record not detected yet. DNS changes usually take 5–15 minutes. Rarely, it can take up to 24 hours.`);
       }
     } catch (err: any) {
-      setNsVerifyFeedback(`Error: ${err.response?.data?.message || err.message}`);
+      setNsVerifyFeedback(err.response?.data?.message || err.message || 'Verification check failed. Please try again.');
     } finally {
       setVerifyingNs(false);
     }
   };
+
+  const handleVerifyNameservers = handleCheckStatus;
 
   // Password checks
   const pwdChecks = useMemo(() => {
@@ -493,7 +500,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 
             <div className="w-4 h-[1px] bg-slate-300 dark:bg-slate-700" />
 
-            {/* Step 2: Nameservers */}
+            {/* Step 2: Verify DNS */}
             <div className="flex items-center gap-1.5">
               <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
                 step === 'CONNECT_NAMESERVERS'
@@ -505,7 +512,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                 {(step === 'CONFIGURE_MAILBOX' || step === 'CONNECT_DNS' || step === 'SUCCESS') ? '✓' : '2'}
               </span>
               <span className={`font-bold ${step === 'CONNECT_NAMESERVERS' ? 'text-purple-600 dark:text-purple-400' : 'text-slate-500'}`}>
-                Connect NS
+                Verify DNS
               </span>
             </div>
 
@@ -684,166 +691,159 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           )}
 
           {/* ========================================================================= */}
-          {/* STEP 2: CONNECT NAMESERVERS (EXACT HOSTINGER HPANEL STYLE)                */}
+          {/* STEP 2: VERIFY DOMAIN DNS (EXACT HOSTINGER HPANEL STYLE)                   */}
           {/* ========================================================================= */}
           {step === 'CONNECT_NAMESERVERS' && (
             <div className="space-y-4 animate-in fade-in-50 duration-200">
-              {/* Header Box */}
-              <div className="p-4 rounded-2xl bg-gradient-to-br from-purple-500/10 via-indigo-500/5 to-transparent border border-purple-200 dark:border-purple-500/30 space-y-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md shadow-purple-600/20">
-                    <Globe className="w-4 h-4" />
+              {/* CARD 1: Open DNS management */}
+              <div className="p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                    1
                   </div>
-                  <div>
+                  <div className="space-y-1 flex-1">
                     <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                      Connect <span className="font-mono text-purple-600 dark:text-purple-400">{effectiveDomain}</span> to Hostinger
+                      Open DNS management
                     </h4>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      To activate Hostinger Mail and create mailboxes, point your domain nameservers to Hostinger.
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Log in to your domain provider and open the DNS management for <strong className="text-slate-800 dark:text-slate-200 font-mono">{effectiveDomain}</strong>.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pl-10">
+                  <select
+                    value={selectedRegistrar}
+                    onChange={(e) => setSelectedRegistrar(e.target.value)}
+                    className="w-full sm:w-60 bg-white dark:bg-[#0c121e] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-purple-600 shadow-xs"
+                  >
+                    <option value="Other">Other</option>
+                    <option value="GoDaddy">GoDaddy</option>
+                    <option value="Namecheap">Namecheap</option>
+                    <option value="Cloudflare">Cloudflare</option>
+                    <option value="Hostinger">Hostinger</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* CARD 2: Add this TXT record to your DNS settings */}
+              <div className="p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3.5">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                    2
+                  </div>
+                  <div className="space-y-1 flex-1">
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      Add this TXT record to your DNS settings
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Head to the DNS record management area at your domain provider and add the following record:
+                    </p>
+                  </div>
+                </div>
+
+                {/* Exact Table from Screenshot */}
+                <div className="pl-10">
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white dark:bg-[#0c121e] shadow-xs">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-slate-900/50">
+                          <th className="py-2.5 px-4">Type</th>
+                          <th className="py-2.5 px-4">Name</th>
+                          <th className="py-2.5 px-4">Value</th>
+                          <th className="py-2.5 px-4 text-right">TTL</th>
+                        </tr>
+                      </thead>
+                      <tbody className="font-mono text-xs text-slate-800 dark:text-slate-200 divide-y divide-slate-100 dark:divide-slate-800/60">
+                        <tr>
+                          <td className="py-3 px-4 font-bold">TXT</td>
+                          <td className="py-3 px-4">@</td>
+                          <td className="py-3 px-4 font-mono text-[11px]">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate max-w-[160px] sm:max-w-xs">{verificationToken}</span>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(verificationToken, 'txt-token')}
+                                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition shrink-0"
+                                title="Copy Value"
+                              >
+                                {copiedKey === 'txt-token' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right">3600</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <p className="text-[11px] text-slate-400 mt-2">
+                    Tip: If you prefer, Hostinger Mail MX records (<code>mx1.hostinger.com</code>) also verify your domain automatically!
+                  </p>
+                </div>
+              </div>
+
+              {/* CARD 3: Wait 5-15 minutes */}
+              <div className="p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-1">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                    3
+                  </div>
+                  <div className="space-y-1 flex-1">
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      Wait 5–15 minutes
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      After adding the record, the changes usually take <strong>5–15 minutes</strong> to sync. Rarely, it can take up to 24 hours.
                     </p>
                   </div>
                 </div>
               </div>
 
-              {/* Nameservers To Copy */}
-              <div className="space-y-2">
-                <label className="block text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
-                  Hostinger Nameservers (Copy Both):
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-xs">
-                  {[
-                    { label: 'Nameserver 1', value: 'ns1.dns-parking.com' },
-                    { label: 'Nameserver 2', value: 'ns2.dns-parking.com' }
-                  ].map((ns, idx) => (
-                    <div
-                      key={ns.value}
-                      className="p-3 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm"
-                    >
-                      <div>
-                        <span className="text-[10px] font-extrabold text-purple-600 dark:text-purple-400 uppercase tracking-wider block">
-                          {ns.label}
-                        </span>
-                        <span className="font-bold text-slate-900 dark:text-white text-xs">
-                          {ns.value}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(ns.value, `ns-step-${idx}`)}
-                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-xs font-bold transition flex items-center gap-1 shadow-sm"
-                      >
-                        {copiedKey === `ns-step-${idx}` ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
-                            <span className="text-emerald-600 text-[11px]">Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5 text-slate-500" />
-                            <span className="text-slate-600 dark:text-slate-300 text-[11px]">Copy</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Step-by-Step Instructions by Registrar (Accordion / Quick Guide) */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
-                <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
-                  <Info className="w-4 h-4 text-purple-600 shrink-0" />
-                  <span>How to add these at your domain provider:</span>
-                </div>
-                
-                <div className="space-y-2 text-[11px] text-slate-600 dark:text-slate-400">
-                  <div className="p-2.5 rounded-xl bg-white dark:bg-[#0c121e] border border-slate-200/80 dark:border-slate-800/80">
-                    <span className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                      🟡 If registered on GoDaddy:
-                    </span>
-                    <ol className="list-decimal list-inside space-y-0.5 pl-1 leading-relaxed text-slate-500 dark:text-slate-400">
-                      <li>Log in &rarr; Go to <strong>Domain Portfolio</strong></li>
-                      <li>Click <strong>{effectiveDomain}</strong> &rarr; Click <strong>DNS</strong></li>
-                      <li>Scroll to <strong>Nameservers</strong> &rarr; Click <strong>Change Nameservers</strong></li>
-                      <li>Select <strong>&quot;I&#39;ll use my own nameservers&quot;</strong> and paste <code>ns1.dns-parking.com</code> &amp; <code>ns2.dns-parking.com</code></li>
-                      <li>Click <strong>Save</strong></li>
-                    </ol>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-white dark:bg-[#0c121e] border border-slate-200/80 dark:border-slate-800/80">
-                    <span className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
-                      🟠 If registered on Namecheap:
-                    </span>
-                    <ol className="list-decimal list-inside space-y-0.5 pl-1 leading-relaxed text-slate-500 dark:text-slate-400">
-                      <li>Log in &rarr; Go to <strong>Domain List</strong> &rarr; Click <strong>Manage</strong> next to {effectiveDomain}</li>
-                      <li>Find <strong>Nameservers</strong> &rarr; Select <strong>Custom DNS</strong> in dropdown</li>
-                      <li>Paste <code>ns1.dns-parking.com</code> &amp; <code>ns2.dns-parking.com</code></li>
-                      <li>Click the <strong>Green Checkmark (✓)</strong> to save</li>
-                    </ol>
-                  </div>
-                </div>
-              </div>
-
-              {/* Propagation Notice with 5-15 mins timer */}
-              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
-                <RefreshCw className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div className="leading-relaxed">
-                  <strong>DNS Propagation Time:</strong> Nameserver changes typically take <strong>5 to 15 minutes</strong> to take effect globally (up to 24 hours). Once you have updated your nameservers, click <strong>&quot;Check Connection / Refresh&quot;</strong> below!
-                </div>
-              </div>
-
-              {/* Verification Feedback Banner if tested */}
+              {/* Feedback alert if check status was pressed */}
               {nsVerifyFeedback && (
-                <div className={`p-3 rounded-2xl border text-xs font-semibold ${
+                <div className={`p-3 rounded-xl text-xs font-semibold border ${
                   nsStatus?.verified
-                    ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
-                    : 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                    ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                    : 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
                 }`}>
                   <div className="flex items-center gap-2">
                     {nsStatus?.verified ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />}
                     <span>{nsVerifyFeedback}</span>
                   </div>
-                  {nsStatus?.currentNameservers && nsStatus.currentNameservers.length > 0 && !nsStatus.verified && (
-                    <div className="mt-1 font-mono text-[11px] pl-6 text-slate-500">
-                      Current detected NS: {nsStatus.currentNameservers.join(', ')}
-                    </div>
-                  )}
                 </div>
               )}
 
-              {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-2">
+              {/* Exact Bottom Action Buttons from Screenshot */}
+              <div className="flex items-center justify-between pt-2">
                 <button
                   type="button"
                   onClick={() => setStep('SELECT_DOMAIN')}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                  className="px-5 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition shadow-xs"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back</span>
+                  Change domain
                 </button>
 
-                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                  {/* Skip and configure mailbox anyway (so customer is never stuck) */}
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       if (!password) generateStrongPassword();
                       setStep('CONFIGURE_MAILBOX');
                     }}
-                    className="px-3.5 py-2.5 text-xs font-bold text-slate-500 hover:text-purple-600 transition"
+                    className="text-xs font-bold text-slate-400 hover:text-purple-600 transition hidden sm:inline"
                   >
-                    Skip &amp; Setup Mailbox Now &rarr;
+                    Setup Mailbox &rarr;
                   </button>
 
-                  {/* Check Connection Button (Primary) */}
                   <button
                     type="button"
-                    onClick={handleVerifyNameservers}
+                    onClick={handleCheckStatus}
                     disabled={verifyingNs}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center justify-center gap-2 disabled:opacity-50"
+                    className="px-5 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-white text-xs font-bold transition shadow-xs flex items-center gap-2 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${verifyingNs ? 'animate-spin' : ''}`} />
-                    <span>{verifyingNs ? 'Checking Connection...' : '⚡ Check Connection / Refresh'}</span>
+                    <span>Check status</span>
                   </button>
                 </div>
               </div>
