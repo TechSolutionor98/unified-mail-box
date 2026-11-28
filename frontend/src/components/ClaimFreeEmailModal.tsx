@@ -23,7 +23,9 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
-  Plus
+  Plus,
+  Info,
+  Layers
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -48,6 +50,54 @@ const PUBLIC_EMAIL_DOMAINS = [
   'hotmail.com',
   'live.com',
   'icloud.com'
+];
+
+const STANDARD_CLAIM_RECORDS = [
+  {
+    type: 'MX',
+    name: '@',
+    value: 'mx1.hostinger.com',
+    priority: 5,
+    ttl: 3600,
+    required: true,
+    label: 'Primary MX'
+  },
+  {
+    type: 'MX',
+    name: '@',
+    value: 'mx2.hostinger.com',
+    priority: 10,
+    ttl: 3600,
+    required: true,
+    label: 'Secondary MX'
+  },
+  {
+    type: 'TXT',
+    name: '@',
+    value: 'v=spf1 include:_spf.mail.hostinger.com ~all',
+    priority: null,
+    ttl: 3600,
+    required: true,
+    label: 'SPF Record'
+  },
+  {
+    type: 'CNAME',
+    name: 'hostingermail-a._domainkey',
+    value: 'hostingermail-a.dkim.mail.hostinger.com.',
+    priority: null,
+    ttl: 3600,
+    required: false,
+    label: 'DKIM (CNAME)'
+  },
+  {
+    type: 'TXT',
+    name: '_dmarc',
+    value: 'v=DMARC1; p=none;',
+    priority: null,
+    ttl: 3600,
+    required: false,
+    label: 'DMARC Policy'
+  }
 ];
 
 export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
@@ -182,6 +232,49 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     navigator.clipboard?.writeText(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
+  };
+
+  const handleCopyAllRecords = () => {
+    const text = [
+      `=== HOSTINGER EMAIL DNS CONFIGURATION FOR ${effectiveDomain.toUpperCase()} ===`,
+      `Add these records in your domain registrar's DNS Management (GoDaddy, Namecheap, Cloudflare, etc.):`,
+      '',
+      '1. Primary MX Record (Required)',
+      'Type: MX',
+      'Name/Host: @',
+      'Points To/Value: mx1.hostinger.com',
+      'Priority: 5',
+      'TTL: 3600',
+      '',
+      '2. Secondary MX Record (Required)',
+      'Type: MX',
+      'Name/Host: @',
+      'Points To/Value: mx2.hostinger.com',
+      'Priority: 10',
+      'TTL: 3600',
+      '',
+      '3. SPF Record (Required)',
+      'Type: TXT',
+      'Name/Host: @',
+      'Points To/Value: v=spf1 include:_spf.mail.hostinger.com ~all',
+      'TTL: 3600',
+      '',
+      '4. DKIM Record (Recommended - Choose Type: CNAME)',
+      'Type: CNAME',
+      'Name/Host: hostingermail-a._domainkey',
+      'Points To/Value: hostingermail-a.dkim.mail.hostinger.com.',
+      'TTL: 3600',
+      '',
+      '5. DMARC Record (Recommended)',
+      'Type: TXT',
+      'Name/Host: _dmarc',
+      'Points To/Value: v=DMARC1; p=none;',
+      'TTL: 3600'
+    ].join('\n');
+
+    navigator.clipboard.writeText(text);
+    setCopiedKey('all');
+    setTimeout(() => setCopiedKey(null), 2500);
   };
 
   // Password checks
@@ -777,140 +870,197 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           {/* ========================================================================= */}
           {step === 'CONNECT_DNS' && (
             <div className="space-y-4 animate-in fade-in-50 duration-200">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <h4 className="text-base font-extrabold text-slate-900 dark:text-white">
-                    Add DNS Records for {effectiveDomain}
-                  </h4>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-                    Required for Sending &amp; Receiving
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Log in to where you purchased your domain (GoDaddy, Namecheap, Cloudflare, etc.) and add these Hostinger MX and SPF records into your domain&apos;s DNS management:
-                </p>
-              </div>
-
-              {/* DNS Records Box */}
-              <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800/80 bg-white dark:bg-[#070b14]">
-                {/* MX 1 */}
-                <div className="p-3.5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-600/20 text-purple-700 dark:text-purple-300 font-bold font-mono text-[10px]">
-                        MX (Primary)
-                      </span>
-                      <span className="text-slate-500 text-[11px]">Host: <strong className="text-slate-900 dark:text-white font-mono">@</strong></span>
-                      <span className="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400">Priority: 5</span>
-                    </div>
-                    <p className="font-mono text-xs text-slate-800 dark:text-slate-200 font-bold pt-1">
-                      mx1.hostinger.com
-                    </p>
+              {/* Header & 1-Click Copy All Bar */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      DNS Records for <span className="font-mono text-purple-600 dark:text-purple-400">{effectiveDomain}</span>
+                    </h4>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                      Required for Mail
+                    </span>
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Add these records at your domain registrar (GoDaddy, Namecheap, Cloudflare, etc.)
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                   <button
                     type="button"
-                    onClick={() => copyToClipboard('mx1.hostinger.com', 'mx1')}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 text-xs font-bold transition flex items-center gap-1"
+                    onClick={handleCopyAllRecords}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center gap-1.5 active:scale-95 whitespace-nowrap"
                   >
-                    {copiedKey === 'mx1' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedKey === 'mx1' ? 'Copied' : 'Copy'}</span>
+                    {copiedKey === 'all' ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+                    <span>{copiedKey === 'all' ? 'All Records Copied!' : '📋 Copy All Records (1-Click)'}</span>
                   </button>
-                </div>
 
-                {/* MX 2 */}
-                <div className="p-3.5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-600/20 text-purple-700 dark:text-purple-300 font-bold font-mono text-[10px]">
-                        MX (Secondary)
-                      </span>
-                      <span className="text-slate-500 text-[11px]">Host: <strong className="text-slate-900 dark:text-white font-mono">@</strong></span>
-                      <span className="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400">Priority: 10</span>
-                    </div>
-                    <p className="font-mono text-xs text-slate-800 dark:text-slate-200 font-bold pt-1">
-                      mx2.hostinger.com
-                    </p>
-                  </div>
                   <button
                     type="button"
-                    onClick={() => copyToClipboard('mx2.hostinger.com', 'mx2')}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 text-xs font-bold transition flex items-center gap-1"
+                    onClick={async () => {
+                      try {
+                        await api.post('/hostinger/sync-dns', { domain: effectiveDomain });
+                        alert(`Hostinger DNS synchronized for ${effectiveDomain}!`);
+                      } catch {
+                        alert('If your domain is external, please add the records below in your registrar DNS panel.');
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition flex items-center gap-1 shadow-sm whitespace-nowrap"
+                    title="Auto-sync to Hostinger DNS zone"
                   >
-                    {copiedKey === 'mx2' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedKey === 'mx2' ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-
-                {/* SPF TXT */}
-                <div className="p-3.5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold font-mono text-[10px]">
-                        TXT (SPF)
-                      </span>
-                      <span className="text-slate-500 text-[11px]">Host: <strong className="text-slate-900 dark:text-white font-mono">@</strong></span>
-                    </div>
-                    <p className="font-mono text-[11px] text-slate-800 dark:text-slate-200 font-bold pt-1">
-                      v=spf1 include:_spf.mail.hostinger.com ~all
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard('v=spf1 include:_spf.mail.hostinger.com ~all', 'spf')}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 text-xs font-bold transition flex items-center gap-1"
-                  >
-                    {copiedKey === 'spf' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedKey === 'spf' ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-
-                {/* DKIM CNAME */}
-                <div className="p-3.5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-600/20 text-sky-700 dark:text-sky-300 font-bold font-mono text-[10px]">
-                        CNAME (DKIM)
-                      </span>
-                      <span className="text-slate-500 text-[11px]">Host: <strong className="text-slate-900 dark:text-white font-mono">hostingermail-a._domainkey</strong></span>
-                    </div>
-                    <p className="font-mono text-[11px] text-slate-800 dark:text-slate-200 font-bold pt-1">
-                      hostingermail-a.dkim.mail.hostinger.com.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard('hostingermail-a.dkim.mail.hostinger.com.', 'dkim')}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 text-xs font-bold transition flex items-center gap-1"
-                  >
-                    {copiedKey === 'dkim' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedKey === 'dkim' ? 'Copied' : 'Copy'}</span>
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Auto-Sync</span>
                   </button>
                 </div>
               </div>
 
-              {/* Warning Notice */}
-              <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/20 text-xs text-amber-900 dark:text-amber-300 space-y-1">
-                <strong>Why is this step required?</strong>
-                <p className="text-[11px] text-amber-800 dark:text-amber-400">
-                  Until these MX records are saved at your registrar (GoDaddy/Namecheap), global mail servers will not know how to send incoming emails to your new mailbox.
-                </p>
+              {/* Critical Registrar Troubleshooting Callout (Addresses DKIM error in user screenshot) */}
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/25 space-y-1.5 text-xs">
+                <div className="flex items-center gap-2 font-extrabold text-amber-900 dark:text-amber-200">
+                  <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Registrar Guide (Avoid Validation Errors):</span>
+                </div>
+                <ul className="space-y-1 text-[11px] text-amber-800 dark:text-amber-300 list-disc list-inside leading-relaxed pl-1">
+                  <li>
+                    <strong>Fast Setup:</strong> To start sending &amp; receiving emails immediately, adding just the <strong>3 Required records (MX 1, MX 2, SPF)</strong> is 100% sufficient!
+                  </li>
+                  <li>
+                    <strong>For DKIM:</strong> If your registrar gives an error on <code className="font-mono bg-white dark:bg-slate-900 px-1 py-0.5 rounded text-amber-900 dark:text-amber-200">hostingermail-a._domainkey</code>: In the Type dropdown select <strong>CNAME</strong> (NOT A, NOT MX), and ensure there is <strong>NO SPACE</strong> in the Host box.
+                  </li>
+                  <li>
+                    <strong>Name/Host:</strong> If your registrar automatically appends your domain name, enter <code className="font-mono bg-white dark:bg-slate-900 px-1 py-0.5 rounded">@</code> for MX/SPF, and <code className="font-mono bg-white dark:bg-slate-900 px-1 py-0.5 rounded">hostingermail-a._domainkey</code> for DKIM.
+                  </li>
+                </ul>
               </div>
 
+              {/* Hostinger hPanel-Identical Unified DNS Table */}
+              <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-[#0c121e] shadow-sm">
+                <div className="overflow-x-auto max-h-[300px]">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-[10px] font-extrabold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-3">Type</th>
+                        <th className="py-2.5 px-3">Name / Host</th>
+                        <th className="py-2.5 px-3">Points To / Value</th>
+                        <th className="py-2.5 px-2 text-center">Priority</th>
+                        <th className="py-2.5 px-2 text-center">TTL</th>
+                        <th className="py-2.5 px-2 text-center">Requirement</th>
+                        <th className="py-2.5 px-3 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 font-mono text-[11px]">
+                      {STANDARD_CLAIM_RECORDS.map((rec, idx) => (
+                        <tr
+                          key={idx}
+                          className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition group"
+                        >
+                          {/* Type */}
+                          <td className="py-2.5 px-3">
+                            <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
+                              rec.type === 'MX'
+                                ? 'bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300'
+                                : rec.type === 'TXT'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
+                            }`}>
+                              {rec.type}
+                            </span>
+                          </td>
+
+                          {/* Name / Host */}
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-1">
+                              <span className="font-bold text-slate-900 dark:text-white">
+                                {rec.name}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(rec.name, `claim-name-${idx}`)}
+                                className="text-slate-400 hover:text-purple-600 p-0.5 rounded opacity-0 group-hover:opacity-100 transition"
+                                title="Copy Host"
+                              >
+                                {copiedKey === `claim-name-${idx}` ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                              </button>
+                            </div>
+                          </td>
+
+                          {/* Value / Points To */}
+                          <td className="py-2.5 px-3 max-w-xs break-all">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {rec.value}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(rec.value, `claim-val-${idx}`)}
+                                className="text-slate-400 hover:text-purple-600 p-0.5 rounded opacity-0 group-hover:opacity-100 transition shrink-0"
+                                title="Copy Value"
+                              >
+                                {copiedKey === `claim-val-${idx}` ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                              </button>
+                            </div>
+                          </td>
+
+                          {/* Priority */}
+                          <td className="py-2.5 px-2 text-center text-slate-600 dark:text-slate-300">
+                            {rec.priority !== null ? (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 font-bold">
+                                {rec.priority}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+
+                          {/* TTL */}
+                          <td className="py-2.5 px-2 text-center text-slate-500 dark:text-slate-400 text-[10px]">
+                            {rec.ttl}
+                          </td>
+
+                          {/* Requirement */}
+                          <td className="py-2.5 px-2 text-center">
+                            {rec.required ? (
+                              <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 whitespace-nowrap">
+                                Required
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[9px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 whitespace-nowrap">
+                                Recommended
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Copy Action */}
+                          <td className="py-2.5 px-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const rowText = `${rec.type} | Host: ${rec.name} | Points to: ${rec.value}${rec.priority ? ` | Priority: ${rec.priority}` : ''}`;
+                                copyToClipboard(rowText, `claim-row-${idx}`);
+                              }}
+                              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-purple-500 text-slate-600 dark:text-slate-300 hover:text-purple-600 text-[10px] font-bold transition flex items-center gap-1 ml-auto"
+                            >
+                              {copiedKey === `claim-row-${idx}` ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                              <span>{copiedKey === `claim-row-${idx}` ? 'Copied' : 'Copy'}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={async () => {
-                    try {
-                      await api.post('/hostinger/sync-dns', { domain: effectiveDomain });
-                      alert(`Hostinger DNS synchronized for ${effectiveDomain}!`);
-                    } catch {
-                      alert('If your domain was purchased externally, please add the MX and SPF records above at your domain registrar.');
-                    }
-                  }}
-                  className="w-full sm:w-auto flex-1 py-3 px-4 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-600/20 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                  onClick={() => setStep('CONFIGURE_MAILBOX')}
+                  className="w-full sm:w-auto px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold transition flex items-center justify-center gap-1.5"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>⚡ Auto-Sync to Hostinger DNS</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
                 </button>
 
                 <button
@@ -918,7 +1068,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                   onClick={() => setStep('SUCCESS')}
                   className="w-full sm:w-auto flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center justify-center gap-1.5"
                 >
-                  <span>✓ I Have Added DNS &rarr; Webmail</span>
+                  <span>✓ Continue to Webmail &amp; Credentials</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
