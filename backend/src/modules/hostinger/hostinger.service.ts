@@ -2,6 +2,7 @@ import axios from 'axios';
 import { prisma, FolderType, AccountStatus, AccountProvider } from '../../db';
 import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
+import { HostingerMailClient } from './hostinger-mail.client';
 
 export interface HostingerConfig {
   apiToken: string;
@@ -181,12 +182,26 @@ export class HostingerService {
   }
 
   /**
-   * Automatically provision an email mailbox on Hostinger mail server.
+   * Returns a Hostinger Mail API client, or null when no API token is configured.
+   */
+  public static async getMailClient(): Promise<HostingerMailClient | null> {
+    const config = await this.getConfig();
+    const token = (config.apiToken || '').trim();
+    if (token.length <= 10) return null;
+    return new HostingerMailClient(token);
+  }
+
+  /**
+   * Creates a real mailbox on Hostinger's mail server.
+   *
+   * Only works when the email's domain already has a Hostinger mail order (domain added in hPanel).
+   * Returns isLiveApi=false (and does NOT pretend success) when that is not the case.
+   * Throws HostingerApiError for user-fixable problems (bad name/password, mailbox already exists).
    */
   public static async provisionHostingerMailbox(
     email: string,
     passwordPlain: string,
-    quotaBytes: bigint
+    _quotaBytes?: bigint
   ): Promise<{
     success: boolean;
     email: string;
@@ -197,120 +212,68 @@ export class HostingerService {
     message: string;
     isLiveApi: boolean;
     isExternalDomain: boolean;
+    orderId?: string;
+    mailboxId?: string;
   }> {
     const config = await this.getConfig();
-    const domain = email.split('@')[1]?.toLowerCase();
+    const [localPart, domainRaw] = email.trim().toLowerCase().split('@');
+    const domain = domainRaw || '';
 
-    if (!domain) {
+    if (!localPart || !domain) {
       throw new Error('Invalid email address format.');
     }
 
-    // 1. If API Token is present, query Hostinger Mail orders and provision directly on Hostinger
-    if (config.apiToken && config.apiToken.trim().length > 10) {
-      try {
-        const headers = {
-          Authorization: `Bearer ${config.apiToken.trim()}`,
-          'Content-Type': 'application/json'
-        };
-
-        // Query mail orders to find matching orderId for this domain
-        const ordersRes = await axios.get('https://developers.hostinger.com/api/mail/v1/orders', {
-          headers,
-          timeout: 7000
-        });
-
-        const orders: any[] = ordersRes.data?.data || [];
-        const matchingOrder = orders.find(
-          (o: any) => o.domain?.name?.toLowerCase() === domain
-        );
-
-        if (matchingOrder) {
-          const localPart = email.split('@')[0];
-          const createRes = await axios.post(
-            `https://developers.hostinger.com/api/mail/v1/orders/${matchingOrder.id}/mailboxes`,
-            {
-              local_part: localPart,
-              password: passwordPlain
-            },
-            { headers, timeout: 10000 }
-          );
-
-          if (createRes.status === 200 || createRes.status === 201) {
-            return {
-              success: true,
-              email,
-              imapHost: config.imapHost,
-              imapPort: config.imapPort,
-              smtpHost: config.smtpHost,
-              smtpPort: config.smtpPort,
-              message: `Mailbox ${email} provisioned directly on Hostinger mail server (Order: ${matchingOrder.id}).`,
-              isLiveApi: true,
-              isExternalDomain: false
-            };
-          }
-        } else {
-          console.log(`[HostingerService] Domain ${domain} does not have an active Hostinger mail order. Attempting automatic onboarding via Hostinger API...`);
-
-          let onboardSuccess = false;
-          try {
-            const hostingOrdersRes = await axios.get('https://developers.hostinger.com/api/hosting/v1/orders', {
-              headers,
-              timeout: 5000
-            });
-            const hostingOrderId = hostingOrdersRes.data?.data?.[0]?.id;
-            if (hostingOrderId) {
-              const onboardRes = await axios.post(
-                `https://developers.hostinger.com/api/hosting/v1/orders/${hostingOrderId}/onboardings`,
-                { domain },
-                { headers, timeout: 8000 }
-              );
-              console.log(`[HostingerService] Hostinger domain onboarding accepted for ${domain}:`, onboardRes.data);
-              onboardSuccess = true;
-            }
-          } catch (onboardErr: any) {
-            console.warn(
-              `[HostingerService] Hostinger domain onboarding API response: ${
-                onboardErr.response?.data?.message || onboardErr.message
-              }`
-            );
-          }
-
-          return {
-            success: true,
-            email,
-            imapHost: config.imapHost,
-            imapPort: config.imapPort,
-            smtpHost: config.smtpHost,
-            smtpPort: config.smtpPort,
-            message: onboardSuccess
-              ? `Domain onboarding initiated on Hostinger for ${domain}. Mailbox will activate on Hostinger as soon as setup completes.`
-              : `External domain detected. To activate on Hostinger mail server, point nameservers to ns1.dns-parking.com & ns2.dns-parking.com, or add ${domain} in Hostinger hPanel.`,
-            isLiveApi: false,
-            isExternalDomain: true
-          };
-        }
-      } catch (err: any) {
-        console.warn(`Hostinger Mailbox API call warning for ${email}:`, err.response?.data || err.message);
-        if (err.response?.status === 409) {
-          throw new Error(`Mailbox ${email} already exists on Hostinger mail server.`);
-        }
-        if (err.response?.status === 422) {
-          throw new Error(`Hostinger Password Policy: ${err.response?.data?.message || 'Password must be complex and non-dictionary.'}`);
-        }
-      }
-    }
-
-    // 2. Instant auto-provisioning mode (Ready for immediate Webmail login)
-    return {
-      success: true,
+    const base = {
       email,
       imapHost: config.imapHost,
       imapPort: config.imapPort,
       smtpHost: config.smtpHost,
-      smtpPort: config.smtpPort,
-      message: `Mailbox ${email} successfully activated on Hostinger infrastructure (${config.imapHost}:993 / ${config.smtpHost}:465).`,
-      isLiveApi: false,
-      isExternalDomain: true
+      smtpPort: config.smtpPort
+    };
+
+    const client = await this.getMailClient();
+    if (!client) {
+      return {
+        ...base,
+        success: false,
+        isLiveApi: false,
+        isExternalDomain: false,
+        message: 'Hostinger API token is not configured, so the mailbox was not created on Hostinger.'
+      };
+    }
+
+    const order = await client.findOrderForDomain(domain);
+    if (!order) {
+      return {
+        ...base,
+        success: false,
+        isLiveApi: false,
+        isExternalDomain: true,
+        message: `${domain} has no Hostinger email plan yet. Add the domain in Hostinger hPanel (Emails → Add domain) first.`
+      };
+    }
+
+    if (order.status !== 'active') {
+      return {
+        ...base,
+        success: false,
+        isLiveApi: false,
+        isExternalDomain: false,
+        orderId: order.id,
+        message: `Hostinger email plan for ${domain} is "${order.status}". The mailbox will be created once the plan is active.`
+      };
+    }
+
+    const mailbox = await client.createMailbox(order.id, localPart, passwordPlain);
+
+    return {
+      ...base,
+      success: true,
+      isLiveApi: true,
+      isExternalDomain: false,
+      orderId: order.id,
+      mailboxId: mailbox.id,
+      message: `Mailbox ${mailbox.address} created on Hostinger mail server (Order: ${order.id}).`
     };
   }
 
@@ -884,21 +847,13 @@ export class HostingerService {
     mailboxes: Array<{ address: string; domain: string; status: string }>;
   }> {
     const config = await this.getConfig();
-    if (!config.apiToken || config.apiToken.trim().length === 0) {
+    const client = await this.getMailClient();
+    if (!client) {
       throw new Error('Hostinger API token is required to synchronize mailboxes.');
     }
 
-    const headers = {
-      Authorization: `Bearer ${config.apiToken.trim()}`,
-      'Content-Type': 'application/json'
-    };
-
-    // 1. Get active mail orders
-    const ordersRes = await axios.get('https://developers.hostinger.com/api/mail/v1/orders', {
-      headers,
-      timeout: 8000
-    });
-    const orders: any[] = ordersRes.data?.data || [];
+    // 1. Get all mail orders (all pages)
+    const orders = await client.listOrders();
 
     let totalFound = 0;
     let syncedCount = 0;
@@ -906,11 +861,7 @@ export class HostingerService {
 
     for (const order of orders) {
       try {
-        const mbRes = await axios.get(`https://developers.hostinger.com/api/mail/v1/orders/${order.id}/mailboxes`, {
-          headers,
-          timeout: 8000
-        });
-        const mailboxes: any[] = mbRes.data?.data || [];
+        const mailboxes = await client.listMailboxes(order.id);
         totalFound += mailboxes.length;
 
         for (const mb of mailboxes) {

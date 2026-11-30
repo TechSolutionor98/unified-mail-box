@@ -36,6 +36,9 @@ import {
   Globe
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
+import { AdminDomainRequests } from '@/components/AdminDomainRequests';
+import { AssignDomainsModal, type CachedHostingerDomain } from '@/components/AssignDomainsModal';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 
@@ -70,6 +73,7 @@ interface UserItem {
   _count: {
     emailAccounts: number;
   };
+  domainAssignments?: Array<{ id: string; domain: string }>;
 }
 
 export default function AdminPage() {
@@ -78,7 +82,8 @@ export default function AdminPage() {
   const { theme, toggleTheme } = useTheme();
 
   // Active Admin Sub-tab
-  const [activeTab, setActiveTab] = useState<'requests' | 'users' | 'system' | 'hostinger'>('requests');
+  const [activeTab, setActiveTab] = useState<'requests' | 'domainRequests' | 'mailboxes' | 'users' | 'system' | 'hostinger'>('requests');
+  const [pendingDomainRequests, setPendingDomainRequests] = useState(0);
 
   // Hostinger Cloud Integration State
   const [hostingerConfig, setHostingerConfig] = useState<any>(null);
@@ -126,6 +131,15 @@ export default function AdminPage() {
   const [newUserStorageGB, setNewUserStorageGB] = useState(10);
   const [updatingUserStorage, setUpdatingUserStorage] = useState(false);
 
+  // Domain assignment state
+  const [hostingerDomains, setHostingerDomains] = useState<{ syncedAt: string | null; domains: CachedHostingerDomain[] }>({
+    syncedAt: null,
+    domains: []
+  });
+  const [syncingDomains, setSyncingDomains] = useState(false);
+  const [domainsUser, setDomainsUser] = useState<UserItem | null>(null);
+  const [userSearch, setUserSearch] = useState('');
+
   // General Notification
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -141,6 +155,11 @@ export default function AdminPage() {
       }
       fetchRequests();
       fetchUsers();
+      fetchHostingerDomains();
+      api
+        .get('/admin/domain-requests?status=PENDING')
+        .then((r) => setPendingDomainRequests(r.data?.meta?.pending ?? 0))
+        .catch(() => {});
       checkAdminAccess();
       fetchHostingerConfig();
     }
@@ -160,9 +179,8 @@ export default function AdminPage() {
         setHostingerConfig(res.data.data);
         setHostingerAutoProvision(res.data.data.autoProvision ?? true);
         setHostingerAutoPrune(res.data.data.autoPruneHostinger ?? true);
-        if (res.data.data.apiToken) {
-          setHostingerApiTokenInput(res.data.data.apiToken);
-        }
+        // The backend never returns the raw token; leave the input empty so the saved token is kept.
+        setHostingerApiTokenInput('');
       }
     } catch {}
     finally {
@@ -174,8 +192,9 @@ export default function AdminPage() {
     e.preventDefault();
     setSavingHostinger(true);
     try {
+      const newToken = hostingerApiTokenInput.trim();
       const res = await api.put('/hostinger/config', {
-        apiToken: hostingerApiTokenInput.trim(),
+        ...(newToken ? { apiToken: newToken } : {}),
         autoProvision: hostingerAutoProvision,
         autoPruneHostinger: hostingerAutoPrune
       });
@@ -235,6 +254,47 @@ export default function AdminPage() {
       });
     } finally {
       setLoadingRequests(false);
+    }
+  };
+
+  const showToast = (type: 'success' | 'error', message: string) => {
+    setToast({ type, message });
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const fetchHostingerDomains = async () => {
+    try {
+      const res = await api.get('/admin/hostinger/domains');
+      if (res.data?.success) setHostingerDomains(res.data.data);
+    } catch (err) {
+      console.error('Failed to load synced Hostinger domains:', err);
+    }
+  };
+
+  const handleSyncDomains = async () => {
+    setSyncingDomains(true);
+    try {
+      const res = await api.post('/admin/hostinger/sync-domains');
+      if (res.data?.success) {
+        setHostingerDomains(res.data.data);
+        showToast('success', res.data.message || 'Domains synced from Hostinger');
+        fetchUsers();
+      }
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Failed to sync domains from Hostinger');
+    } finally {
+      setSyncingDomains(false);
+    }
+  };
+
+  const removeUserDomain = async (u: UserItem, domain: string) => {
+    const remaining = (u.domainAssignments || []).map((a) => a.domain).filter((d) => d !== domain);
+    try {
+      const res = await api.put(`/admin/users/${u.id}/domains`, { domains: remaining });
+      showToast('success', res.data?.message || `${domain} removed from ${u.email}`);
+      fetchUsers();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Failed to remove domain');
     }
   };
 
@@ -443,6 +503,25 @@ export default function AdminPage() {
   });
 
   const pendingCount = requests.filter((r) => r.status === 'PENDING_SETUP').length;
+
+  // Users tab: search by name, email or assigned domain
+  const filteredUsers = usersList.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.email.toLowerCase().includes(q) ||
+      (u.name || '').toLowerCase().includes(q) ||
+      (u.domainAssignments || []).some((a) => a.domain.includes(q))
+    );
+  });
+
+  // How many users each domain is assigned to (a domain can belong to many users)
+  const domainUserCounts = usersList.reduce<Record<string, number>>((acc, u) => {
+    (u.domainAssignments || []).forEach((a) => {
+      acc[a.domain] = (acc[a.domain] || 0) + 1;
+    });
+    return acc;
+  }, {});
   const activeCount = requests.filter((r) => r.status === 'ACTIVE').length;
 
   if (authLoading || (!user || (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN'))) {
@@ -511,6 +590,27 @@ export default function AdminPage() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto w-full p-6 md:p-8 space-y-6 relative z-10">
+        <AssignDomainsModal
+          isOpen={Boolean(domainsUser)}
+          onClose={() => setDomainsUser(null)}
+          user={
+            domainsUser
+              ? {
+                  id: domainsUser.id,
+                  name: domainsUser.name,
+                  email: domainsUser.email,
+                  domains: (domainsUser.domainAssignments || []).map((a) => a.domain)
+                }
+              : null
+          }
+          hostingerDomains={hostingerDomains.domains}
+          domainUserCounts={domainUserCounts}
+          onSaved={(message) => {
+            showToast('success', message);
+            fetchUsers();
+          }}
+        />
+
         {/* Toast Alert */}
         {toast && (
           <div
@@ -578,7 +678,7 @@ export default function AdminPage() {
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
           <button
             onClick={() => setActiveTab('requests')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
@@ -594,6 +694,33 @@ export default function AdminPage() {
                 {pendingCount}
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('domainRequests')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
+              activeTab === 'domainRequests'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
+                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>New Domain Requests</span>
+            {pendingDomainRequests > 0 && (
+              <span className="px-1.5 rounded-full bg-red-500 text-white text-[10px] font-mono">{pendingDomainRequests}</span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('mailboxes')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
+              activeTab === 'mailboxes'
+                ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20'
+                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>Hostinger Mailboxes &amp; Domains</span>
           </button>
 
           <button
@@ -632,6 +759,19 @@ export default function AdminPage() {
             <span>Hostinger Cloud Integration</span>
           </button>
         </div>
+
+        {/* TAB: NEW DOMAIN REQUESTS FROM USERS */}
+        {activeTab === 'domainRequests' && (
+          <AdminDomainRequests
+            onPendingCountChange={(n) => {
+              setPendingDomainRequests(n);
+              fetchUsers();
+            }}
+          />
+        )}
+
+        {/* TAB: HOSTINGER MAILBOXES & DOMAIN ASSIGNMENTS */}
+        {activeTab === 'mailboxes' && <AdminHostingerMailboxes />}
 
         {/* TAB 1: MAIL REQUESTS & DNS PROVISIONING */}
         {activeTab === 'requests' && (
@@ -816,21 +956,47 @@ export default function AdminPage() {
         {/* TAB 2: USER STORAGE MANAGEMENT */}
         {activeTab === 'users' && (
           <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                  Registered Users &amp; Storage Quotas
+                  Registered Users, Domains &amp; Storage Quotas
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Manage the total storage allotment for each user (default 10 GB).
+                  Assign business domains to users (one domain can go to many users) and manage storage (default 10 GB).
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
+                  <Globe className="w-3 h-3" />
+                  {hostingerDomains.syncedAt
+                    ? `${hostingerDomains.domains.length} Hostinger domains · last synced ${new Date(hostingerDomains.syncedAt).toLocaleString()}`
+                    : 'Hostinger domains not synced yet'}
                 </p>
               </div>
-              <button
-                onClick={fetchUsers}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Refresh
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search user or domain…"
+                    className="w-52 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <button
+                  onClick={handleSyncDomains}
+                  disabled={syncingDomains}
+                  className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                  title="Fetch all email domains from your Hostinger account"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingDomains ? 'animate-spin' : ''}`} />
+                  {syncingDomains ? 'Syncing…' : 'Sync Domains'}
+                </button>
+                <button
+                  onClick={fetchUsers}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Refresh
+                </button>
+              </div>
             </div>
 
             {loadingUsers ? (
@@ -846,6 +1012,7 @@ export default function AdminPage() {
                       <tr>
                         <th className="py-3 px-4">User</th>
                         <th className="py-3 px-4">Role</th>
+                        <th className="py-3 px-4">Assigned Domains</th>
                         <th className="py-3 px-4">Total Storage Quota</th>
                         <th className="py-3 px-4">Mailboxes</th>
                         <th className="py-3 px-4">Joined</th>
@@ -853,8 +1020,9 @@ export default function AdminPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                      {usersList.map((u) => {
+                      {filteredUsers.map((u) => {
                         const quotaGB = toGB(u.storageQuotaBytes);
+                        const userDomains = u.domainAssignments || [];
                         return (
                           <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition">
                             <td className="py-3.5 px-4">
@@ -874,6 +1042,46 @@ export default function AdminPage() {
                                 {u.role}
                               </span>
                             </td>
+                            <td className="py-3.5 px-4 max-w-xs">
+                              {userDomains.length === 0 ? (
+                                <span className="text-[11px] text-slate-400 italic">None</span>
+                              ) : (
+                                <div className="flex flex-wrap gap-1">
+                                  {userDomains.slice(0, 4).map((a) => (
+                                    <span
+                                      key={a.id}
+                                      className="pl-2 pr-0.5 py-0.5 rounded-full bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/30 text-[10px] font-bold font-mono text-purple-700 dark:text-purple-300 flex items-center gap-0.5"
+                                    >
+                                      {a.domain}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (
+                                            window.confirm(
+                                              `Remove ${a.domain} from ${u.email}?\n\nMailboxes of this domain that were linked automatically will be removed from their dashboard (they stay on Hostinger).`
+                                            )
+                                          )
+                                            removeUserDomain(u, a.domain);
+                                        }}
+                                        className="p-0.5 rounded-full hover:bg-purple-200/60 dark:hover:bg-purple-500/30"
+                                        aria-label={`Remove ${a.domain} from ${u.email}`}
+                                      >
+                                        <XCircle className="w-3 h-3" />
+                                      </button>
+                                    </span>
+                                  ))}
+                                  {userDomains.length > 4 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDomainsUser(u)}
+                                      className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300"
+                                    >
+                                      +{userDomains.length - 4} more
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </td>
                             <td className="py-3.5 px-4">
                               <span className="font-mono font-extrabold text-indigo-600 dark:text-indigo-400 text-sm">
                                 {quotaGB} GB
@@ -886,15 +1094,23 @@ export default function AdminPage() {
                               {new Date(u.createdAt).toLocaleDateString()}
                             </td>
                             <td className="py-3.5 px-4 text-right">
-                              <button
-                                onClick={() => {
-                                  setEditingUser(u);
-                                  setNewUserStorageGB(Math.max(1, Math.round(quotaGB)));
-                                }}
-                                className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-200 dark:border-indigo-500/30 transition flex items-center gap-1.5 ml-auto"
-                              >
-                                <Sliders className="w-3.5 h-3.5" /> Adjust Storage
-                              </button>
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  onClick={() => setDomainsUser(u)}
+                                  className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 font-bold border border-purple-200 dark:border-purple-500/30 transition flex items-center gap-1.5 whitespace-nowrap"
+                                >
+                                  <Globe className="w-3.5 h-3.5" /> Assign Domains
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setEditingUser(u);
+                                    setNewUserStorageGB(Math.max(1, Math.round(quotaGB)));
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-200 dark:border-indigo-500/30 transition flex items-center gap-1.5 whitespace-nowrap"
+                                >
+                                  <Sliders className="w-3.5 h-3.5" /> Adjust Storage
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -977,7 +1193,11 @@ export default function AdminPage() {
                       type="password"
                       value={hostingerApiTokenInput}
                       onChange={(e) => setHostingerApiTokenInput(e.target.value)}
-                      placeholder="Paste your Hostinger API Token here (e.g. hst_sec_...)"
+                      placeholder={
+                        hostingerConfig?.hasApiToken
+                          ? `Saved: ${hostingerConfig.apiTokenMasked} (paste a new token to replace it)`
+                          : 'Paste your Hostinger API Token here (e.g. hst_sec_...)'
+                      }
                       className="flex-1 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 font-mono shadow-sm"
                     />
                     <button

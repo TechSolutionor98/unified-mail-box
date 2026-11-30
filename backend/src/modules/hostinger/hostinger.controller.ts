@@ -53,18 +53,17 @@ export class HostingerController {
 
   public static async getConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const config = await HostingerService.getConfig();
-      // Mask API token for security in response
-      const maskedToken = config.apiToken
-        ? `${config.apiToken.slice(0, 4)}••••••••${config.apiToken.slice(-4)}`
-        : '';
+      const { apiToken, ...config } = await HostingerService.getConfig();
+      // Never send the raw API token to the browser — only a masked preview
+      const maskedToken = apiToken ? `${apiToken.slice(0, 4)}••••••••${apiToken.slice(-4)}` : '';
 
       res.status(200).json({
         success: true,
         data: {
           ...config,
+          apiToken: '',
           apiTokenMasked: maskedToken,
-          hasApiToken: Boolean(config.apiToken && config.apiToken.length > 5)
+          hasApiToken: Boolean(apiToken && apiToken.length > 5)
         }
       });
     } catch (error) {
@@ -74,11 +73,15 @@ export class HostingerController {
 
   public static async updateConfig(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const updated = await HostingerService.saveConfig(req.body, req.user?.id);
+      const body = { ...(req.body || {}) };
+      // An empty token means "keep the saved one" (the UI never receives the raw token).
+      if (typeof body.apiToken !== 'string' || body.apiToken.trim() === '') delete body.apiToken;
+
+      const { apiToken, ...updated } = await HostingerService.saveConfig(body, req.user?.id);
       res.status(200).json({
         success: true,
         message: 'Hostinger configuration updated successfully',
-        data: updated
+        data: { ...updated, apiToken: '', hasApiToken: Boolean(apiToken && apiToken.length > 5) }
       });
     } catch (error) {
       next(error);

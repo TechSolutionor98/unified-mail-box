@@ -1,0 +1,149 @@
+import { describe, it, before, after, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import request from 'supertest';
+import { prisma, AccountStatus } from '../db';
+import { app } from '../app';
+import { env } from '../config/env';
+import { HostingerService } from '../modules/hostinger/hostinger.service';
+
+describe('New-domain requests (user → admin → Hostinger)', () => {
+  const stamp = Date.now();
+  const domain = `newbiz-${stamp}.com`;
+  const rejectedDomain = `nope-${stamp}.com`;
+  let userToken = '';
+  let userId = '';
+  let adminToken = '';
+
+  // Fake Hostinger: the domain only "exists" on Hostinger once the admin has added it in hPanel
+  let domainOnHostinger = false;
+  const created: Array<{ orderId: string; localPart: string; password: string }> = [];
+  const order = () => ({ id: `order-${stamp}`, status: 'active', domain: { id: 'd', name: domain } });
+  const fakeClient = {
+    listOrders: async () => (domainOnHostinger ? [order()] : []),
+    findOrderForDomain: async (d: string) => (domainOnHostinger && d === domain ? order() : null),
+    listMailboxes: async () => [],
+    createMailbox: async (orderId: string, localPart: string, password: string) => {
+      created.push({ orderId, localPart, password });
+      return { id: `mb-${localPart}-${stamp}`, address: `${localPart}@${domain}` };
+    }
+  };
+
+  before(async () => {
+    mock.method(HostingerService, 'getMailClient', async () => fakeClient as any);
+    // syncDomainDns talks to Hostinger's DNS API directly — never from tests
+    mock.method(HostingerService, 'syncDomainDns', async (d: string) => ({
+      success: true,
+      domain: d,
+      nameservers: [],
+      mxRecords: [],
+      spfRecord: '',
+      isLiveApi: false,
+      message: 'mocked'
+    }));
+
+    const reg = await request(app)
+      .post('/api/auth/register')
+      .send({ email: `req_user_${stamp}@example.com`, password: 'Password123!', name: 'Request User' });
+    assert.equal(reg.status, 201);
+    userToken = reg.body.data.token;
+    userId = reg.body.data.user.id;
+
+    const login = await request(app).post('/api/auth/login').send({ email: env.SUPER_ADMIN_EMAIL, password: env.SUPER_ADMIN_PASSWORD });
+    adminToken = login.body.data.token;
+  });
+
+  after(() => mock.restoreAll());
+
+  it('rejects public email domains', async () => {
+    const res = await request(app)
+      .post('/api/accounts/request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ email: `me@gmail.com`, password: 'Str0ng!Passw0rd' });
+    assert.equal(res.status, 400);
+  });
+
+  it('a mailbox on a new domain creates a request for the admin and nothing on Hostinger', async () => {
+    const res = await request(app)
+      .post('/api/accounts/request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ email: `info@${domain}`, password: 'Str0ng!Passw0rd', displayName: 'Info' });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.status, AccountStatus.PENDING_SETUP);
+    assert.equal(res.body.data.domainRequest.domain, domain);
+    assert.match(res.body.message, /Request sent/);
+    assert.equal(created.length, 0);
+  });
+
+  it('admin sees the request with the domain, requester and requested mailbox', async () => {
+    const res = await request(app).get('/api/admin/domain-requests?status=PENDING').set('Authorization', `Bearer ${adminToken}`);
+    assert.equal(res.status, 200);
+    assert.ok(res.body.meta.pending >= 1);
+    const row = res.body.data.find((r: any) => r.domain === domain);
+    assert.ok(row);
+    assert.equal(row.user.email, `req_user_${stamp}@example.com`);
+    assert.deepEqual(row.requestedMailboxes.map((m: any) => m.email), [`info@${domain}`]);
+    assert.equal(row.status, 'PENDING');
+  });
+
+  it('regular users cannot see or approve requests', async () => {
+    const list = await request(app).get('/api/admin/domain-requests').set('Authorization', `Bearer ${userToken}`);
+    assert.equal(list.status, 403);
+  });
+
+  it('after the admin adds the domain on Hostinger, approving assigns it and creates the mailbox', async () => {
+    domainOnHostinger = true; // admin added it in hPanel
+    const row = await prisma.domainRequest.findUnique({ where: { userId_domain: { userId, domain } } });
+
+    const res = await request(app).post(`/api/admin/domain-requests/${row!.id}/approve`).set('Authorization', `Bearer ${adminToken}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.onHostinger, true);
+    assert.equal(res.body.data.createdMailboxes, 1);
+    assert.equal(res.body.data.stillPending, 0);
+
+    // Mailbox created on Hostinger with the password the user chose
+    assert.deepEqual(created, [{ orderId: `order-${stamp}`, localPart: 'info', password: 'Str0ng!Passw0rd' }]);
+
+    const acc = await prisma.emailAccount.findUnique({ where: { userId_email: { userId, email: `info@${domain}` } } });
+    assert.equal(acc?.status, AccountStatus.ACTIVE);
+    assert.equal((acc?.serverConfig as any).hostingerMailboxId, `mb-info-${stamp}`);
+    assert.equal(await prisma.folder.count({ where: { accountId: acc!.id } }), 5);
+
+    const assignment = await prisma.domainAssignment.findUnique({ where: { userId_domain: { userId, domain } } });
+    assert.ok(assignment);
+
+    const again = await request(app).post(`/api/admin/domain-requests/${row!.id}/approve`).set('Authorization', `Bearer ${adminToken}`);
+    assert.equal(again.status, 409);
+  });
+
+  it('once approved, further mailboxes on that domain are created immediately', async () => {
+    const res = await request(app)
+      .post('/api/accounts/request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ email: `sales@${domain}`, password: 'An0ther!Passw0rd' });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.domainRequest, null);
+    assert.equal(res.body.data.status, AccountStatus.ACTIVE);
+    assert.equal(created.length, 2);
+  });
+
+  it('rejecting a request marks the requested mailboxes as rejected', async () => {
+    const res = await request(app)
+      .post('/api/accounts/request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ email: `hello@${rejectedDomain}`, password: 'Str0ng!Passw0rd' });
+    assert.equal(res.status, 201);
+
+    const row = await prisma.domainRequest.findUnique({ where: { userId_domain: { userId, domain: rejectedDomain } } });
+    const rej = await request(app)
+      .post(`/api/admin/domain-requests/${row!.id}/reject`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Please verify ownership first' });
+    assert.equal(rej.status, 200);
+
+    const acc = await prisma.emailAccount.findUnique({ where: { userId_email: { userId, email: `hello@${rejectedDomain}` } } });
+    assert.equal(acc?.status, AccountStatus.REJECTED);
+    const updated = await prisma.domainRequest.findUnique({ where: { id: row!.id } });
+    assert.equal(updated?.status, 'REJECTED');
+    assert.equal(updated?.adminNote, 'Please verify ownership first');
+  });
+});

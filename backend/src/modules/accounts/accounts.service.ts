@@ -1,10 +1,27 @@
-import axios from 'axios';
 import { prisma, AccountProvider, AccountStatus, FolderType } from '../../db';
 import { defaultVault } from '../../crypto/vault';
 import { ConnectionTester } from './connection-tester';
 import { ProviderDetector } from './provider-detector';
 import { AuditService } from '../audit/audit.service';
 import { HostingerService } from '../hostinger/hostinger.service';
+import { HostingerMailboxService } from '../hostinger/hostinger-mailbox.service';
+import { HostingerApiError } from '../hostinger/hostinger-mail.client';
+import { DomainAssignmentService, normalizeDomain } from '../admin/domain-assignment.service';
+import { DomainRequestService } from '../admin/domain-request.service';
+
+const PUBLIC_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'ymail.com',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'icloud.com',
+  'aol.com',
+  'proton.me',
+  'protonmail.com'
+]);
 import type { ConnectImapSmtpInput } from '../../types';
 
 export class AccountsService {
@@ -288,7 +305,8 @@ export class AccountsService {
    * Checks pending Hostinger email accounts and automatically activates & provisions
    * them on Hostinger mail server as soon as the domain is added to Hostinger hPanel!
    */
-  public static async autoActivatePendingHostingerAccounts(userId: string): Promise<void> {
+  public static async autoActivatePendingHostingerAccounts(userId: string): Promise<number> {
+    let activated = 0;
     try {
       const pendingAccounts = await prisma.emailAccount.findMany({
         where: {
@@ -298,29 +316,41 @@ export class AccountsService {
         }
       });
 
-      if (pendingAccounts.length === 0) return;
+      if (pendingAccounts.length === 0) return 0;
 
       const hostingerConfig = await HostingerService.getConfig();
-      if (!hostingerConfig.apiToken || hostingerConfig.apiToken.trim().length < 10) return;
+      const client = await HostingerService.getMailClient();
+      if (!client) return 0;
 
-      const ordersRes = await axios.get('https://developers.hostinger.com/api/mail/v1/orders', {
-        headers: { Authorization: `Bearer ${hostingerConfig.apiToken.trim()}` },
-        timeout: 6000
-      });
-
-      const orders: any[] = ordersRes.data?.data || [];
+      const orders = await client.listOrders({ status: 'active' });
+      const owner = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+      if (!owner) return 0;
 
       for (const acc of pendingAccounts) {
-        const domain = acc.email.split('@')[1]?.toLowerCase();
-        const matchingOrder = orders.find((o: any) => o.domain?.name?.toLowerCase() === domain);
+        const domain = acc.email.split('@')[1]?.toLowerCase() || '';
+        const matchingOrder = orders.find((o) => o.domain?.name?.toLowerCase() === domain);
+
+        if (matchingOrder && acc.initialPassword && !(await DomainAssignmentService.canUseDomain(userId, owner.role, domain))) {
+          const waitingNote = `Waiting for the administrator to assign ${domain} to your account.`;
+          if (acc.adminNotes !== waitingNote) {
+            await prisma.emailAccount.update({ where: { id: acc.id }, data: { adminNotes: waitingNote } });
+          }
+          continue;
+        }
 
         if (matchingOrder && acc.initialPassword) {
           const rawPassword = String(defaultVault.decrypt(acc.initialPassword));
-          const provResult = await HostingerService.provisionHostingerMailbox(
-            acc.email,
-            rawPassword,
-            acc.storageQuotaBytes
-          );
+          let provResult: Awaited<ReturnType<typeof HostingerService.provisionHostingerMailbox>>;
+          try {
+            provResult = await HostingerService.provisionHostingerMailbox(acc.email, rawPassword, acc.storageQuotaBytes);
+          } catch (provErr: any) {
+            // e.g. mailbox name/password rejected or mailbox already exists — show it on the account card
+            await prisma.emailAccount.update({
+              where: { id: acc.id },
+              data: { adminNotes: `Hostinger could not create this mailbox: ${provErr.message}` }
+            });
+            continue;
+          }
 
           if (provResult.isLiveApi) {
             const credentialsPayload = {
@@ -347,6 +377,8 @@ export class AccountsService {
                   autoProvisioned: true,
                   isLiveHostinger: true,
                   orderId: matchingOrder.id,
+                  hostingerOrderId: matchingOrder.id,
+                  hostingerMailboxId: provResult.mailboxId,
                   domain,
                   imapHost: hostingerConfig.imapHost || 'imap.hostinger.com',
                   imapPort: hostingerConfig.imapPort || 993,
@@ -357,12 +389,25 @@ export class AccountsService {
                 errorMessage: null
               }
             });
+
+            await prisma.folder.createMany({
+              data: [
+                { name: 'INBOX', type: FolderType.INBOX },
+                { name: 'SENT', type: FolderType.SENT },
+                { name: 'DRAFTS', type: FolderType.DRAFTS },
+                { name: 'TRASH', type: FolderType.TRASH },
+                { name: 'ARCHIVE', type: FolderType.ARCHIVE }
+              ].map((f) => ({ accountId: acc.id, name: f.name, type: f.type })),
+              skipDuplicates: true
+            });
+            activated++;
           }
         }
       }
     } catch (err: any) {
       console.warn('autoActivatePendingHostingerAccounts check warning:', err.message);
     }
+    return activated;
   }
 
   /**
@@ -462,7 +507,7 @@ export class AccountsService {
   /**
    * Permanently disconnect and delete account along with all its emails and attachments.
    */
-  public static async disconnectAccount(userId: string, accountId: string) {
+  public static async disconnectAccount(userId: string, accountId: string, removeFromHostinger = false) {
     const account = await prisma.emailAccount.findFirst({
       where: { id: accountId, userId }
     });
@@ -471,6 +516,11 @@ export class AccountsService {
       const error = new Error('Email account not found');
       (error as any).statusCode = 404;
       throw error;
+    }
+
+    // Delete the real mailbox on Hostinger first; if that fails, keep the local record.
+    if (removeFromHostinger) {
+      await HostingerMailboxService.deleteFromHostinger(userId, accountId);
     }
 
     await prisma.emailAccount.delete({
@@ -483,10 +533,15 @@ export class AccountsService {
       targetUserId: userId,
       targetType: 'EMAIL_ACCOUNT',
       targetId: accountId,
-      metadata: { email: account.email, provider: account.provider }
+      metadata: { email: account.email, provider: account.provider, removedFromHostinger: removeFromHostinger }
     });
 
-    return { success: true, message: 'Account and associated emails permanently deleted' };
+    return {
+      success: true,
+      message: removeFromHostinger
+        ? `${account.email} was deleted from Hostinger and removed from your dashboard`
+        : 'Account and associated emails permanently deleted'
+    };
   }
 
   /**
@@ -571,11 +626,22 @@ export class AccountsService {
       throw error;
     }
 
+    if (PUBLIC_EMAIL_DOMAINS.has(domain)) {
+      const error: any = new Error(`${domain} is a public email provider. Please use your own business domain.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    normalizeDomain(domain); // validates the domain format (400 on invalid)
+
+    // Users may only create mailboxes in domains the admin assigned to them.
+    // For any other (new) domain we send a request to the admin instead of creating anything on Hostinger.
+    const domainAllowed = await DomainAssignmentService.canUseDomain(userId, user.role, domain);
+
     const initialPasswordEncrypted = data.password ? defaultVault.encrypt(data.password) : null;
 
     // Check if Automated Hostinger Provisioning is enabled
     const hostingerConfig = await HostingerService.getConfig();
-    const shouldAutoProvision = Boolean(hostingerConfig.autoProvision && data.password);
+    const shouldAutoProvision = Boolean(hostingerConfig.autoProvision && data.password && domainAllowed);
 
     let initialStatus: AccountStatus = AccountStatus.PENDING_SETUP;
     let encryptedCredentials: string | null = null;
@@ -583,16 +649,28 @@ export class AccountsService {
 
     let isExternalDomain = false;
     let isLiveHostinger = false;
+    let provisionMessage: string | null = null;
 
     if (shouldAutoProvision && domain) {
+      // Problems the user can fix (invalid mailbox name, weak password, mailbox already exists)
+      // are returned to the user instead of silently creating a PENDING record.
+      let provResult: Awaited<ReturnType<typeof HostingerService.provisionHostingerMailbox>> | null = null;
       try {
-        // 1. Sync domain DNS on Hostinger (if supported)
+        provResult = await HostingerService.provisionHostingerMailbox(email, data.password!, requestedQuota);
+      } catch (err: any) {
+        if (err instanceof HostingerApiError && err.statusCode < 500) throw err;
+        console.warn(`Hostinger mailbox provisioning failed for ${email}: ${err.message}`);
+        provisionMessage = `Hostinger could not be reached (${err.message}). The mailbox will be created automatically on the next status check.`;
+      }
+
+      try {
+        // 1. Sync domain DNS on Hostinger (if the domain's DNS is managed there)
         const dnsResult = await HostingerService.syncDomainDns(domain);
 
-        // 2. Provision mailbox on Hostinger mail server
-        const provResult = await HostingerService.provisionHostingerMailbox(email, data.password!, requestedQuota);
-        isExternalDomain = Boolean(provResult.isExternalDomain);
-        isLiveHostinger = Boolean(provResult.isLiveApi);
+        // 2. Result of mailbox creation on Hostinger mail server
+        isExternalDomain = Boolean(provResult?.isExternalDomain);
+        isLiveHostinger = Boolean(provResult?.isLiveApi);
+        if (provResult && !provResult.isLiveApi) provisionMessage = provResult.message;
 
         // Prepare credentials
         const credentialsPayload = {
@@ -616,6 +694,8 @@ export class AccountsService {
           isLiveHostinger,
           isExternalDomain,
           needsRegistrarDns: isExternalDomain,
+          hostingerOrderId: provResult?.orderId,
+          hostingerMailboxId: provResult?.mailboxId,
           domain,
           imapHost: hostingerConfig.imapHost || 'imap.hostinger.com',
           imapPort: hostingerConfig.imapPort || 993,
@@ -633,7 +713,10 @@ export class AccountsService {
 
     const noteText = isLiveHostinger
       ? 'Live Hostinger Cloud Mailbox (Verified active on Hostinger mail servers).'
-      : `Hostinger Domain Activation Required: Please add "${domain}" in your Hostinger hPanel under Emails -> Add Domain. Once added, this mailbox will automatically activate.`;
+      : !domainAllowed
+      ? `Waiting for administrator approval of the domain ${domain}.`
+      : provisionMessage ||
+        `Hostinger Domain Activation Required: Please add "${domain}" in your Hostinger hPanel under Emails -> Add Domain. Once added, this mailbox will automatically activate.`;
 
     let account;
     if (existing) {
@@ -701,10 +784,16 @@ export class AccountsService {
       targetUserId: userId,
       targetType: 'EMAIL_ACCOUNT',
       targetId: account.id,
-      metadata: { email, requestedQuota: requestedQuota.toString(), notes: data.notes }
+      metadata: { email, requestedQuota: requestedQuota.toString(), notes: data.notes, domainRequested: !domainAllowed }
     });
 
-    return this.sanitizeAccount(account);
+    // New domain → the admin gets a request with the domain, the user and the requested mailbox
+    const domainRequest = domainAllowed ? null : await DomainRequestService.upsertPending(userId, domain, data.notes);
+
+    return {
+      ...this.sanitizeAccount(account),
+      domainRequest: domainRequest ? { id: domainRequest.id, status: domainRequest.status, domain } : null
+    };
   }
 
   /**
@@ -962,7 +1051,7 @@ export class AccountsService {
     // Trigger initial background sync
     try {
       const { SyncService } = await import('../emails/sync.service');
-      SyncService.syncAccount(accountId, account.userId, 100, false).catch((err) => {
+      SyncService.syncAccount(account.userId, accountId, 100, false).catch((err) => {
         console.warn(`[SyncService] Initial sync for provisioned ${account.email} notice:`, err.message);
       });
     } catch {}

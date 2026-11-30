@@ -82,8 +82,44 @@ model User {
   auditLogsTargeted    AuditLog[]             @relation("TargetUserRelation")
   impersonationsAdmin  ImpersonationSession[] @relation("AdminImpersonation")
   impersonationsTarget ImpersonationSession[] @relation("TargetImpersonation")
+  domainAssignments    DomainAssignment[]
+  domainRequests       DomainRequest[]
 
   @@index([role, status])
+}
+
+// Admin-controlled: which business domains a user may create/manage Hostinger mailboxes in.
+// The same domain can be assigned to many users.
+model DomainAssignment {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domain       String   @db.VarChar(253)
+  assignedById String?
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, domain])
+  @@index([domain])
+}
+
+// A user asks to use a new domain (not yet assigned to them) for business email.
+// The admin adds the domain in Hostinger hPanel, then approves → domain is assigned and
+// the user's requested mailboxes are created on Hostinger.
+model DomainRequest {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domain       String    @db.VarChar(253)
+  status       String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  userNote     String?   @db.Text
+  adminNote    String?   @db.Text
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([userId, domain])
+  @@index([status, createdAt])
 }
 
 model Session {

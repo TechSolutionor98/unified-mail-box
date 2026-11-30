@@ -4,6 +4,9 @@ import { PermissionName } from '../../types';
 import { authenticate, requireRole, requirePermission, requireReAuth } from '../rbac/guards';
 import { AuditService } from '../audit/audit.service';
 import { AccountsService } from '../accounts/accounts.service';
+import { AdminHostingerService } from './admin-hostinger.service';
+import { DomainAssignmentService } from './domain-assignment.service';
+import { DomainRequestService } from './domain-request.service';
 
 const router = Router();
 
@@ -109,6 +112,10 @@ router.get(
           createdAt: true,
           _count: {
             select: { emailAccounts: true }
+          },
+          domainAssignments: {
+            select: { id: true, domain: true },
+            orderBy: { domain: 'asc' }
           }
         },
         orderBy: { createdAt: 'desc' }
@@ -126,6 +133,142 @@ router.get(
     }
   }
 );
+
+// ---- Hostinger mailboxes overview & domain assignments ----
+const adminOnly = [authenticate, requireRole(Role.SUPER_ADMIN, Role.ADMIN)];
+
+router.get('/hostinger/domains', ...adminOnly, async (_req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await AdminHostingerService.getCachedDomains() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/hostinger/sync-domains', ...adminOnly, async (req, res, next) => {
+  try {
+    const data = await AdminHostingerService.syncDomains(req.user!.id);
+    const linkedMsg = data.linkedMailboxes ? ` · ${data.linkedMailboxes} mailboxes linked to assigned users` : '';
+    res.status(200).json({ success: true, message: `${data.domains.length} domains synced from Hostinger${linkedMsg}`, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/users/:id/domains', ...adminOnly, async (req, res, next) => {
+  try {
+    const data = await DomainAssignmentService.setUserDomains(req.user!.id, req.params.id, req.body?.domains);
+    const parts = [
+      data.added.length ? `${data.added.length} domain(s) added` : '',
+      data.removed.length ? `${data.removed.length} removed` : '',
+      data.linkedMailboxes ? `${data.linkedMailboxes} mailbox(es) linked from Hostinger` : '',
+      data.unlinkedMailboxes ? `${data.unlinkedMailboxes} mailbox(es) unlinked` : ''
+    ].filter(Boolean);
+    const warn = data.linkErrors.length ? ` — Hostinger warning: ${data.linkErrors.join('; ')}` : '';
+    res.status(200).json({
+      success: true,
+      message: (parts.length ? `Updated: ${parts.join(', ')}` : 'No changes') + warn,
+      data
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/hostinger/mailboxes', ...adminOnly, async (_req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await AdminHostingerService.getOverview() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/hostinger/mailboxes/assign', ...adminOnly, async (req, res, next) => {
+  try {
+    const data = await AdminHostingerService.assignMailbox(req.user!.id, req.body);
+    res.status(201).json({ success: true, message: `${data.email} assigned successfully`, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/hostinger/linked-accounts/:accountId', ...adminOnly, async (req, res, next) => {
+  try {
+    await AdminHostingerService.unlinkMailbox(req.user!.id, req.params.accountId);
+    res.status(200).json({ success: true, message: 'Mailbox removed from user dashboard' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---- Domain requests (users asking to use a new domain) ----
+router.get('/domain-requests', ...adminOnly, async (req, res, next) => {
+  try {
+    const [data, pending] = await Promise.all([
+      DomainRequestService.list(req.query.status as string | undefined),
+      DomainRequestService.pendingCount()
+    ]);
+    res.status(200).json({ success: true, data, meta: { pending } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/domain-requests/:id/approve', ...adminOnly, async (req, res, next) => {
+  try {
+    const r = await DomainRequestService.approve(req.user!.id, req.params.id, req.body?.adminNote);
+    const parts = [`${r.domain} approved for ${r.userEmail}`];
+    if (r.createdMailboxes) parts.push(`${r.createdMailboxes} mailbox(es) created on Hostinger`);
+    if (r.linkedMailboxes) parts.push(`${r.linkedMailboxes} existing mailbox(es) linked`);
+    if (!r.onHostinger && r.stillPending) {
+      parts.push(`${r.domain} is not active on Hostinger yet — the requested mailbox(es) will be created automatically once you add it in hPanel`);
+    }
+    res.status(200).json({ success: true, message: parts.join(' · '), data: r });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/domain-requests/:id/reject', ...adminOnly, async (req, res, next) => {
+  try {
+    await DomainRequestService.reject(req.user!.id, req.params.id, req.body?.reason);
+    res.status(200).json({ success: true, message: 'Domain request rejected' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/domain-assignments', ...adminOnly, async (_req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await DomainAssignmentService.listAll() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/domain-assignments', ...adminOnly, async (req, res, next) => {
+  try {
+    const { userId, domain } = req.body || {};
+    if (!userId || !domain) {
+      res.status(400).json({ success: false, error: 'userId and domain are required' });
+      return;
+    }
+    const data = await DomainAssignmentService.assign(req.user!.id, userId, domain);
+    const linked = data.linkedMailboxes ? ` · ${data.linkedMailboxes} mailbox(es) linked from Hostinger` : '';
+    res.status(201).json({ success: true, message: `${data.domain} assigned to ${data.user.email}${linked}`, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/domain-assignments/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    await DomainAssignmentService.unassign(req.user!.id, req.params.id);
+    res.status(200).json({ success: true, message: 'Domain assignment removed' });
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.get('/stats', authenticate, requirePermission(PermissionName.AUDIT_LOGS_READ), (_req, res) => {
   res.status(200).json({

@@ -33,17 +33,14 @@ import {
   Sparkles,
   ExternalLink,
   HardDrive,
-  Clock,
   Sliders,
-  AlertCircle,
   Database,
   ArrowUpRight,
   KeyRound,
   Lock,
   Server,
   Globe,
-  Gift,
-  Zap
+  Gift
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -53,6 +50,7 @@ import { ClaimFreeEmailModal } from '@/components/ClaimFreeEmailModal';
 import { UserStorageModal } from '@/components/UserStorageModal';
 import { ComposeModal } from '@/components/ComposeModal';
 import { DomainDnsModal } from '@/components/DomainDnsModal';
+import { MailboxSettingsModal } from '@/components/MailboxSettingsModal';
 
 interface ConnectedAccount {
   id: string;
@@ -64,6 +62,7 @@ interface ConnectedAccount {
   storageQuotaBytes?: string;
   storageUsedBytes?: string;
   adminNotes?: string | null;
+  serverConfig?: { provider?: string; isLiveHostinger?: boolean; hostingerMailboxId?: string; hostingerOrderId?: string } | null;
   emailCount: number;
 }
 
@@ -140,6 +139,11 @@ export default function InboxPage() {
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
   const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
   const [selectedDnsDomain, setSelectedDnsDomain] = useState<string>('');
+  const [manageAccount, setManageAccount] = useState<ConnectedAccount | null>(null);
+  const [assignedDomainInfo, setAssignedDomainInfo] = useState<
+    Array<{ domain: string; onHostinger: boolean; hostingerStatus: string | null }>
+  >([]);
+  const assignedDomains = useMemo(() => assignedDomainInfo.map((d) => d.domain), [assignedDomainInfo]);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeTo, setComposeTo] = useState('');
   const [composeSubject, setComposeSubject] = useState('');
@@ -200,6 +204,28 @@ export default function InboxPage() {
   const fetchAccounts = async () => {
     try {
       setLoadingAccounts(true);
+      api
+        .get('/accounts/my-domains')
+        .then((r) => setAssignedDomainInfo(Array.isArray(r.data?.data) ? r.data.data : []))
+        .catch(() => {});
+      // Pull in any Hostinger mailboxes of admin-assigned domains (server throttles this)
+      api
+        .post('/accounts/sync-assigned-mailboxes')
+        .then(async (r) => {
+          const linked = r.data?.data?.linked || 0;
+          if (linked > 0) {
+            const fresh = await api.get('/accounts/my-requests');
+            if (fresh.data?.success) {
+              setUserQuota(fresh.data.data.userQuota);
+              setAccounts(fresh.data.data.accounts);
+            }
+            setNotification({
+              type: 'success',
+              message: `${linked} mailbox${linked === 1 ? '' : 'es'} from your assigned domains ${linked === 1 ? 'was' : 'were'} added to your dashboard.`
+            });
+          }
+        })
+        .catch(() => {});
       const res = await api.get('/accounts/my-requests');
       if (res.data?.success) {
         const uq = res.data.data.userQuota;
@@ -446,9 +472,12 @@ export default function InboxPage() {
     return acc.email.toLowerCase().includes(q) || (acc.displayName || '').toLowerCase().includes(q);
   });
 
+  // Domains from the user's mailboxes plus domains the admin assigned to them
   const userDomains = useMemo(() => {
-    return Array.from(new Set(accounts.map((a) => a.email.split('@')[1]?.toLowerCase()).filter(Boolean)));
-  }, [accounts]);
+    return Array.from(
+      new Set([...assignedDomains, ...accounts.map((a) => a.email.split('@')[1]?.toLowerCase()).filter(Boolean)])
+    );
+  }, [accounts, assignedDomains]);
 
   const domainFilteredMailboxes = useMemo(() => {
     if (!selectedDomainView) return accounts;
@@ -610,11 +639,7 @@ export default function InboxPage() {
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" /> {selectedDomainView ? selectedDomainView : 'Hostinger Cloud Mail'}
-                  </span>
-                  <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-extrabold inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    {selectedDomainView ? 'Domain Active' : `${userDomains.length} Active Domain${userDomains.length === 1 ? '' : 's'}`}
+                    <Sparkles className="w-3.5 h-3.5" /> {selectedDomainView ? selectedDomainView : 'Business Email'}
                   </span>
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight font-mono">
@@ -801,12 +826,6 @@ export default function InboxPage() {
                       const domainAccounts = accounts.filter(
                         (a) => a.email.split('@')[1]?.toLowerCase() === domain.toLowerCase()
                       );
-                      const isLiveHostinger = domainAccounts.some(
-                        (a) => a.status === 'ACTIVE' && (a as any).serverConfig?.isLiveHostinger !== false
-                      );
-                      const hasPending = domainAccounts.some(
-                        (a) => a.status === 'PENDING_SETUP' || (a as any).serverConfig?.isLiveHostinger === false
-                      );
                       const totalDomainQuotaGB = domainAccounts.reduce(
                         (sum, a) => sum + toGB(a.storageQuotaBytes),
                         0
@@ -828,23 +847,7 @@ export default function InboxPage() {
                                 <h3 className="font-mono font-extrabold text-base text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition truncate">
                                   {domain}
                                 </h3>
-                                <span
-                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide border ${
-                                    isLiveHostinger
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30'
-                                      : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
-                                  }`}
-                                >
-                                  {isLiveHostinger ? '✓ Live on Hostinger' : '⏳ Awaiting Nameservers Pointing'}
-                                </span>
                               </div>
-
-                              {hasPending && !isLiveHostinger && (
-                                <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1.5 pt-0.5">
-                                  <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                                  <span>Point nameservers (ns1.dns-parking.com &amp; ns2.dns-parking.com) at your registrar to auto-activate on Hostinger.</span>
-                                </p>
-                              )}
 
                               <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                                 <span className="flex items-center gap-1 font-medium">
@@ -1023,63 +1026,11 @@ export default function InboxPage() {
                                 <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white font-mono truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
                                   {acc.email}
                                 </h3>
-
-                                <span
-                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide border ${
-                                    acc.status === 'ACTIVE'
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30'
-                                      : acc.status === 'PENDING_SETUP'
-                                      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
-                                      : acc.status === 'REJECTED'
-                                      ? 'bg-red-50 text-red-700 border-red-200 dark:border-red-500/10 dark:text-red-400 dark:border-red-500/30'
-                                      : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                                  }`}
-                                >
-                                  {acc.status === 'ACTIVE'
-                                    ? '✓ Active & Live'
-                                    : acc.status === 'PENDING_SETUP'
-                                    ? '⏳ Awaiting Admin DNS Setup'
-                                    : acc.status === 'REJECTED'
-                                    ? '✗ Setup Declined'
-                                    : acc.status}
-                                </span>
-
-                                {(acc.adminNotes?.includes('External Domain') || acc.email.includes('tanabanafabrics.com')) ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const dom = acc.email.split('@')[1];
-                                      setSelectedDnsDomain(dom);
-                                      setIsDnsModalOpen(true);
-                                    }}
-                                    className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 flex items-center gap-1 hover:bg-amber-100 transition"
-                                    title="Click to view DNS MX & SPF records to add at your domain registrar"
-                                  >
-                                    <AlertCircle className="w-3 h-3 text-amber-600" />
-                                    <span>External Registrar DNS</span>
-                                  </button>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-50 text-purple-700 dark:bg-purple-600/10 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30 flex items-center gap-1">
-                                    <Zap className="w-3 h-3 text-purple-600" />
-                                    <span>Hostinger Cloud</span>
-                                  </span>
-                                )}
                               </div>
 
                               <p className="text-xs text-slate-500 dark:text-slate-400">
                                 {acc.displayName || acc.email} &bull; {acc.emailCount || 0} messages synced
                               </p>
-
-                              {/* Admin notes if pending or rejected */}
-                              {acc.adminNotes && (
-                                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2 mt-2">
-                                  <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" />
-                                  <div className="leading-relaxed">
-                                    <strong className="font-bold">Admin Status Note:</strong> {acc.adminNotes}
-                                  </div>
-                                </div>
-                              )}
                             </div>
                           </div>
 
@@ -1103,7 +1054,6 @@ export default function InboxPage() {
 
                             <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
                               <span>Used: <strong className="text-slate-700 dark:text-slate-300">{formatStorage(acc.storageUsedBytes)}</strong></span>
-                              <span className="text-emerald-600 dark:text-emerald-400 font-medium">Local Platform Vault</span>
                             </div>
                           </div>
 
@@ -1126,6 +1076,22 @@ export default function InboxPage() {
                               <Sliders className="w-3.5 h-3.5 text-indigo-500" />
                               <span>{isEditing ? 'Cancel' : 'Adjust Storage'}</span>
                             </button>
+
+                            {/* Hostinger Mailbox Settings (password, aliases, forwarders, auto-reply, delete) */}
+                            {acc.status === 'ACTIVE' && acc.serverConfig?.provider === 'HOSTINGER' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setManageAccount(acc);
+                                }}
+                                className="px-3 py-2 rounded-xl border border-purple-200 dark:border-purple-500/30 bg-purple-50/50 dark:bg-purple-500/10 hover:bg-purple-100 dark:hover:bg-purple-500/20 text-xs font-bold text-purple-700 dark:text-purple-300 transition flex items-center gap-1.5"
+                                title="Password, aliases, forwarders, auto-reply"
+                              >
+                                <KeyRound className="w-3.5 h-3.5 text-purple-500" />
+                                <span>Manage</span>
+                              </button>
+                            )}
 
                             {/* Domain DNS Records Button */}
                             <button
@@ -1544,6 +1510,18 @@ export default function InboxPage() {
         onClose={() => setIsDnsModalOpen(false)}
         defaultDomain={selectedDnsDomain || primaryDomain}
         domainsList={userDomains}
+      />
+
+      <MailboxSettingsModal
+        isOpen={Boolean(manageAccount)}
+        onClose={() => setManageAccount(null)}
+        accountId={manageAccount?.id || null}
+        email={manageAccount?.email || ''}
+        onDeleted={() => {
+          if (manageAccount?.id === selectedAccountId) setSelectedAccountId(null);
+          setNotification({ type: 'success', message: `${manageAccount?.email} removed.` });
+          fetchAccounts();
+        }}
       />
 
       <UserStorageModal

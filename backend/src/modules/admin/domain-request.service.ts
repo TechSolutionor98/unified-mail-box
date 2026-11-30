@@ -1,0 +1,183 @@
+import { prisma, AccountStatus } from '../../db';
+import { AuditService } from '../audit/audit.service';
+import { HostingerService } from '../hostinger/hostinger.service';
+import { AdminHostingerService } from './admin-hostinger.service';
+import { DomainAssignmentService } from './domain-assignment.service';
+
+export type DomainRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+const httpError = (message: string, statusCode: number) => {
+  const err: any = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+};
+
+/**
+ * Requests from users who want business email on a domain that is not assigned to them yet.
+ * Flow: user requests → admin adds the domain in Hostinger hPanel → admin approves
+ * → domain is assigned to the user and the requested mailboxes are created on Hostinger.
+ */
+export class DomainRequestService {
+  /** Creates (or re-opens) the user's request for this domain. */
+  public static async upsertPending(userId: string, domain: string, userNote?: string | null) {
+    const clean = domain.trim().toLowerCase();
+    const existing = await prisma.domainRequest.findUnique({ where: { userId_domain: { userId, domain: clean } } });
+
+    if (existing && existing.status === 'PENDING') {
+      return existing;
+    }
+
+    const row = existing
+      ? await prisma.domainRequest.update({
+          where: { id: existing.id },
+          data: { status: 'PENDING', userNote: userNote || existing.userNote, adminNote: null, resolvedAt: null, resolvedById: null }
+        })
+      : await prisma.domainRequest.create({ data: { userId, domain: clean, userNote: userNote || null } });
+
+    await AuditService.log({
+      actorId: userId,
+      action: 'DOMAIN_REQUEST_CREATED',
+      targetUserId: userId,
+      targetType: 'DOMAIN_REQUEST',
+      targetId: row.id,
+      metadata: { domain: clean }
+    });
+
+    return row;
+  }
+
+  /** Admin list with requester details, requested mailboxes and Hostinger status. */
+  public static async list(status?: string) {
+    const where = status && status !== 'ALL' ? { status } : {};
+    const rows = await prisma.domainRequest.findMany({
+      where,
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: [{ status: 'desc' }, { createdAt: 'desc' }]
+    });
+    if (rows.length === 0) return [];
+
+    const domains = Array.from(new Set(rows.map((r) => r.domain)));
+    const [cache, mailboxes, assignments] = await Promise.all([
+      AdminHostingerService.getCachedDomains(),
+      prisma.emailAccount.findMany({
+        where: {
+          userId: { in: Array.from(new Set(rows.map((r) => r.userId))) },
+          OR: domains.map((d) => ({ email: { endsWith: `@${d}` } }))
+        },
+        select: { userId: true, email: true, displayName: true, status: true, createdAt: true }
+      }),
+      prisma.domainAssignment.findMany({
+        where: { domain: { in: domains } },
+        include: { user: { select: { id: true, email: true } } }
+      })
+    ]);
+
+    return rows.map((r) => {
+      const hostinger = cache.domains.find((d) => d.domain === r.domain);
+      return {
+        id: r.id,
+        domain: r.domain,
+        status: r.status as DomainRequestStatus,
+        userNote: r.userNote,
+        adminNote: r.adminNote,
+        createdAt: r.createdAt,
+        resolvedAt: r.resolvedAt,
+        user: r.user,
+        requestedMailboxes: mailboxes
+          .filter((m) => m.userId === r.userId && m.email.endsWith(`@${r.domain}`))
+          .map((m) => ({ email: m.email, displayName: m.displayName, status: m.status, createdAt: m.createdAt })),
+        hostinger: {
+          onHostinger: Boolean(hostinger),
+          status: hostinger?.status || null,
+          syncedAt: cache.syncedAt
+        },
+        alreadyAssignedTo: assignments.filter((a) => a.domain === r.domain && a.userId !== r.userId).map((a) => a.user.email)
+      };
+    });
+  }
+
+  public static async pendingCount(): Promise<number> {
+    return prisma.domainRequest.count({ where: { status: 'PENDING' } });
+  }
+
+  /**
+   * Approves: assigns the domain to the user (linking its existing Hostinger mailboxes)
+   * and creates the user's requested mailboxes on Hostinger if the domain is there now.
+   */
+  public static async approve(adminId: string, requestId: string, adminNote?: string) {
+    const req = await prisma.domainRequest.findUnique({ where: { id: requestId }, include: { user: { select: { email: true } } } });
+    if (!req) throw httpError('Domain request not found', 404);
+    if (req.status !== 'PENDING') throw httpError(`This request is already ${req.status.toLowerCase()}.`, 409);
+
+    // Is the domain on Hostinger now? (live check so the admin gets an accurate answer)
+    let onHostinger = false;
+    const client = await HostingerService.getMailClient();
+    if (client) {
+      try {
+        const order = await client.findOrderForDomain(req.domain);
+        onHostinger = Boolean(order && order.status === 'active');
+      } catch {
+        onHostinger = false;
+      }
+    }
+
+    let linkedMailboxes = 0;
+    if (!(await DomainAssignmentService.isAssigned(req.userId, req.domain))) {
+      const assigned = await DomainAssignmentService.assign(adminId, req.userId, req.domain);
+      linkedMailboxes = assigned.linkedMailboxes;
+    }
+
+    // Create the mailboxes the user asked for (only possible once the domain is on Hostinger)
+    const { AccountsService } = await import('../accounts/accounts.service');
+    const createdMailboxes = onHostinger ? await AccountsService.autoActivatePendingHostingerAccounts(req.userId) : 0;
+
+    const stillPending = await prisma.emailAccount.count({
+      where: { userId: req.userId, email: { endsWith: `@${req.domain}` }, status: AccountStatus.PENDING_SETUP }
+    });
+
+    await prisma.domainRequest.update({
+      where: { id: req.id },
+      data: { status: 'APPROVED', adminNote: adminNote || null, resolvedById: adminId, resolvedAt: new Date() }
+    });
+
+    await AuditService.log({
+      actorId: adminId,
+      action: 'ADMIN_DOMAIN_REQUEST_APPROVED',
+      targetUserId: req.userId,
+      targetType: 'DOMAIN_REQUEST',
+      targetId: req.id,
+      metadata: { domain: req.domain, onHostinger, createdMailboxes, linkedMailboxes, stillPending }
+    });
+
+    return { domain: req.domain, userEmail: req.user.email, onHostinger, createdMailboxes, linkedMailboxes, stillPending };
+  }
+
+  /** Rejects the request and marks the user's pending mailboxes on that domain as rejected. */
+  public static async reject(adminId: string, requestId: string, reason?: string) {
+    const req = await prisma.domainRequest.findUnique({ where: { id: requestId } });
+    if (!req) throw httpError('Domain request not found', 404);
+    if (req.status !== 'PENDING') throw httpError(`This request is already ${req.status.toLowerCase()}.`, 409);
+
+    const note = (reason || '').trim() || 'Domain request was declined by the administrator.';
+
+    await prisma.$transaction([
+      prisma.domainRequest.update({
+        where: { id: req.id },
+        data: { status: 'REJECTED', adminNote: note, resolvedById: adminId, resolvedAt: new Date() }
+      }),
+      prisma.emailAccount.updateMany({
+        where: { userId: req.userId, email: { endsWith: `@${req.domain}` }, status: AccountStatus.PENDING_SETUP },
+        data: { status: AccountStatus.REJECTED, adminNotes: note }
+      })
+    ]);
+
+    await AuditService.log({
+      actorId: adminId,
+      action: 'ADMIN_DOMAIN_REQUEST_REJECTED',
+      targetUserId: req.userId,
+      targetType: 'DOMAIN_REQUEST',
+      targetId: req.id,
+      metadata: { domain: req.domain, reason: note }
+    });
+  }
+}

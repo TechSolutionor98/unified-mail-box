@@ -13,10 +13,11 @@ router.post('/sync-dns', authenticate, HostingerController.syncDns);
 router.post('/verify-and-onboard', authenticate, HostingerController.verifyAndOnboard);
 
 // Admin-only endpoints for Hostinger integration management
-router.get('/domains', authenticate, requireRole(Role.ADMIN), HostingerController.listDomains);
-router.get('/domains/detailed', authenticate, requireRole(Role.ADMIN), HostingerController.listDetailedDomains);
-router.get('/config', authenticate, requireRole(Role.ADMIN), HostingerController.getConfig);
-router.put('/config', authenticate, requireRole(Role.ADMIN), HostingerController.updateConfig);
-router.post('/test-connection', authenticate, requireRole(Role.ADMIN), HostingerController.testConnection);
+const adminOnly = requireRole(Role.SUPER_ADMIN, Role.ADMIN);
+router.get('/domains', authenticate, adminOnly, HostingerController.listDomains);
+router.get('/domains/detailed', authenticate, adminOnly, HostingerController.listDetailedDomains);
+router.get('/config', authenticate, adminOnly, HostingerController.getConfig);
+router.put('/config', authenticate, adminOnly, HostingerController.updateConfig);
+router.post('/test-connection', authenticate, adminOnly, HostingerController.testConnection);
 
 export const hostingerRoutes = router;

@@ -201,6 +201,26 @@ describe('Phase 2 - Account Connection, Auto-Detection & Security Tests', () => 
     assert.equal(resumeRes.body.data.status, AccountStatus.ACTIVE);
   });
 
+  it('9b. Hostinger mailbox endpoints enforce ownership and reject non-Hostinger mailboxes', async () => {
+    const notHostinger = await request(app)
+      .get(`/api/accounts/${testAccountId}/hostinger`)
+      .set('Authorization', `Bearer ${authToken}`);
+    assert.equal(notHostinger.status, 400);
+    assert.ok(notHostinger.body.error.includes('not managed on Hostinger'));
+
+    const notOwned = await request(app)
+      .patch('/api/accounts/00000000-0000-0000-0000-000000000000/password')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ password: 'NewPassword123!' });
+    assert.equal(notOwned.status, 404);
+
+    const weak = await request(app)
+      .patch(`/api/accounts/${testAccountId}/password`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ password: 'short' });
+    assert.equal(weak.status, 400);
+  });
+
   it('10. DELETE /api/accounts/:id disconnects account and writes AuditLog', async () => {
     const delRes = await request(app)
       .delete(`/api/accounts/${testAccountId}`)

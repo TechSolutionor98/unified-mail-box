@@ -5,6 +5,11 @@ import { GoogleOAuthService } from './google-oauth';
 import { MicrosoftOAuthService } from './microsoft-oauth';
 import { AccountProvider } from '../../db';
 import { env } from '../../config/env';
+import { DomainAssignmentService } from '../admin/domain-assignment.service';
+import { AdminHostingerService } from '../admin/admin-hostinger.service';
+
+const ASSIGNED_SYNC_INTERVAL_MS = 60 * 1000;
+const lastAssignedSync = new Map<string, number>();
 
 export class AccountsController {
   public static async detect(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -83,7 +88,8 @@ export class AccountsController {
 
   public static async disconnect(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await AccountsService.disconnectAccount(req.user!.id, req.params.id);
+      const removeFromHostinger = req.query.removeFromHostinger === 'true';
+      const result = await AccountsService.disconnectAccount(req.user!.id, req.params.id, removeFromHostinger);
       res.status(200).json(result);
     } catch (error) {
       next(error);
@@ -222,7 +228,11 @@ export class AccountsController {
 
       res.status(201).json({
         success: true,
-        message: 'Mailbox setup request submitted successfully! An administrator will configure DNS and server connectivity.',
+        message: account.domainRequest
+          ? `Request sent! Our team will add ${account.domainRequest.domain} to the mail server and create ${account.email} for you.`
+          : account.status === 'ACTIVE'
+          ? `${account.email} is ready.`
+          : 'Mailbox setup request submitted successfully.',
         data: account
       });
     } catch (error) {
@@ -234,6 +244,52 @@ export class AccountsController {
     try {
       const result = await AccountsService.getUserRequestsWithStats(req.user!.id);
       res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getMyDomains(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const [domains, cache] = await Promise.all([
+        DomainAssignmentService.listDomainsForUser(req.user!.id),
+        AdminHostingerService.getCachedDomains()
+      ]);
+      res.status(200).json({
+        success: true,
+        data: domains.map((domain) => {
+          const hostinger = cache.domains.find((c) => c.domain === domain);
+          return { domain, onHostinger: Boolean(hostinger), hostingerStatus: hostinger?.status || null };
+        })
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Pulls any new Hostinger mailboxes of the user's assigned domains into their dashboard.
+   * Throttled per user so dashboard refreshes don't hammer the Hostinger API.
+   */
+  public static async syncAssignedMailboxes(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user!.id;
+      const now = Date.now();
+      const last = lastAssignedSync.get(userId) || 0;
+      if (now - last < ASSIGNED_SYNC_INTERVAL_MS) {
+        res.status(200).json({ success: true, data: { linked: 0, throttled: true } });
+        return;
+      }
+      lastAssignedSync.set(userId, now);
+
+      const domains = await DomainAssignmentService.listDomainsForUser(userId);
+      const result = await AdminHostingerService.linkDomainMailboxes(userId, domains);
+      // Also create any requested mailboxes whose domain has since been added on Hostinger
+      const activated = await AccountsService.autoActivatePendingHostingerAccounts(userId);
+      res.status(200).json({
+        success: true,
+        data: { linked: result.linked + activated, linkedEmails: result.linkedEmails, activated, throttled: false }
+      });
     } catch (error) {
       next(error);
     }

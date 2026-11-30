@@ -11,8 +11,7 @@ import {
   ArrowUpRight,
   Sliders,
   Mail,
-  ShieldAlert,
-  Clock
+  ShieldAlert
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -285,19 +284,6 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                                   <h5 className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white">
                                     {acc.email}
                                   </h5>
-                                  <span
-                                    className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide border ${
-                                      acc.status === 'ACTIVE'
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30'
-                                        : acc.status === 'PENDING_SETUP'
-                                        ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
-                                        : acc.status === 'REJECTED'
-                                        ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/30'
-                                        : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
-                                    }`}
-                                  >
-                                    {acc.status === 'PENDING_SETUP' ? '⏳ Pending DNS Setup' : acc.status}
-                                  </span>
                                 </div>
                                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                                   {acc.displayName || acc.email} &bull; {acc.emailCount || 0} messages synced
@@ -312,16 +298,6 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                               <span className="text-[10px] text-slate-400 block">Allocated Quota</span>
                             </div>
                           </div>
-
-                          {/* Admin Notes / Rejection explanation if any */}
-                          {acc.adminNotes && (
-                            <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2">
-                              <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" />
-                              <div className="leading-relaxed">
-                                <strong className="font-bold">Admin Status Note:</strong> {acc.adminNotes}
-                              </div>
-                            </div>
-                          )}
 
                           {/* Storage Adjustment Controls */}
                           {isEditing ? (

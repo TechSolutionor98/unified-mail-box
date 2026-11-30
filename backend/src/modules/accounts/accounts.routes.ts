@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { AccountsController } from './accounts.controller';
 import { authenticate } from '../rbac/guards';
+import { HostingerMailboxController } from '../hostinger/hostinger-mailbox.controller';
 
 const router = Router();
 
@@ -10,7 +11,22 @@ router.get('/detect', AccountsController.detect);
 // User email request & storage management
 router.post('/request', authenticate, AccountsController.requestMail);
 router.get('/my-requests', authenticate, AccountsController.getMyRequests);
+router.get('/my-domains', authenticate, AccountsController.getMyDomains);
+router.post('/sync-assigned-mailboxes', authenticate, AccountsController.syncAssignedMailboxes);
 router.patch('/:id/quota', authenticate, AccountsController.updateQuota);
+
+// Hostinger mailbox management (real mailbox on Hostinger mail server)
+router.get('/:id/hostinger', authenticate, HostingerMailboxController.overview);
+router.patch('/:id/password', authenticate, HostingerMailboxController.changePassword);
+router.post('/:id/aliases', authenticate, HostingerMailboxController.createAlias);
+router.delete('/:id/aliases/:aliasId', authenticate, HostingerMailboxController.deleteAlias);
+router.post('/:id/forwarders', authenticate, HostingerMailboxController.createForwarder);
+router.delete('/:id/forwarders/:forwarderId', authenticate, HostingerMailboxController.deleteForwarder);
+router.patch('/:id/forwarders/:forwarderId/keep-copy', authenticate, HostingerMailboxController.setForwarderKeepCopy);
+router.post('/:id/forwarders/:forwarderId/resend', authenticate, HostingerMailboxController.resendForwarderConfirmation);
+router.post('/:id/autoreplies', authenticate, HostingerMailboxController.createAutoreply);
+router.put('/:id/autoreplies/:autoreplyId', authenticate, HostingerMailboxController.updateAutoreply);
+router.delete('/:id/autoreplies/:autoreplyId', authenticate, HostingerMailboxController.deleteAutoreply);
 
 // Authenticated account management
 router.post('/test-connection', authenticate, AccountsController.testConnection);
