@@ -107,9 +107,19 @@ export class EmailsController {
         limit !== undefined ? limit : 250,
         Boolean(syncAll)
       );
+      if (syncResult.quotaExceeded && syncResult.synced === 0) {
+        res.status(413).json({
+          success: false,
+          error: 'Account storage limit reached. Cannot receive or save new emails until storage is freed or upgraded.',
+          data: syncResult
+        });
+        return;
+      }
       res.status(200).json({
         success: true,
-        message: `Sync completed: ${syncResult.synced} new emails saved (${syncResult.skipped} already in DB).`,
+        message: syncResult.quotaExceeded
+          ? `Synced ${syncResult.synced} emails, then paused: Total account storage limit reached.`
+          : `Sync completed: ${syncResult.synced} new emails saved (${syncResult.skipped} already in DB).`,
         data: syncResult
       });
     } catch (error) {

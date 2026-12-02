@@ -202,4 +202,45 @@ describe('Phase 3 - Email Outbound Pipeline & Folder Query Tests', () => {
     });
     assert.equal(deleted, null);
   });
+
+  it('8. Allows assigning mailbox quota above total storage and blocks send/sync only when actual used storage reaches total', async () => {
+    const { AccountsService } = await import('../modules/accounts/accounts.service');
+    const { SyncService } = await import('../modules/emails/sync.service');
+
+    // User total quota is 10 GB; assigning 25 GB to a single mailbox must NOT be blocked
+    const updatedAcc = await AccountsService.updateMailStorageQuota(
+      userId,
+      testAccountId,
+      25 * 1024 * 1024 * 1024
+    );
+    assert.ok(updatedAcc);
+
+    // Simulate actual used storage reaching total account limit (set user total to 5000 bytes and used to 5000 bytes)
+    await prisma.user.update({
+      where: { id: userId },
+      data: { storageQuotaBytes: BigInt(5000) }
+    });
+    await prisma.emailAccount.update({
+      where: { id: testAccountId },
+      data: { storageUsedBytes: BigInt(5000) }
+    });
+
+    // Sending must be rejected with 413
+    const sendRes = await request(app)
+      .post('/api/emails/send')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        accountId: testAccountId,
+        to: ['blocked@domain.com'],
+        subject: 'Should be blocked',
+        bodyText: 'Storage full'
+      });
+    assert.equal(sendRes.status, 413);
+    assert.match(sendRes.body.error || '', /Storage limit reached/i);
+
+    // Syncing/receiving must be blocked without connecting or saving new emails
+    const syncRes = await SyncService.syncAccount(userId, testAccountId);
+    assert.equal(syncRes.quotaExceeded, true);
+    assert.equal(syncRes.synced, 0);
+  });
 });

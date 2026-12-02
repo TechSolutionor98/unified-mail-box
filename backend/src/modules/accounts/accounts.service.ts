@@ -610,21 +610,8 @@ export class AccountsService {
       }
     }
 
-    // Default 1 GB per mail
+    // Default 1 GB per mail (display/reference only; assigned quota does NOT restrict total user storage)
     const requestedQuota = BigInt(data.storageQuotaBytes || 1073741824);
-
-    // Sum existing allocations
-    const currentAllocated = user.emailAccounts.reduce(
-      (sum, acc) => sum + (acc.id === existing?.id ? BigInt(0) : BigInt(acc.storageQuotaBytes || 1073741824)),
-      BigInt(0)
-    );
-
-    if (currentAllocated + requestedQuota > user.storageQuotaBytes) {
-      const availableGB = (Number(user.storageQuotaBytes - currentAllocated) / (1024 * 1024 * 1024)).toFixed(2);
-      const error: any = new Error(`Insufficient account storage. You have ${availableGB} GB remaining in your user quota.`);
-      error.statusCode = 400;
-      throw error;
-    }
 
     if (PUBLIC_EMAIL_DOMAINS.has(domain)) {
       const error: any = new Error(`${domain} is a public email provider. Please use your own business domain.`);
@@ -835,7 +822,7 @@ export class AccountsService {
         totalBytes: user.storageQuotaBytes.toString(),
         allocatedBytes: totalAllocated.toString(),
         usedBytes: totalUsed.toString(),
-        remainingBytes: (user.storageQuotaBytes > totalAllocated ? user.storageQuotaBytes - totalAllocated : BigInt(0)).toString()
+        remainingBytes: (user.storageQuotaBytes > totalUsed ? user.storageQuotaBytes - totalUsed : BigInt(0)).toString()
       },
       accounts: user.emailAccounts.map((acc) => ({
         ...this.sanitizeAccount(acc),
@@ -847,7 +834,7 @@ export class AccountsService {
   }
 
   /**
-   * User reallocates storage quota for one of their own mailboxes.
+   * User sets display quota on a mailbox (unrestricted against assigned sum; actual usage is enforced against total user storage).
    */
   public static async updateMailStorageQuota(userId: string, accountId: string, newQuotaBytes: number | string) {
     const user = await prisma.user.findUnique({
@@ -872,16 +859,6 @@ export class AccountsService {
 
     if (quotaBigInt < account.storageUsedBytes) {
       throw new Error(`Cannot reduce storage quota below current usage (${account.storageUsedBytes} bytes)`);
-    }
-
-    const otherAllocations = user.emailAccounts
-      .filter((a) => a.id !== accountId)
-      .reduce((sum, a) => sum + BigInt(a.storageQuotaBytes || 1073741824), BigInt(0));
-
-    if (otherAllocations + quotaBigInt > user.storageQuotaBytes) {
-      const availableBytes = user.storageQuotaBytes - otherAllocations;
-      const availableGB = (Number(availableBytes) / (1024 * 1024 * 1024)).toFixed(2);
-      throw new Error(`Exceeds total account quota. You can allocate at most ${availableGB} GB to this mailbox.`);
     }
 
     const updated = await prisma.emailAccount.update({

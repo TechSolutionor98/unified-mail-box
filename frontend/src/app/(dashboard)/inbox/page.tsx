@@ -458,12 +458,12 @@ export default function InboxPage() {
     { key: 'TRASH', label: 'Trash', icon: Trash2 }
   ];
 
-  // Storage metrics
+  // Storage metrics (based strictly on actual used data vs total account storage)
   const totalCapacityGB = toGB(userQuota?.totalBytes);
-  const totalAllocatedGB = toGB(userQuota?.allocatedBytes);
   const totalUsedGB = toGB(userQuota?.usedBytes);
-  const remainingFreeGB = Math.max(0, Number((totalCapacityGB - totalAllocatedGB).toFixed(2)));
-  const allocatedPercent = totalCapacityGB > 0 ? Math.min(100, Math.round((totalAllocatedGB / totalCapacityGB) * 100)) : 0;
+  const remainingFreeGB = Math.max(0, Number((totalCapacityGB - totalUsedGB).toFixed(2)));
+  const usedPercent = totalCapacityGB > 0 ? Math.min(100, Math.round((totalUsedGB / totalCapacityGB) * 100)) : 0;
+  const isStorageFull = Number(userQuota?.totalBytes || 0) > 0 && Number(userQuota?.usedBytes || 0) >= Number(userQuota?.totalBytes || 0);
 
   // Filtered mailboxes
   const filteredMailboxes = accounts.filter((acc) => {
@@ -678,8 +678,8 @@ export default function InboxPage() {
               </div>
             </div>
 
-            {/* STORAGE OVERVIEW METRIC CARDS */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+            {/* STORAGE OVERVIEW METRIC CARDS (Total Storage, Storage Used, Available Storage) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-400 mb-1">
                   <span>Total Account Storage</span>
@@ -688,76 +688,98 @@ export default function InboxPage() {
                 <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
                   {totalCapacityGB} GB
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">Full account allotment</p>
+                <p className="text-[10px] text-slate-400 mt-1">Total account storage limit</p>
               </div>
 
-              <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm">
-                <div className="flex items-center justify-between text-xs font-bold text-slate-400 mb-1">
-                  <span>Assigned Storage</span>
-                  <HardDrive className="w-4 h-4 text-indigo-500" />
-                </div>
-                <div className="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 font-mono">
-                  {totalAllocatedGB} GB
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">{allocatedPercent}% of total capacity</p>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm">
+              <div className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border shadow-sm ${
+                isStorageFull ? 'border-red-300 dark:border-red-500/40' : 'border-slate-200 dark:border-slate-800/80'
+              }`}>
                 <div className="flex items-center justify-between text-xs font-bold text-slate-400 mb-1">
                   <span>Storage Used</span>
-                  <Layers className="w-4 h-4 text-sky-500" />
+                  <Layers className={`w-4 h-4 ${isStorageFull ? 'text-red-500' : 'text-sky-500'}`} />
                 </div>
-                <div className="text-2xl font-extrabold text-sky-600 dark:text-sky-400 font-mono">
-                  {totalUsedGB} GB
+                <div className={`text-2xl font-extrabold font-mono ${
+                  isStorageFull ? 'text-red-600 dark:text-red-400' : 'text-sky-600 dark:text-sky-400'
+                }`}>
+                  {formatStorage(userQuota?.usedBytes)}
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">Actual email data stored</p>
+                <p className="text-[10px] text-slate-400 mt-1">{usedPercent}% of total capacity</p>
               </div>
 
-              <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm">
+              <div className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border shadow-sm ${
+                isStorageFull ? 'border-red-300 dark:border-red-500/40' : 'border-slate-200 dark:border-slate-800/80'
+              }`}>
                 <div className="flex items-center justify-between text-xs font-bold text-slate-400 mb-1">
-                  <span>Available Free to Assign</span>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                  <span>Available Storage</span>
+                  {isStorageFull ? (
+                    <AlertTriangle className="w-4 h-4 text-red-500" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                  )}
                 </div>
-                <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
-                  {remainingFreeGB} GB
+                <div className={`text-2xl font-extrabold font-mono ${
+                  isStorageFull ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'
+                }`}>
+                  {isStorageFull ? '0 GB' : `${remainingFreeGB} GB`}
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">Free to allocate to emails</p>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  {isStorageFull ? 'Limit reached — free up emails' : 'Remaining before limit'}
+                </p>
               </div>
             </div>
 
             {/* STORAGE PROGRESS BAR CARD */}
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-3">
+            <div className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border shadow-sm space-y-3 ${
+              isStorageFull ? 'border-red-300 dark:border-red-500/40' : 'border-slate-200 dark:border-slate-800/80'
+            }`}>
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
-                  <HardDrive className="w-4 h-4 text-indigo-500" />
-                  Account Storage Allotment Breakdown
+                  <HardDrive className={`w-4 h-4 ${isStorageFull ? 'text-red-500' : 'text-indigo-500'}`} />
+                  Account Storage Usage
                 </span>
-                <span className="font-extrabold font-mono text-indigo-600 dark:text-indigo-400">
-                  {totalAllocatedGB} GB Assigned of {totalCapacityGB} GB Total
+                <span className={`font-extrabold font-mono ${
+                  isStorageFull ? 'text-red-600 dark:text-red-400' : 'text-indigo-600 dark:text-indigo-400'
+                }`}>
+                  {formatStorage(userQuota?.usedBytes)} Used of {totalCapacityGB} GB Total
                 </span>
               </div>
 
               <div className="w-full h-3.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
                 <div
-                  style={{ width: `${allocatedPercent}%` }}
-                  className="h-full bg-gradient-to-r from-indigo-500 to-violet-600 transition-all duration-300"
+                  style={{ width: `${usedPercent}%` }}
+                  className={`h-full transition-all duration-300 ${
+                    isStorageFull
+                      ? 'bg-red-500'
+                      : usedPercent >= 85
+                      ? 'bg-amber-500'
+                      : 'bg-gradient-to-r from-sky-500 to-indigo-600'
+                  }`}
                 />
               </div>
 
               <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1">
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 inline-block" />
-                  Allocated: <strong>{totalAllocatedGB} GB</strong>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block" />
-                  Used Data: <strong>{totalUsedGB} GB</strong>
+                  <span className={`w-2.5 h-2.5 rounded-full inline-block ${isStorageFull ? 'bg-red-500' : 'bg-sky-500'}`} />
+                  Used Data: <strong>{formatStorage(userQuota?.usedBytes)} ({usedPercent}%)</strong>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
                   Available: <strong>{remainingFreeGB} GB</strong>
                 </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 inline-block" />
+                  Total Limit: <strong>{totalCapacityGB} GB</strong>
+                </span>
               </div>
+
+              {isStorageFull && (
+                <div className="p-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs flex items-center gap-2 font-medium">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-red-500" />
+                  <span>
+                    Storage limit reached ({totalCapacityGB} GB). New incoming or outgoing emails will not be saved, sent, or received until you delete emails or increase your total storage.
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* 1. HOSTINGER-STYLE VIEW: DOMAINS VIEW VS SPECIFIC DOMAIN MAILBOXES VIEW */}
@@ -826,8 +848,8 @@ export default function InboxPage() {
                       const domainAccounts = accounts.filter(
                         (a) => a.email.split('@')[1]?.toLowerCase() === domain.toLowerCase()
                       );
-                      const totalDomainQuotaGB = domainAccounts.reduce(
-                        (sum, a) => sum + toGB(a.storageQuotaBytes),
+                      const totalDomainUsedBytes = domainAccounts.reduce(
+                        (sum, a) => sum + Number(a.storageUsedBytes || 0),
                         0
                       );
 
@@ -856,8 +878,8 @@ export default function InboxPage() {
                                 </span>
                                 <span>&bull;</span>
                                 <span className="flex items-center gap-1 font-medium">
-                                  <HardDrive className="w-3.5 h-3.5 text-purple-500" />
-                                  <strong>{totalDomainQuotaGB} GB</strong> Assigned
+                                  <HardDrive className="w-3.5 h-3.5 text-sky-500" />
+                                  <strong>{formatStorage(totalDomainUsedBytes)}</strong> Used
                                 </span>
                               </div>
                             </div>
@@ -994,9 +1016,9 @@ export default function InboxPage() {
                     {domainFilteredMailboxes.map((acc) => {
                     const accQuotaGB = toGB(acc.storageQuotaBytes);
                     const accUsedGB = toGB(acc.storageUsedBytes);
-                    const usagePercent = accQuotaGB > 0 ? Math.min(100, Math.round((accUsedGB / accQuotaGB) * 100)) : 0;
+                    const usagePercent = totalCapacityGB > 0 ? Math.min(100, Math.round((accUsedGB / totalCapacityGB) * 100)) : 0;
                     const isEditing = editingMailboxId === acc.id;
-                    const maxAllowed = accQuotaGB + remainingFreeGB;
+                    const maxAllowed = 100;
 
                     return (
                       <div
@@ -1034,26 +1056,27 @@ export default function InboxPage() {
                             </div>
                           </div>
 
-                          {/* Center: Storage Assigned & Used */}
+                          {/* Center: Storage Used */}
                           <div className="w-full lg:w-72 p-3.5 rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800/80 space-y-2">
                             <div className="flex items-center justify-between text-xs">
                               <span className="font-bold text-slate-700 dark:text-slate-300">
-                                Storage Assigned:
+                                Storage Used:
                               </span>
-                              <span className="font-extrabold text-indigo-600 dark:text-indigo-400 font-mono">
-                                {accQuotaGB} GB
+                              <span className={`font-extrabold font-mono ${isStorageFull ? 'text-red-600 dark:text-red-400' : 'text-sky-600 dark:text-sky-400'}`}>
+                                {formatStorage(acc.storageUsedBytes)}
                               </span>
                             </div>
 
                             <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
                               <div
-                                style={{ width: `${Math.max(3, usagePercent)}%` }}
-                                className="h-full bg-gradient-to-r from-indigo-500 to-sky-500"
+                                style={{ width: `${Math.max(accUsedGB > 0 ? 3 : 0, usagePercent)}%` }}
+                                className={`h-full ${isStorageFull ? 'bg-red-500' : 'bg-gradient-to-r from-indigo-500 to-sky-500'}`}
                               />
                             </div>
 
                             <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                              <span>Used: <strong className="text-slate-700 dark:text-slate-300">{formatStorage(acc.storageUsedBytes)}</strong></span>
+                              <span>Account Limit: <strong className="text-slate-700 dark:text-slate-300">{totalCapacityGB} GB</strong></span>
+                              <span>Label: {accQuotaGB} GB</span>
                             </div>
                           </div>
 
@@ -1251,7 +1274,7 @@ export default function InboxPage() {
                           {activeAccount?.email}
                         </p>
                         <p className="text-[10px] text-slate-400 font-mono truncate">
-                          {toGB(activeAccount?.storageQuotaBytes)} GB Assigned
+                          {formatStorage(activeAccount?.storageUsedBytes)} Used &bull; {totalCapacityGB} GB Limit
                         </p>
                       </div>
                     </div>

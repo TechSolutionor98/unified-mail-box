@@ -96,10 +96,10 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
   };
 
   const totalGB = toGB(quotaInfo?.totalBytes);
-  const allocatedGB = toGB(quotaInfo?.allocatedBytes);
   const usedGB = toGB(quotaInfo?.usedBytes);
-  const remainingGB = Math.max(0, Number((totalGB - allocatedGB).toFixed(2)));
-  const allocatedPercent = totalGB > 0 ? Math.min(100, Math.round((allocatedGB / totalGB) * 100)) : 0;
+  const remainingGB = Math.max(0, Number((totalGB - usedGB).toFixed(2)));
+  const usedPercent = totalGB > 0 ? Math.min(100, Math.round((usedGB / totalGB) * 100)) : 0;
+  const isStorageFull = Number(quotaInfo?.totalBytes || 0) > 0 && Number(quotaInfo?.usedBytes || 0) >= Number(quotaInfo?.totalBytes || 0);
 
   const handleStartEdit = (acc: AccountItem) => {
     setEditingId(acc.id);
@@ -200,20 +200,22 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                   </span>
                 </div>
 
-                {/* Multi-segmented Progress Bar */}
+                {/* Progress Bar (Used vs Total) */}
                 <div className="space-y-1.5">
                   <div className="w-full h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
                     <div
-                      style={{ width: `${allocatedPercent}%` }}
-                      className="h-full bg-gradient-to-r from-indigo-500 to-violet-600 transition-all duration-300"
+                      style={{ width: `${usedPercent}%` }}
+                      className={`h-full transition-all duration-300 ${
+                        isStorageFull ? 'bg-red-500' : 'bg-gradient-to-r from-sky-500 to-indigo-600'
+                      }`}
                     />
                   </div>
                   <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono">
                     <span>
-                      Allocated: <strong className="text-indigo-600 dark:text-indigo-400">{allocatedGB} GB</strong> ({allocatedPercent}%)
+                      Used: <strong className={isStorageFull ? 'text-red-500' : 'text-sky-600 dark:text-sky-400'}>{formatStorage(quotaInfo?.usedBytes)}</strong> ({usedPercent}%)
                     </span>
                     <span>
-                      Free to Allocate: <strong className="text-emerald-600 dark:text-emerald-400">{remainingGB} GB</strong>
+                      Available: <strong className={isStorageFull ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}>{remainingGB} GB</strong>
                     </span>
                   </div>
                 </div>
@@ -222,25 +224,25 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                 <div className="grid grid-cols-3 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800/80">
                   <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                      Allocated
+                      Total Limit
                     </span>
                     <span className="text-base font-extrabold text-indigo-600 dark:text-indigo-400 font-mono">
-                      {allocatedGB} GB
+                      {totalGB} GB
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
                       Used Data
                     </span>
-                    <span className="text-base font-extrabold text-sky-600 dark:text-sky-400 font-mono">
-                      {usedGB} GB
+                    <span className={`text-base font-extrabold font-mono ${isStorageFull ? 'text-red-500' : 'text-sky-600 dark:text-sky-400'}`}>
+                      {formatStorage(quotaInfo?.usedBytes)}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
                       Available
                     </span>
-                    <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
+                    <span className={`text-base font-extrabold font-mono ${isStorageFull ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
                       {remainingGB} GB
                     </span>
                   </div>
@@ -267,7 +269,7 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                     {accounts.map((acc) => {
                       const accQuotaGB = toGB(acc.storageQuotaBytes);
                       const isEditing = editingId === acc.id;
-                      const maxAllowedForThis = accQuotaGB + remainingGB;
+                      const maxAllowedForThis = 100;
 
                       return (
                         <div

@@ -73,13 +73,53 @@ export class StorageService {
   }
 
   /**
-   * Check if user and account have sufficient storage capacity in local platform vault.
+   * Returns overall user storage usage against user.storageQuotaBytes.
+   * Individual per-mailbox assigned quotas are NOT counted against total storage.
+   */
+  public static async getUserStorageSummary(userId: string): Promise<{
+    totalQuotaBytes: bigint;
+    totalUsedBytes: bigint;
+    availableBytes: bigint;
+    isQuotaFull: boolean;
+  } | null> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        emailAccounts: {
+          select: { storageUsedBytes: true }
+        }
+      }
+    });
+
+    if (!user) return null;
+
+    const totalQuotaBytes = BigInt(user.storageQuotaBytes || 0);
+    const totalUsedBytes = user.emailAccounts.reduce(
+      (sum, a) => sum + BigInt(a.storageUsedBytes || 0),
+      BigInt(0)
+    );
+    const availableBytes = totalQuotaBytes > totalUsedBytes ? totalQuotaBytes - totalUsedBytes : BigInt(0);
+    const isQuotaFull = totalUsedBytes >= totalQuotaBytes;
+
+    return {
+      totalQuotaBytes,
+      totalUsedBytes,
+      availableBytes,
+      isQuotaFull
+    };
+  }
+
+  /**
+   * Check if user has sufficient total storage capacity remaining (actual used vs total account storage).
+   * Assigned storage per mailbox is NOT enforced or counted against total capacity.
    */
   public static async hasAvailableStorage(userId: string, accountId: string, additionalBytes: number): Promise<boolean> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: {
-        emailAccounts: true
+        emailAccounts: {
+          select: { id: true, storageUsedBytes: true }
+        }
       }
     });
 
@@ -88,19 +128,17 @@ export class StorageService {
     const account = user.emailAccounts.find((a) => a.id === accountId);
     if (!account) return false;
 
-    // Account-level quota check
-    const currentAccUsage = BigInt(account.storageUsedBytes || 0);
-    const accQuota = BigInt(account.storageQuotaBytes || 1073741824); // default 1 GB
-    if (currentAccUsage + BigInt(additionalBytes) > accQuota) {
-      return false;
-    }
-
-    // Overall user-level quota check
+    const totalQuotaBytes = BigInt(user.storageQuotaBytes || 0);
     const totalUsedAcrossAccounts = user.emailAccounts.reduce(
       (sum, a) => sum + BigInt(a.storageUsedBytes || 0),
       BigInt(0)
     );
-    if (totalUsedAcrossAccounts + BigInt(additionalBytes) > user.storageQuotaBytes) {
+
+    if (totalUsedAcrossAccounts >= totalQuotaBytes) {
+      return false;
+    }
+
+    if (totalUsedAcrossAccounts + BigInt(Math.max(0, additionalBytes)) > totalQuotaBytes) {
       return false;
     }
 

@@ -17,6 +17,8 @@ export class SyncService {
   ): Promise<{
     synced: number;
     skipped: number;
+    skippedDueToQuota: number;
+    quotaExceeded: boolean;
     foldersChecked: string[];
   }> {
     const account = await prisma.emailAccount.findFirst({
@@ -50,34 +52,67 @@ export class SyncService {
 
     let synced = 0;
     let skipped = 0;
+    let skippedDueToQuota = 0;
+    let quotaExceeded = false;
+
+    const userSummary = await StorageService.getUserStorageSummary(userId);
+    const quotaState = {
+      totalQuotaBytes: userSummary ? userSummary.totalQuotaBytes : BigInt(10737418240),
+      runningUsedBytes: userSummary ? userSummary.totalUsedBytes : BigInt(0),
+      quotaExceeded: userSummary ? userSummary.isQuotaFull : false,
+      skippedDueToQuota: 0
+    };
+
     const foldersChecked: string[] = [];
+
+    if (quotaState.quotaExceeded) {
+      const usedFmt = StorageService.formatBytes(quotaState.runningUsedBytes);
+      const totalFmt = StorageService.formatBytes(quotaState.totalQuotaBytes);
+      const msg = `Storage limit reached (${usedFmt} / ${totalFmt} used). Cannot receive or save new emails until storage is freed.`;
+      await prisma.emailAccount.update({
+        where: { id: account.id },
+        data: { errorMessage: msg }
+      });
+      return {
+        synced: 0,
+        skipped: 0,
+        skippedDueToQuota: 1,
+        quotaExceeded: true,
+        foldersChecked
+      };
+    }
 
     try {
       await client.connect();
 
       // Check INBOX
       const inboxLimit = syncAll ? 0 : limitMessages;
-      const inboxResult = await this.syncMailbox(client, account.id, 'INBOX', FolderType.INBOX, EmailDirection.INBOUND, inboxLimit);
+      const inboxResult = await this.syncMailbox(client, account.id, 'INBOX', FolderType.INBOX, EmailDirection.INBOUND, inboxLimit, quotaState);
       synced += inboxResult.synced;
       skipped += inboxResult.skipped;
       foldersChecked.push('INBOX');
 
-      // Check Sent
-      const mailboxes = await client.list();
-      const sentBox = mailboxes.find(
-        (m) =>
-          m.specialUse === '\\Sent' ||
-          m.name.toLowerCase() === 'sent' ||
-          m.name.toLowerCase().includes('sent')
-      );
+      // Check Sent (only if quota still has room)
+      if (!quotaState.quotaExceeded) {
+        const mailboxes = await client.list();
+        const sentBox = mailboxes.find(
+          (m) =>
+            m.specialUse === '\\Sent' ||
+            m.name.toLowerCase() === 'sent' ||
+            m.name.toLowerCase().includes('sent')
+        );
 
-      if (sentBox) {
-        const sentLimit = syncAll ? 0 : Math.max(50, Math.floor(limitMessages / 2));
-        const sentResult = await this.syncMailbox(client, account.id, sentBox.path, FolderType.SENT, EmailDirection.OUTBOUND, sentLimit);
-        synced += sentResult.synced;
-        skipped += sentResult.skipped;
-        foldersChecked.push(sentBox.name);
+        if (sentBox) {
+          const sentLimit = syncAll ? 0 : Math.max(50, Math.floor(limitMessages / 2));
+          const sentResult = await this.syncMailbox(client, account.id, sentBox.path, FolderType.SENT, EmailDirection.OUTBOUND, sentLimit, quotaState);
+          synced += sentResult.synced;
+          skipped += sentResult.skipped;
+          foldersChecked.push(sentBox.name);
+        }
       }
+
+      skippedDueToQuota = quotaState.skippedDueToQuota;
+      quotaExceeded = quotaState.quotaExceeded;
 
       // Check Hostinger IMAP quota & execute Auto-Offload buffer pruning before logging out
       await StorageService.checkAndPruneHostingerMailbox(client, account.id).catch((pruneErr) => {
@@ -89,13 +124,17 @@ export class SyncService {
       // Recalculate storage used on local platform vault
       const totalUsedBytes = await StorageService.recalculateAccountStorage(account.id);
 
+      const quotaErrorMessage = quotaExceeded
+        ? `Storage limit reached (${StorageService.formatBytes(quotaState.runningUsedBytes)} / ${StorageService.formatBytes(quotaState.totalQuotaBytes)} used). Some new emails could not be saved.`
+        : null;
+
       // Update account sync state
       await prisma.emailAccount.update({
         where: { id: account.id },
         data: {
           storageUsedBytes: totalUsedBytes,
           lastSyncAt: new Date(),
-          errorMessage: null,
+          errorMessage: quotaErrorMessage,
           status: 'ACTIVE'
         }
       });
@@ -104,13 +143,14 @@ export class SyncService {
       await prisma.syncLog.create({
         data: {
           accountId: account.id,
-          status: 'SUCCESS',
+          status: quotaExceeded && synced === 0 ? 'FAILED' : 'SUCCESS',
           itemsSynced: synced,
+          error: quotaErrorMessage,
           completedAt: new Date()
         }
       });
 
-      return { synced, skipped, foldersChecked };
+      return { synced, skipped, skippedDueToQuota, quotaExceeded, foldersChecked };
     } catch (err: any) {
       await prisma.emailAccount.update({
         where: { id: account.id },
@@ -139,10 +179,21 @@ export class SyncService {
     mailboxPath: string,
     folderType: FolderType,
     direction: EmailDirection,
-    limit: number
+    limit: number,
+    quotaState: {
+      totalQuotaBytes: bigint;
+      runningUsedBytes: bigint;
+      quotaExceeded: boolean;
+      skippedDueToQuota: number;
+    }
   ): Promise<{ synced: number; skipped: number }> {
     let synced = 0;
     let skipped = 0;
+
+    if (quotaState.runningUsedBytes >= quotaState.totalQuotaBytes) {
+      quotaState.quotaExceeded = true;
+      return { synced: 0, skipped: 0 };
+    }
 
     const lock = await client.getMailboxLock(mailboxPath);
     try {
@@ -176,6 +227,16 @@ export class SyncService {
           if (existing) {
             skipped++;
             continue;
+          }
+
+          const msgSizeBytes = message.source ? message.source.length : (message.size || 0);
+          if (
+            quotaState.runningUsedBytes >= quotaState.totalQuotaBytes ||
+            quotaState.runningUsedBytes + BigInt(msgSizeBytes) > quotaState.totalQuotaBytes
+          ) {
+            quotaState.quotaExceeded = true;
+            quotaState.skippedDueToQuota++;
+            break;
           }
 
           const fromText = sanitizeString(parsed.from?.text || parsed.from?.value[0]?.address || 'Unknown Sender');
@@ -216,10 +277,11 @@ export class SyncService {
               isStarred,
               receivedAt: receivedDate,
               sentAt: direction === EmailDirection.OUTBOUND ? receivedDate : null,
-              sizeBytes: message.source ? message.source.length : (message.size || 0)
+              sizeBytes: msgSizeBytes
             }
           });
 
+          quotaState.runningUsedBytes += BigInt(msgSizeBytes);
           synced++;
         } catch (parseErr) {
           console.warn(`[SyncService] Could not parse message UID ${message.uid}:`, parseErr);

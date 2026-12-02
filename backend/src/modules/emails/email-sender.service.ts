@@ -70,10 +70,15 @@ export class EmailSenderService {
     const subjectBytes = Buffer.byteLength(subjectClean, 'utf8');
     const estimatedSizeBytes = bodyBytes + subjectBytes + 1024;
 
-    // Check local platform storage quota
+    // Check user's total storage quota (actual used vs total allowed)
     const hasStorage = await StorageService.hasAvailableStorage(account.userId, account.id, estimatedSizeBytes);
     if (!hasStorage) {
-      const err = new Error('Local platform storage quota exceeded for this account. Please reassign or increase storage quota in the Client Portal.');
+      const summary = await StorageService.getUserStorageSummary(account.userId);
+      const usedFmt = summary ? StorageService.formatBytes(summary.totalUsedBytes) : 'Full';
+      const totalFmt = summary ? StorageService.formatBytes(summary.totalQuotaBytes) : 'Limit';
+      const err = new Error(
+        `Storage limit reached (${usedFmt} / ${totalFmt} used). Cannot send or save emails until storage is freed or your plan is upgraded.`
+      );
       (err as any).statusCode = 413;
       throw err;
     }

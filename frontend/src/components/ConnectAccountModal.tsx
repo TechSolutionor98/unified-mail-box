@@ -957,7 +957,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                 <input
                   type="range"
                   min={1}
-                  max={Math.max(1, Math.floor(remainingFreeGB + existingStorageGB))}
+                  max={100}
                   step={1}
                   value={existingStorageGB}
                   onChange={(e) => setExistingStorageGB(Number(e.target.value))}
