@@ -33,12 +33,12 @@ export class AuthController {
 
   public static async webmailLogin(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { email, password } = req.body;
+      const { email, password, accountId } = req.body;
       if (!email || !password) {
         res.status(400).json({ success: false, error: 'Email address and mailbox password are required' });
         return;
       }
-      const result = await AuthService.webmailLogin(email, password, req);
+      const result = await AuthService.webmailLogin(email, password, req, accountId);
       res.status(200).json({
         success: true,
         message: 'Webmail login successful',

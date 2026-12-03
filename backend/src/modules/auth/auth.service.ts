@@ -12,6 +12,7 @@ import type {
 import { env } from '../../config/env';
 import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
+import { ConnectionTester } from '../accounts/connection-tester';
 
 export class AuthService {
   public static async register(input: RegisterInput, req?: Request) {
@@ -227,12 +228,21 @@ export class AuthService {
     };
   }
 
-  public static async webmailLogin(email: string, password: string, req?: Request) {
+  public static async webmailLogin(email: string, password: string, req?: Request, accountId?: string) {
     const emailLower = email.trim().toLowerCase();
-    const account = await prisma.emailAccount.findFirst({
-      where: { email: emailLower },
-      include: { user: true }
-    });
+    const account = accountId
+      ? (await prisma.emailAccount.findFirst({
+          where: { id: accountId, email: emailLower },
+          include: { user: true }
+        })) ||
+        (await prisma.emailAccount.findFirst({
+          where: { email: emailLower },
+          include: { user: true }
+        }))
+      : await prisma.emailAccount.findFirst({
+          where: { email: emailLower },
+          include: { user: true }
+        });
 
     if (!account) {
       const error = new Error('No mailbox account found matching this email address.');
@@ -261,6 +271,48 @@ export class AuthService {
           isValid = true;
         }
       } catch {}
+    }
+
+    // Fallback for linked Hostinger mailboxes whose password wasn't stored locally yet:
+    // verify the password directly against IMAP and cache encrypted credentials on success.
+    if (!isValid && !account.initialPassword && !account.encryptedCredentials && env.NODE_ENV !== 'test') {
+      const sc = (account.serverConfig as Record<string, any> | null) || {};
+      const imapHost = String(sc.imapHost || 'imap.hostinger.com');
+      const imapPort = Number(sc.imapPort || 993);
+      const imapSecure = sc.imapSecure !== undefined ? Boolean(sc.imapSecure) : true;
+      const smtpHost = String(sc.smtpHost || 'smtp.hostinger.com');
+      const smtpPort = Number(sc.smtpPort || 465);
+      const smtpSecure = sc.smtpSecure !== undefined ? Boolean(sc.smtpSecure) : true;
+
+      const probe = await ConnectionTester.testImap({
+        host: imapHost,
+        port: imapPort,
+        secure: imapSecure,
+        user: account.email,
+        pass: password
+      });
+
+      if (probe.success) {
+        isValid = true;
+        try {
+          const encryptedCredentials = defaultVault.encrypt({
+            imapHost,
+            imapPort,
+            imapSecure,
+            imapUser: account.email,
+            imapPassword: password,
+            smtpHost,
+            smtpPort,
+            smtpSecure,
+            smtpUser: account.email,
+            smtpPassword: password
+          });
+          await prisma.emailAccount.update({
+            where: { id: account.id },
+            data: { encryptedCredentials }
+          });
+        } catch {}
+      }
     }
 
     if (!isValid) {

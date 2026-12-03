@@ -556,13 +556,11 @@ export default function InboxPage() {
     }
   };
 
-  // Launch Webmail in a new browser tab on the current app domain
+  // Launch Webmail Login in a new browser tab on the current app domain with this mailbox email pre-filled
   const openWebmailForAccount = (acc: ConnectedAccount) => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('webmail_active_account_id', acc.id);
-      localStorage.setItem('webmail_mailbox_email', acc.email);
-      const webmailUrl = `${window.location.origin}/webmail?accountId=${encodeURIComponent(acc.id)}`;
-      window.open(webmailUrl, '_blank', 'noopener,noreferrer');
+      const loginUrl = `${window.location.origin}/webmail/login?email=${encodeURIComponent(acc.email)}&accountId=${encodeURIComponent(acc.id)}`;
+      window.open(loginUrl, '_blank', 'noopener,noreferrer');
       return;
     }
     setSelectedAccountId(acc.id);

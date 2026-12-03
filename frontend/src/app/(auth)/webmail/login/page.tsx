@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Mail, Lock, Inbox } from 'lucide-react';
@@ -14,9 +14,25 @@ export default function WebmailLoginPage() {
   const { login } = useAuth();
 
   const [email, setEmail] = useState('');
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [hasPrefilledEmail, setHasPrefilledEmail] = useState(false);
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paramEmail = params.get('email');
+    const paramAccountId = params.get('accountId');
+    if (paramEmail) {
+      setEmail(paramEmail.trim());
+      setHasPrefilledEmail(true);
+    }
+    if (paramAccountId) {
+      setAccountId(paramAccountId.trim());
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,7 +42,8 @@ export default function WebmailLoginPage() {
     try {
       const res = await api.post('/auth/webmail/login', {
         email: email.trim(),
-        password
+        password,
+        ...(accountId ? { accountId } : {})
       });
 
       if (res.data?.success) {
@@ -39,7 +56,7 @@ export default function WebmailLoginPage() {
         }
 
         login(token, user);
-        router.push('/webmail');
+        router.push(`/webmail?accountId=${encodeURIComponent(mailbox.id)}`);
       }
     } catch (err: any) {
       setError(err.response?.data?.error || 'Could not sign in. Please check your mailbox address and password.');
@@ -77,7 +94,7 @@ export default function WebmailLoginPage() {
           type="email"
           required
           autoComplete="username"
-          autoFocus
+          autoFocus={!hasPrefilledEmail}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@yourcompany.com"
@@ -87,6 +104,7 @@ export default function WebmailLoginPage() {
           icon={Lock}
           required
           autoComplete="current-password"
+          autoFocus={hasPrefilledEmail}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="Your mailbox password"
