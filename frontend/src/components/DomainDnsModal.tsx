@@ -55,7 +55,6 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [copiedAll, setCopiedAll] = useState(false);
   const [verifyingNs, setVerifyingNs] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [nsVerifyResult, setNsVerifyResult] = useState<any>(null);
@@ -166,30 +165,6 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
 
   const hasAdminRecords = effectiveRecords.length > 0;
 
-  const handleCopyAllRecords = () => {
-    if (!hasAdminRecords) return;
-    const lines = [
-      `=== EMAIL DNS CONFIGURATION FOR ${selectedDomain.toUpperCase()} ===`,
-      `Add these records in your domain registrar's DNS Management (GoDaddy, Namecheap, Spaceship, Cloudflare, etc.):`,
-      ''
-    ];
-    effectiveRecords.forEach((rec, i) => {
-      lines.push(
-        `${i + 1}. ${rec.label || rec.type}`,
-        `Type: ${rec.type}`,
-        `Name/Host: ${rec.name}`,
-        `Points To/Value: ${rec.value}`,
-        ...(rec.priority !== null && rec.priority !== undefined ? [`Priority: ${rec.priority}`] : []),
-        `TTL: ${rec.ttl || 3600}`,
-        ''
-      );
-    });
-
-    navigator.clipboard.writeText(lines.join('\n'));
-    setCopiedAll(true);
-    setTimeout(() => setCopiedAll(false), 2500);
-  };
-
   const copyToClipboard = (text: string, key: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedKey(key);
@@ -281,22 +256,6 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
-              {hasAdminRecords && (
-                <button
-                  type="button"
-                  onClick={handleCopyAllRecords}
-                  disabled={loading && !dnsData}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-violet-500 hover:from-indigo-400 hover:to-violet-400 text-white text-xs font-extrabold transition shadow-lg shadow-purple-600/30 flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
-                >
-                  {copiedAll ? <Check className="w-4 h-4 text-emerald-200" /> : <Copy className="w-4 h-4" />}
-                  <span>
-                    {copiedAll
-                      ? `Copied All ${effectiveRecords.length}`
-                      : 'Copy All Records'}
-                  </span>
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={onClose}
