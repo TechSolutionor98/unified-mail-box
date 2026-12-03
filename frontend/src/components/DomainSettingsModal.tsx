@@ -46,7 +46,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
   const [savingCatchall, setSavingCatchall] = useState(false);
 
   // Cancel plan state
-  const [deleteHostingerMailboxes, setDeleteHostingerMailboxes] = useState(false);
+  const [deleteHostingerMailboxes, setDeleteHostingerMailboxes] = useState(true);
   const [cancelling, setCancelling] = useState(false);
   const [cancelResult, setCancelResult] = useState<any>(null);
 
@@ -57,7 +57,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
   useEffect(() => {
     if (isOpen && cleanDomain) {
       setCancelResult(null);
-      setDeleteHostingerMailboxes(false);
+      setDeleteHostingerMailboxes(true);
       setError(null);
       setSuccess(null);
       fetchSettings();
@@ -417,7 +417,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
                     className="mt-0.5 rounded border-red-300 text-red-600 focus:ring-red-500"
                   />
                   <span className="text-red-900 dark:text-red-200 leading-relaxed">
-                    <strong>Also permanently delete all {data.hostingerMailboxes.length} mailbox(es) from Hostinger Mail</strong> (via Hostinger API — cannot be undone).
+                    <strong>Also permanently delete all {data.hostingerMailboxes.length} mailbox(es), aliases, forwarders &amp; catch-all rules from Hostinger</strong> (cannot be undone).
                   </span>
                 </label>
               )}

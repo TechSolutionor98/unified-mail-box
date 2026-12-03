@@ -197,7 +197,25 @@ export class HostingerDomainSettingsService {
             if (otherAssignedUsers > 0 && role !== Role.SUPER_ADMIN && role !== Role.ADMIN) {
               hostingerWarning = `Other users also share ${cleanDomain}; removed only from your account.`;
             } else {
-              const mailboxes = await client.listMailboxes(order.id);
+              const [mailboxes, aliases, forwarders, catchalls, autoreplies] = await Promise.all([
+                client.listMailboxes(order.id).catch(() => []),
+                client.listAliases(order.id).catch(() => []),
+                client.listForwarders(order.id).catch(() => []),
+                client.listCatchalls(order.id).catch(() => []),
+                client.listAutoreplies(order.id).catch(() => [])
+              ]);
+              for (const c of catchalls) {
+                await client.deleteCatchall(c.id).catch(() => {});
+              }
+              for (const a of aliases) {
+                await client.deleteAlias(a.id).catch(() => {});
+              }
+              for (const f of forwarders) {
+                await client.deleteForwarder(f.id).catch(() => {});
+              }
+              for (const ar of autoreplies) {
+                await client.deleteAutoreply(ar.id).catch(() => {});
+              }
               for (const mb of mailboxes) {
                 try {
                   await client.deleteMailbox(mb.id);
