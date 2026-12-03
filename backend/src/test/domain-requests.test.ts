@@ -129,6 +129,33 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
     assert.equal(clientDnsRes.body.data.adminProvidedDns.records[0].type, 'TXT');
     assert.equal(clientDnsRes.body.data.adminProvidedDns.records[1].type, 'MX');
     assert.equal(clientDnsRes.body.data.adminProvidedDns.records[1].value, 'mail.custom.com');
+
+    // Client receives an in-app website notification & pending domain DNS indicator
+    const userNotifRes = await request(app)
+      .get('/api/accounts/notifications')
+      .set('Authorization', `Bearer ${userToken}`);
+    assert.equal(userNotifRes.status, 200);
+    assert.equal(userNotifRes.body.data.unreadCount, 1);
+    assert.equal(userNotifRes.body.data.notifications[0].type, 'DNS_RECORDS_SENT');
+    assert.equal(userNotifRes.body.data.notifications[0].domain, domain);
+    assert.equal(userNotifRes.body.data.notifications[0].recordCount, 2);
+
+    const myReqRes = await request(app)
+      .get('/api/accounts/my-domain-requests')
+      .set('Authorization', `Bearer ${userToken}`);
+    assert.equal(myReqRes.status, 200);
+    const matchingReq = myReqRes.body.data.find((r: any) => r.domain === domain);
+    assert.ok(matchingReq);
+    assert.equal(matchingReq.dnsReady, true);
+    assert.equal(matchingReq.dnsRecordCount, 2);
+
+    // User can mark the notification read
+    const notifId = userNotifRes.body.data.notifications[0].id;
+    const readRes = await request(app)
+      .post(`/api/accounts/notifications/${notifId}/read`)
+      .set('Authorization', `Bearer ${userToken}`);
+    assert.equal(readRes.status, 200);
+    assert.equal(readRes.body.data.unreadCount, 0);
   });
 
   it('regular users cannot see or approve requests', async () => {

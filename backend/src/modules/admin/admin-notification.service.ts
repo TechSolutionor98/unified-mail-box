@@ -4,6 +4,7 @@ import { prisma, AccountProvider, AccountStatus, Role } from '../../db';
 import { env } from '../../config/env';
 import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
+import { UserNotificationService } from './user-notification.service';
 
 const NOTIFICATIONS_KEY = 'admin_notifications';
 const NOTIFICATION_CONFIG_KEY = 'admin_notification_config';
@@ -556,23 +557,63 @@ export class AdminNotificationService {
 
     let emailSent = false;
     let emailError: string | null = null;
-    const recipient = (params.clientEmail || '').trim().toLowerCase() || null;
+
+    // Resolve associated client users & fallback recipient email if caller omitted them
+    const targetUserIds = new Set<string>();
+    if (params.clientUserId) targetUserIds.add(params.clientUserId);
+
+    const [domainReqs, domainAssignments] = await Promise.all([
+      prisma.domainRequest.findMany({
+        where: { domain: cleanDomain },
+        include: { user: { select: { id: true, email: true } } }
+      }),
+      prisma.domainAssignment.findMany({
+        where: { domain: cleanDomain },
+        include: { user: { select: { id: true, email: true } } }
+      })
+    ]);
+
+    for (const r of domainReqs) targetUserIds.add(r.user.id);
+    for (const a of domainAssignments) targetUserIds.add(a.user.id);
+
+    let recipient = (params.clientEmail || '').trim().toLowerCase() || null;
+    if (!recipient) {
+      recipient =
+        domainReqs[0]?.user?.email?.trim().toLowerCase() ||
+        domainAssignments[0]?.user?.email?.trim().toLowerCase() ||
+        null;
+    }
+    if (recipient && targetUserIds.size === 0) {
+      const matchedUser = await prisma.user.findUnique({ where: { email: recipient }, select: { id: true } });
+      if (matchedUser) targetUserIds.add(matchedUser.id);
+    }
+
+    const emailRows: DnsRecordEntry[] =
+      cleanRecords.length > 0
+        ? cleanRecords
+        : verificationTxt
+        ? [{ type: 'TXT', name: verificationHost, value: verificationTxt, priority: null, ttl: 3600 }]
+        : [];
+    const includeSeparateExplicitTxt =
+      Boolean(explicitTxt) &&
+      cleanRecords.length > 0 &&
+      !cleanRecords.some((r) => r.type === 'TXT' && r.value === explicitTxt);
 
     if (params.sendEmail !== false && recipient && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
       const clientDashboardUrl = `${env.CLIENT_URL.replace(/\/$/, '')}/inbox`;
       const tableRowsHtml = [
-        ...(verificationTxt
+        ...(includeSeparateExplicitTxt
           ? [
               `<tr style="background:#eef2ff;">
                 <td style="padding:10px 12px;font-weight:700;color:#4338ca;border-bottom:1px solid #e2e8f0;">TXT (Verify)</td>
                 <td style="padding:10px 12px;font-family:monospace;border-bottom:1px solid #e2e8f0;">${escHtml(verificationHost)}</td>
-                <td style="padding:10px 12px;font-family:monospace;font-weight:700;word-break:break-all;border-bottom:1px solid #e2e8f0;">${escHtml(verificationTxt)}</td>
+                <td style="padding:10px 12px;font-family:monospace;font-weight:700;word-break:break-all;border-bottom:1px solid #e2e8f0;">${escHtml(explicitTxt)}</td>
                 <td style="padding:10px 12px;text-align:center;border-bottom:1px solid #e2e8f0;">-</td>
                 <td style="padding:10px 12px;text-align:center;border-bottom:1px solid #e2e8f0;">3600</td>
               </tr>`
             ]
           : []),
-        ...cleanRecords.map(
+        ...emailRows.map(
           (rec) => `<tr>
             <td style="padding:10px 12px;font-weight:700;border-bottom:1px solid #e2e8f0;">${escHtml(rec.type)}</td>
             <td style="padding:10px 12px;font-family:monospace;border-bottom:1px solid #e2e8f0;">${escHtml(rec.name)}</td>
@@ -587,9 +628,11 @@ export class AdminNotificationService {
         `DNS Setup Instructions for ${cleanDomain}`,
         ``,
         params.adminNote ? `Note from Admin: ${params.adminNote}\n` : null,
-        verificationTxt ? `1. Domain Verification TXT Record (Add First):\n   Type: TXT | Name/Host: ${verificationHost} | Value: ${verificationTxt} | TTL: 3600\n` : null,
-        `Mail DNS Records:`,
-        ...cleanRecords.map(
+        includeSeparateExplicitTxt
+          ? `Verification TXT Record:\n   Type: TXT | Name/Host: ${verificationHost} | Value: ${explicitTxt} | TTL: 3600\n`
+          : null,
+        `DNS Records to Add:`,
+        ...emailRows.map(
           (r, idx) =>
             `${idx + 1}. Type: ${r.type} | Host: ${r.name} | Value: ${r.value}${r.priority !== null && r.priority !== undefined ? ` | Priority: ${r.priority}` : ''} | TTL: ${r.ttl || 3600}`
         ),
@@ -641,6 +684,7 @@ export class AdminNotificationService {
       emailError = emailRes.error;
     }
 
+    const totalRecordCount = emailRows.length + (includeSeparateExplicitTxt ? 1 : 0);
     const stored: AdminProvidedDomainDns = {
       domain: cleanDomain,
       verificationTxt,
@@ -659,6 +703,19 @@ export class AdminNotificationService {
       create: { key: `${DOMAIN_DNS_PREFIX}${cleanDomain}`, value: stored as any, updatedByUserId: params.adminId },
       update: { value: stored as any, updatedByUserId: params.adminId }
     });
+
+    // Push in-app website notification to the client(s) so they see it immediately in their dashboard bell & banner
+    const notePreview = params.adminNote?.trim() ? ` Note: "${params.adminNote.trim()}"` : '';
+    for (const uid of targetUserIds) {
+      await UserNotificationService.pushForUser(uid, {
+        type: 'DNS_RECORDS_SENT',
+        title: `DNS Records Ready for ${cleanDomain}`,
+        message: `Admin sent ${totalRecordCount} DNS record${totalRecordCount === 1 ? '' : 's'} for ${cleanDomain}.${notePreview} Click "View DNS Records" to add them in your domain registrar.`,
+        domain: cleanDomain,
+        recordCount: totalRecordCount,
+        emailSent
+      }).catch((err: any) => console.warn('[UserNotification] Push warning:', err?.message));
+    }
 
     if (params.requestId) {
       await prisma.domainRequest

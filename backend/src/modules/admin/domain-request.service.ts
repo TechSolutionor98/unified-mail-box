@@ -3,6 +3,7 @@ import { AuditService } from '../audit/audit.service';
 import { HostingerService } from '../hostinger/hostinger.service';
 import { AdminHostingerService } from './admin-hostinger.service';
 import { AdminNotificationService } from './admin-notification.service';
+import { UserNotificationService } from './user-notification.service';
 import { DomainAssignmentService } from './domain-assignment.service';
 
 export type DomainRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -186,6 +187,14 @@ export class DomainRequestService {
     });
 
     await AdminNotificationService.markDomainRequestRead(req.domain);
+    await UserNotificationService.pushForUser(req.userId, {
+      type: 'DOMAIN_APPROVED',
+      title: `Domain Approved: ${req.domain}`,
+      message: adminNote?.trim()
+        ? `Your domain ${req.domain} was approved (${adminNote.trim()}). Open DNS Records to verify your domain settings.`
+        : `Your domain ${req.domain} has been approved and added to your account.`,
+      domain: req.domain
+    }).catch((err: any) => console.warn('[UserNotification] Approve warning:', err?.message));
 
     await AuditService.log({
       actorId: adminId,
@@ -219,6 +228,12 @@ export class DomainRequestService {
     ]);
 
     await AdminNotificationService.markDomainRequestRead(req.domain);
+    await UserNotificationService.pushForUser(req.userId, {
+      type: 'DOMAIN_REJECTED',
+      title: `Domain Request Declined: ${req.domain}`,
+      message: note,
+      domain: req.domain
+    }).catch((err: any) => console.warn('[UserNotification] Reject warning:', err?.message));
 
     await AuditService.log({
       actorId: adminId,

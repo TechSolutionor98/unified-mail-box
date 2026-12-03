@@ -12,6 +12,10 @@ router.get('/detect', AccountsController.detect);
 router.post('/request', authenticate, AccountsController.requestMail);
 router.get('/my-requests', authenticate, AccountsController.getMyRequests);
 router.get('/my-domains', authenticate, AccountsController.getMyDomains);
+router.get('/my-domain-requests', authenticate, AccountsController.getMyDomainRequests);
+router.get('/notifications', authenticate, AccountsController.getMyNotifications);
+router.post('/notifications/read-all', authenticate, AccountsController.markAllNotificationsRead);
+router.post('/notifications/:id/read', authenticate, AccountsController.markNotificationRead);
 router.post('/sync-assigned-mailboxes', authenticate, AccountsController.syncAssignedMailboxes);
 router.patch('/:id/quota', authenticate, AccountsController.updateQuota);
 

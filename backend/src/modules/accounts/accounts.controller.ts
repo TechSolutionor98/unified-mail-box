@@ -3,10 +3,11 @@ import { connectImapSmtpSchema } from '../../types';
 import { AccountsService } from './accounts.service';
 import { GoogleOAuthService } from './google-oauth';
 import { MicrosoftOAuthService } from './microsoft-oauth';
-import { AccountProvider } from '../../db';
+import { AccountProvider, prisma } from '../../db';
 import { env } from '../../config/env';
 import { DomainAssignmentService } from '../admin/domain-assignment.service';
 import { AdminHostingerService } from '../admin/admin-hostinger.service';
+import { UserNotificationService } from '../admin/user-notification.service';
 
 const ASSIGNED_SYNC_INTERVAL_MS = 60 * 1000;
 const lastAssignedSync = new Map<string, number>();
@@ -262,6 +263,66 @@ export class AccountsController {
           return { domain, onHostinger: Boolean(hostinger), hostingerStatus: hostinger?.status || null };
         })
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getMyDomainRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const requests = await prisma.domainRequest.findMany({
+        where: { userId: req.user!.id },
+        orderBy: { updatedAt: 'desc' }
+      });
+
+      const dnsKeys = requests.map((r) => `domain_dns_override:${r.domain}`);
+      const dnsRows = dnsKeys.length
+        ? await prisma.systemSetting.findMany({ where: { key: { in: dnsKeys } } })
+        : [];
+
+      const data = requests.map((r) => {
+        const dnsRow = dnsRows.find((d) => d.key === `domain_dns_override:${r.domain}`);
+        const dnsVal = (dnsRow?.value as Record<string, any> | undefined) || null;
+        return {
+          id: r.id,
+          domain: r.domain,
+          status: r.status,
+          adminNote: r.adminNote,
+          updatedAt: r.updatedAt,
+          dnsReady: Boolean(dnsVal && ((Array.isArray(dnsVal.records) && dnsVal.records.length > 0) || dnsVal.verificationTxt)),
+          dnsRecordCount: Array.isArray(dnsVal?.records) ? dnsVal.records.length : dnsVal?.verificationTxt ? 1 : 0,
+          dnsUpdatedAt: dnsVal?.updatedAt || null
+        };
+      });
+
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getMyNotifications(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await UserNotificationService.listForUser(req.user!.id);
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async markNotificationRead(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await UserNotificationService.markRead(req.user!.id, req.params.id);
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async markAllNotificationsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await UserNotificationService.markAllRead(req.user!.id);
+      res.status(200).json({ success: true, data });
     } catch (error) {
       next(error);
     }

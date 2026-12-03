@@ -264,8 +264,8 @@ router.post('/domain-requests/:id/send-dns', ...adminOnly, async (req, res, next
     });
 
     const msg = result.emailSent
-      ? `DNS records saved to client dashboard & emailed to ${result.sentToEmail}`
-      : `DNS records saved to client dashboard${result.emailError ? ` (Email not sent: ${result.emailError})` : ''}`;
+      ? `DNS records published to client dashboard & website notifications + emailed to ${result.sentToEmail}`
+      : `DNS records published to client dashboard & website notifications${result.emailError ? ` (Email not sent: ${result.emailError})` : ''}`;
 
     res.status(200).json({ success: true, message: msg, data: result });
   } catch (error) {
