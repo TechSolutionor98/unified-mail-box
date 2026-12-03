@@ -12,7 +12,6 @@ import {
   Mail,
   Shield,
   Trash2,
-  ExternalLink,
   Settings,
   Inbox
 } from 'lucide-react';
@@ -240,25 +239,9 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
                   <li>Deleted {cancelResult.deletedHostingerMailboxes} mailbox(es) from Hostinger Mail.</li>
                 )}
                 {cancelResult.autoRenewalDisabled && (
-                  <li>Disabled Hostinger subscription auto-renewal.</li>
+                  <li>Disabled subscription auto-renewal.</li>
                 )}
               </ul>
-              {cancelResult.hPanelRequired && (
-                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-[11px] space-y-2">
-                  <p>
-                    <strong>Note:</strong> Hostinger&apos;s API does not allow deleting the email plan/order itself automatically. Open Hostinger hPanel if you also want to cancel the plan in hPanel:
-                  </p>
-                  <a
-                    href={cancelResult.hPanelUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold transition"
-                  >
-                    <span>Open Hostinger hPanel</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-              )}
             </div>
           ) : loading && !data ? (
             <div className="p-10 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 text-center space-y-2">
@@ -281,7 +264,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
                         : 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30'
                     }`}
                   >
-                    {data?.onHostinger ? `Active (${data?.order?.status})` : 'Pending hPanel Setup'}
+                    {data?.onHostinger ? `Active (${data?.order?.status})` : 'Pending Setup'}
                   </span>
                 </div>
 
@@ -438,19 +421,6 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
                   </span>
                 </label>
               )}
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                <strong>Hostinger Note:</strong> Hostinger API supports deleting mailboxes and disabling paid auto-renewal, while deleting a Free Business Email order completely must be done inside{' '}
-                <a
-                  href="https://hpanel.hostinger.com/emails"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-indigo-600 dark:text-indigo-400 font-bold underline"
-                >
-                  Hostinger hPanel
-                </a>
-                .
-              </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
