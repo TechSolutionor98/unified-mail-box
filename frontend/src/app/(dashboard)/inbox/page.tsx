@@ -44,7 +44,9 @@ import {
   Bell,
   Clock,
   MoreVertical,
-  Settings
+  Settings,
+  Smartphone,
+  AtSign
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -56,6 +58,7 @@ import { ComposeModal } from '@/components/ComposeModal';
 import { DomainDnsModal } from '@/components/DomainDnsModal';
 import { MailboxSettingsModal } from '@/components/MailboxSettingsModal';
 import { DomainSettingsModal } from '@/components/DomainSettingsModal';
+import { ConnectAppsModal } from '@/components/ConnectAppsModal';
 
 interface ConnectedAccount {
   id: string;
@@ -174,6 +177,9 @@ export default function InboxPage() {
     tab: 'settings' | 'cancel';
   } | null>(null);
   const [manageAccount, setManageAccount] = useState<ConnectedAccount | null>(null);
+  const [manageTab, setManageTab] = useState<'password' | 'aliases' | 'forwarders' | 'autoreply' | 'delete'>('password');
+  const [connectAppsAccount, setConnectAppsAccount] = useState<ConnectedAccount | null>(null);
+  const [openMailboxMenu, setOpenMailboxMenu] = useState<string | null>(null);
   const [assignedDomainInfo, setAssignedDomainInfo] = useState<
     Array<{ domain: string; onHostinger: boolean; hostingerStatus: string | null }>
   >([]);
@@ -211,7 +217,12 @@ export default function InboxPage() {
     }, 30000);
 
     const onFocus = () => fetchUserNotifications();
+    const closeMenus = () => {
+      setOpenDomainMenu(null);
+      setOpenMailboxMenu(null);
+    };
     window.addEventListener('focus', onFocus);
+    window.addEventListener('click', closeMenus);
 
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -235,6 +246,7 @@ export default function InboxPage() {
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('click', closeMenus);
     };
   }, []);
 
@@ -1602,6 +1614,8 @@ export default function InboxPage() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  setOpenMailboxMenu(null);
+                                  setManageTab('password');
                                   setManageAccount(acc);
                                 }}
                                 className="px-3 py-2 rounded-xl border border-purple-200 dark:border-purple-500/30 bg-purple-50/50 dark:bg-purple-500/10 hover:bg-purple-100 dark:hover:bg-purple-500/20 text-xs font-bold text-purple-700 dark:text-purple-300 transition flex items-center gap-1.5"
@@ -1649,6 +1663,140 @@ export default function InboxPage() {
                                 Re-submit Request
                               </button>
                             )}
+
+                            {/* Connect Apps & Devices Icon Button */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMailboxMenu(null);
+                                setConnectAppsAccount(acc);
+                              }}
+                              title="Connect apps & devices"
+                              aria-label={`Connect apps and devices for ${acc.email}`}
+                              className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-indigo-50 dark:bg-slate-800/80 dark:hover:bg-indigo-500/15 text-slate-700 hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-300 flex items-center justify-center transition shrink-0"
+                            >
+                              <Smartphone className="w-4 h-4" />
+                            </button>
+
+                            {/* 3 Dots Mailbox Menu */}
+                            <div className="relative">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenDomainMenu(null);
+                                  setOpenMailboxMenu((prev) => (prev === acc.id ? null : acc.id));
+                                }}
+                                title="Mailbox options"
+                                aria-label={`Options for ${acc.email}`}
+                                className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition shrink-0"
+                              >
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
+
+                              {openMailboxMenu === acc.id && (
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl py-1.5 z-40"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMailboxMenu(null);
+                                      setConnectAppsAccount(acc);
+                                    }}
+                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
+                                  >
+                                    <Smartphone className="w-3.5 h-3.5 text-indigo-500" />
+                                    <span>Connect apps &amp; devices</span>
+                                  </button>
+
+                                  {acc.status === 'ACTIVE' && acc.serverConfig?.provider === 'HOSTINGER' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMailboxMenu(null);
+                                          setManageTab('password');
+                                          setManageAccount(acc);
+                                        }}
+                                        className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
+                                      >
+                                        <KeyRound className="w-3.5 h-3.5 text-purple-500" />
+                                        <span>Reset password</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMailboxMenu(null);
+                                          setManageTab('aliases');
+                                          setManageAccount(acc);
+                                        }}
+                                        className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
+                                      >
+                                        <AtSign className="w-3.5 h-3.5 text-sky-500" />
+                                        <span>Aliases, forwarders &amp; reply</span>
+                                      </button>
+                                    </>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMailboxMenu(null);
+                                      const TB = 1024 * 1024 * 1024 * 1024;
+                                      const GB = 1024 * 1024 * 1024;
+                                      const MB = 1024 * 1024;
+                                      setEditingMailboxId(acc.id);
+                                      if (accQuotaBytes >= TB) {
+                                        setNewQuotaUnit('TB');
+                                        setNewQuotaValue(String(Number((accQuotaBytes / TB).toFixed(2))));
+                                      } else if (accQuotaBytes >= GB) {
+                                        setNewQuotaUnit('GB');
+                                        setNewQuotaValue(String(Number((accQuotaBytes / GB).toFixed(2))));
+                                      } else {
+                                        setNewQuotaUnit('MB');
+                                        setNewQuotaValue(String(Math.max(1, Math.round(accQuotaBytes / MB))));
+                                      }
+                                    }}
+                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
+                                  >
+                                    <Sliders className="w-3.5 h-3.5 text-indigo-500" />
+                                    <span>Adjust storage</span>
+                                  </button>
+
+                                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setOpenMailboxMenu(null);
+                                      if (acc.serverConfig?.provider === 'HOSTINGER') {
+                                        setManageTab('delete');
+                                        setManageAccount(acc);
+                                      } else if (window.confirm(`Remove ${acc.email} from your portal?`)) {
+                                        try {
+                                          await api.delete(`/accounts/${acc.id}`);
+                                          if (selectedAccountId === acc.id) setSelectedAccountId(null);
+                                          setNotification({ type: 'success', message: `${acc.email} removed.` });
+                                          fetchAccounts();
+                                        } catch (err: any) {
+                                          setNotification({
+                                            type: 'error',
+                                            message: err?.response?.data?.error || `Failed to remove ${acc.email}`
+                                          });
+                                        }
+                                      }
+                                    }}
+                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center gap-2 transition"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete mailbox</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </div>
 
@@ -2096,10 +2244,24 @@ export default function InboxPage() {
         onClose={() => setManageAccount(null)}
         accountId={manageAccount?.id || null}
         email={manageAccount?.email || ''}
+        initialTab={manageTab}
         onDeleted={() => {
           if (manageAccount?.id === selectedAccountId) setSelectedAccountId(null);
           setNotification({ type: 'success', message: `${manageAccount?.email} removed.` });
           fetchAccounts();
+        }}
+      />
+
+      <ConnectAppsModal
+        isOpen={Boolean(connectAppsAccount)}
+        accountId={connectAppsAccount?.id || null}
+        email={connectAppsAccount?.email || ''}
+        onClose={() => setConnectAppsAccount(null)}
+        onOpenResetPassword={() => {
+          if (connectAppsAccount) {
+            setManageTab('password');
+            setManageAccount(connectAppsAccount);
+          }
         }}
       />
 

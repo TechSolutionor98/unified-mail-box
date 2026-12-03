@@ -219,6 +219,21 @@ describe('Phase 2 - Account Connection, Auto-Detection & Security Tests', () => 
       .set('Authorization', `Bearer ${authToken}`)
       .send({ password: 'short' });
     assert.equal(weak.status, 400);
+
+    // Connect apps & devices configuration endpoint enforces ownership and returns server ports
+    const connInfo = await request(app)
+      .get(`/api/accounts/${testAccountId}/connection-info`)
+      .set('Authorization', `Bearer ${authToken}`);
+    assert.equal(connInfo.status, 200);
+    assert.equal(connInfo.body.data.username, 'oauth_user@gmail.com');
+    assert.ok(connInfo.body.data.imap.host);
+    assert.ok(connInfo.body.data.smtp.host);
+    assert.ok(connInfo.body.data.pop3.port === 995);
+
+    const connInfoOther = await request(app)
+      .get('/api/accounts/00000000-0000-0000-0000-000000000000/connection-info')
+      .set('Authorization', `Bearer ${authToken}`);
+    assert.equal(connInfoOther.status, 404);
   });
 
   it('10. DELETE /api/accounts/:id disconnects account and writes AuditLog', async () => {

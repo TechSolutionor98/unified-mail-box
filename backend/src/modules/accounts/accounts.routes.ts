@@ -20,6 +20,7 @@ router.post('/sync-assigned-mailboxes', authenticate, AccountsController.syncAss
 router.patch('/:id/quota', authenticate, AccountsController.updateQuota);
 
 // Hostinger mailbox management (real mailbox on Hostinger mail server)
+router.get('/:id/connection-info', authenticate, HostingerMailboxController.connectionInfo);
 router.get('/:id/hostinger', authenticate, HostingerMailboxController.overview);
 router.patch('/:id/password', authenticate, HostingerMailboxController.changePassword);
 router.post('/:id/aliases', authenticate, HostingerMailboxController.createAlias);

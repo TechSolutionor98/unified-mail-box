@@ -68,6 +68,7 @@ interface MailboxSettingsModalProps {
   onClose: () => void;
   accountId: string | null;
   email: string;
+  initialTab?: Tab;
   /** Called after the mailbox was deleted so the parent can refresh its list. */
   onDeleted?: () => void;
 }
@@ -95,7 +96,7 @@ const primaryBtn =
 const iconBtn =
   'p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 transition';
 
-export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOpen, onClose, accountId, email, onDeleted }) => {
+export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOpen, onClose, accountId, email, initialTab = 'password', onDeleted }) => {
   const [tab, setTab] = useState<Tab>('password');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [loading, setLoading] = useState(false);
@@ -128,7 +129,7 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
 
   useEffect(() => {
     if (isOpen && accountId) {
-      setTab('password');
+      setTab(initialTab);
       setFeedback(null);
       setPassword('');
       setConfirmPassword('');
@@ -138,7 +139,7 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
       loadOverview();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, accountId]);
+  }, [isOpen, accountId, initialTab]);
 
   useEffect(() => {
     setArSubject(existingReply?.subject || '');

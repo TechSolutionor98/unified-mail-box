@@ -15,6 +15,11 @@ export class HostingerMailboxController {
     res.status(200).json({ success: true, data });
   });
 
+  public static connectionInfo = wrap(async (req, res) => {
+    const data = await HostingerMailboxService.getConnectionInfo(uid(req), req.params.id);
+    res.status(200).json({ success: true, data });
+  });
+
   public static changePassword = wrap(async (req, res) => {
     const result = await HostingerMailboxService.changePassword(uid(req), req.params.id, req.body?.password);
     res.status(200).json(result);

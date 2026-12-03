@@ -1,5 +1,6 @@
 import { prisma, type EmailAccount } from '../../db';
 import { defaultVault } from '../../crypto/vault';
+import { env } from '../../config/env';
 import { AuditService } from '../audit/audit.service';
 import { HostingerService } from './hostinger.service';
 import {
@@ -91,7 +92,7 @@ export class HostingerMailboxService {
       mailbox,
       limits: plan
         ? {
-            planName: plan.name,
+            planName: plan.title || plan.name,
             aliasQuota: plan.mailbox?.alias_quota ?? null,
             forwarderQuota: plan.mailbox?.forwarder_quota ?? null,
             storageQuotaKb: plan.mailbox?.storage_quota ?? null
@@ -100,6 +101,131 @@ export class HostingerMailboxService {
       aliases: aliases.filter((a) => a.mailbox?.id === mailboxId),
       forwarders: forwarders.filter((f) => f.mailbox?.id === mailboxId),
       autoreplies: autoreplies.filter((r) => r.mailbox?.id === mailboxId)
+    };
+  }
+
+  /**
+   * Returns live IMAP / POP3 / SMTP connection details + live Hostinger protocol status
+   * for connecting mobile apps (Gmail, Apple Mail, Outlook, etc.) and desktop clients.
+   */
+  public static async getConnectionInfo(userId: string, accountId: string) {
+    const account = await prisma.emailAccount.findFirst({ where: { id: accountId, userId } });
+    if (!account) throw httpError('Email account not found', 404);
+
+    const cfg = (account.serverConfig as Record<string, any> | null) || {};
+    const hostingerCfg = await HostingerService.getConfig();
+    const isHostingerManaged =
+      cfg.provider === 'HOSTINGER' ||
+      Boolean(cfg.isLiveHostinger || cfg.hostingerMailboxId || cfg.hostingerOrderId || cfg.orderId);
+
+    const imapHost = String(cfg.imapHost || hostingerCfg.imapHost || 'imap.hostinger.com');
+    const imapPort = Number(cfg.imapPort || hostingerCfg.imapPort || 993);
+    const imapSecure = cfg.imapSecure !== undefined ? Boolean(cfg.imapSecure) : Boolean(hostingerCfg.imapSecure ?? true);
+
+    const pop3Host = isHostingerManaged
+      ? imapHost.replace(/^imap\./i, 'pop.')
+      : imapHost.replace(/^imap\./i, 'pop.');
+    const pop3Port = 995;
+
+    const smtpHost = String(cfg.smtpHost || hostingerCfg.smtpHost || 'smtp.hostinger.com');
+    const smtpPort = Number(cfg.smtpPort || hostingerCfg.smtpPort || 465);
+    const smtpSecure = cfg.smtpSecure !== undefined ? Boolean(cfg.smtpSecure) : Boolean(hostingerCfg.smtpSecure ?? true);
+
+    let protocols = {
+      imap: true,
+      pop3: true,
+      smtpIn: true,
+      smtpOut: true
+    };
+    let liveFetched = false;
+    let planName: string | null = null;
+    let mailboxStatus: string = account.status;
+    let usage: { storageUsedKb: number; storageQuotaKb: number; messagesUsed: number; messagesQuota: number } | null = null;
+    let liveError: string | null = null;
+
+    if (isHostingerManaged && env.NODE_ENV !== 'test') {
+      const client = await HostingerService.getMailClient();
+      if (client) {
+        try {
+          const domain = account.email.split('@')[1]?.toLowerCase() || '';
+          let orderId: string | undefined = cfg.hostingerOrderId || cfg.orderId;
+          if (!orderId && domain) {
+            const order = await client.findOrderForDomain(domain);
+            orderId = order?.id;
+          }
+          if (orderId) {
+            const [mailbox, plan] = await Promise.all([
+              client.findMailboxByAddress(orderId, account.email),
+              client.getOrderPlan(orderId).catch(() => null)
+            ]);
+            if (plan) {
+              planName = plan.title || plan.name || null;
+              protocols = {
+                ...protocols,
+                imap: plan.domain?.is_imap_enabled ?? true,
+                pop3: plan.domain?.is_pop3_enabled ?? true
+              };
+            }
+            if (mailbox) {
+              liveFetched = true;
+              mailboxStatus = mailbox.status;
+              if (mailbox.protocols) {
+                protocols = {
+                  imap: Boolean(mailbox.protocols.is_imap_enabled),
+                  pop3: Boolean(mailbox.protocols.is_pop3_enabled),
+                  smtpIn: Boolean(mailbox.protocols.is_smtp_in_enabled),
+                  smtpOut: Boolean(mailbox.protocols.is_smtp_out_enabled)
+                };
+              }
+              if (mailbox.usage) {
+                usage = {
+                  storageUsedKb: mailbox.usage.storage_used,
+                  storageQuotaKb: mailbox.usage.storage_quota,
+                  messagesUsed: mailbox.usage.messages_used,
+                  messagesQuota: mailbox.usage.messages_quota
+                };
+              }
+            }
+          }
+        } catch (err: any) {
+          liveError = err.message;
+        }
+      }
+    }
+
+    return {
+      accountId: account.id,
+      email: account.email,
+      username: account.email,
+      provider: isHostingerManaged ? 'HOSTINGER' : account.provider,
+      isHostingerManaged,
+      liveFetched,
+      liveError,
+      planName,
+      mailboxStatus,
+      protocols,
+      usage,
+      imap: {
+        host: imapHost,
+        port: imapPort,
+        encryption: imapSecure ? 'SSL/TLS' : 'STARTTLS',
+        enabled: protocols.imap
+      },
+      pop3: {
+        host: pop3Host,
+        port: pop3Port,
+        encryption: 'SSL/TLS',
+        enabled: protocols.pop3
+      },
+      smtp: {
+        host: smtpHost,
+        port: smtpPort,
+        altPort: 587,
+        encryption: smtpSecure ? 'SSL/TLS' : 'STARTTLS',
+        altEncryption: 'STARTTLS',
+        enabled: protocols.smtpOut
+      },
+      webmailUrl: 'https://mail.hostinger.com'
     };
   }
 
