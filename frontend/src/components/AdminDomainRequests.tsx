@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
-type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'DELETED';
 
 interface DnsRecordInput {
   type: 'TXT' | 'MX' | 'CNAME' | 'A' | 'NS';
@@ -73,10 +73,13 @@ const statusChip = (s: RequestStatus) =>
     ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
     : s === 'APPROVED'
     ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30'
+    : s === 'DELETED'
+    ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/30'
     : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/30';
 
 export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPendingCountChange }) => {
-  const [filter, setFilter] = useState<'PENDING' | 'ALL'>('PENDING');
+  const [filter, setFilter] = useState<'PENDING' | 'DELETED' | 'ALL'>('PENDING');
+  const [deletedCount, setDeletedCount] = useState(0);
   const [rows, setRows] = useState<DomainRequestRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -211,6 +214,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
     try {
       const res = await api.get(`/admin/domain-requests?status=${filter}`);
       setRows(res.data?.data || []);
+      setDeletedCount(res.data?.meta?.deleted ?? 0);
       onPendingCountChange?.(res.data?.meta?.pending ?? 0);
     } catch (err: any) {
       setFeedback({ type: 'error', message: err?.response?.data?.error || 'Failed to load domain requests' });
@@ -292,16 +296,21 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden text-xs font-bold">
-            {(['PENDING', 'ALL'] as const).map((f) => (
+            {(['PENDING', 'DELETED', 'ALL'] as const).map((f) => (
               <button
                 key={f}
                 type="button"
                 onClick={() => setFilter(f)}
-                className={`px-3 py-1.5 transition ${
+                className={`px-3 py-1.5 transition flex items-center gap-1.5 ${
                   filter === f ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                {f === 'PENDING' ? 'Pending' : 'All'}
+                <span>{f === 'PENDING' ? 'Pending' : f === 'DELETED' ? 'Deleted' : 'All'}</span>
+                {f === 'DELETED' && deletedCount > 0 && (
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${filter === f ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'}`}>
+                    {deletedCount}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -477,7 +486,11 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
         </div>
       ) : rows.length === 0 ? (
         <p className="text-center text-sm text-slate-500 py-12">
-          {filter === 'PENDING' ? 'No pending domain requests.' : 'No domain requests yet.'}
+          {filter === 'PENDING'
+            ? 'No pending domain requests.'
+            : filter === 'DELETED'
+            ? 'No deleted/cancelled domains.'
+            : 'No domain requests yet.'}
         </p>
       ) : (
         <div className="space-y-3">
@@ -578,6 +591,19 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                     <Globe className="w-3.5 h-3.5" />
                     <span>{r.dnsSent ? 'Update / Resend DNS' : 'Send DNS to Client'}</span>
                   </button>
+
+                  {r.status === 'DELETED' && (
+                    <button
+                      type="button"
+                      onClick={() => approve(r)}
+                      disabled={busyId === r.id}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      title="Restore and assign this domain back to the user"
+                    >
+                      {busyId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                      Restore &amp; Assign
+                    </button>
+                  )}
 
                   {r.status === 'PENDING' && (
                     <>

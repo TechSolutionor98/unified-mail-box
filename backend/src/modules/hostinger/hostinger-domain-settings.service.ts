@@ -19,7 +19,9 @@ export class HostingerDomainSettingsService {
 
     const [hasMailbox, hasRequest] = await Promise.all([
       prisma.emailAccount.count({ where: { userId, email: { endsWith: `@${cleanDomain}` } } }),
-      prisma.domainRequest.count({ where: { userId, domain: cleanDomain } })
+      prisma.domainRequest.count({
+        where: { userId, domain: cleanDomain, status: { notIn: ['DELETED', 'REJECTED'] } }
+      })
     ]);
 
     if (hasMailbox === 0 && hasRequest === 0) {
@@ -264,7 +266,23 @@ export class HostingerDomainSettingsService {
     const [removedAccounts] = await prisma.$transaction([
       prisma.emailAccount.deleteMany({ where: { id: { in: accIds } } }),
       prisma.domainAssignment.deleteMany({ where: { userId, domain: cleanDomain } }),
-      prisma.domainRequest.deleteMany({ where: { userId, domain: cleanDomain } })
+      prisma.domainRequest.upsert({
+        where: { userId_domain: { userId, domain: cleanDomain } },
+        create: {
+          userId,
+          domain: cleanDomain,
+          status: 'DELETED',
+          adminNote: 'Cancelled / deleted by user',
+          resolvedById: userId,
+          resolvedAt: new Date()
+        },
+        update: {
+          status: 'DELETED',
+          adminNote: 'Cancelled / deleted by user',
+          resolvedById: userId,
+          resolvedAt: new Date()
+        }
+      })
     ]);
 
     // Clean unread domain notifications for this user if present
@@ -297,6 +315,7 @@ export class HostingerDomainSettingsService {
 
     return {
       domain: cleanDomain,
+      status: 'DELETED',
       removedFromPortal: true,
       removedLocalAccounts: removedAccounts.count,
       deletedHostingerMailboxes,

@@ -271,7 +271,7 @@ export class AccountsController {
   public static async getMyDomainRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const requests = await prisma.domainRequest.findMany({
-        where: { userId: req.user!.id },
+        where: { userId: req.user!.id, status: { not: 'DELETED' } },
         orderBy: { updatedAt: 'desc' }
       });
 

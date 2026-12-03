@@ -69,6 +69,12 @@ export class DomainAssignmentService {
       data: { userId, domain, assignedById: adminId }
     });
 
+    // If this user previously deleted/cancelled this domain, mark it active/approved again so it shows back up cleanly.
+    await prisma.domainRequest.updateMany({
+      where: { userId, domain, status: 'DELETED' },
+      data: { status: 'APPROVED', adminNote: 'Re-assigned by administrator', resolvedById: adminId, resolvedAt: new Date() }
+    });
+
     // Bring all of this domain's Hostinger mailboxes into the user's dashboard
     const link = await AdminHostingerService.linkDomainMailboxes(userId, [domain]);
 
@@ -108,7 +114,15 @@ export class DomainAssignmentService {
       prisma.domainAssignment.createMany({
         data: toAdd.map((domain) => ({ userId, domain, assignedById: adminId })),
         skipDuplicates: true
-      })
+      }),
+      ...(toAdd.length
+        ? [
+            prisma.domainRequest.updateMany({
+              where: { userId, domain: { in: toAdd }, status: 'DELETED' },
+              data: { status: 'APPROVED', adminNote: 'Re-assigned by administrator', resolvedById: adminId, resolvedAt: new Date() }
+            })
+          ]
+        : [])
     ]);
 
     const removedDomains = toRemove.map((r) => r.domain);

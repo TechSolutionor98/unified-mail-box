@@ -205,11 +205,12 @@ router.delete('/hostinger/linked-accounts/:accountId', ...adminOnly, async (req,
 // ---- Domain requests (users asking to use a new domain) ----
 router.get('/domain-requests', ...adminOnly, async (req, res, next) => {
   try {
-    const [data, pending] = await Promise.all([
+    const [data, pending, deleted] = await Promise.all([
       DomainRequestService.list(req.query.status as string | undefined),
-      DomainRequestService.pendingCount()
+      DomainRequestService.pendingCount(),
+      DomainRequestService.deletedCount()
     ]);
-    res.status(200).json({ success: true, data, meta: { pending } });
+    res.status(200).json({ success: true, data, meta: { pending, deleted } });
   } catch (error) {
     next(error);
   }

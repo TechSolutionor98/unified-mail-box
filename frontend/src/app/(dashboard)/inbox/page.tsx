@@ -650,7 +650,7 @@ export default function InboxPage() {
     return Array.from(
       new Set([
         ...assignedDomains,
-        ...domainRequestInfo.filter((r) => r.status !== 'REJECTED').map((r) => r.domain.toLowerCase()),
+        ...domainRequestInfo.filter((r) => r.status !== 'REJECTED' && r.status !== 'DELETED').map((r) => r.domain.toLowerCase()),
         ...accounts.map((a) => a.email.split('@')[1]?.toLowerCase()).filter(Boolean)
       ])
     );

@@ -258,11 +258,33 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
       .send({ deleteMailboxesOnHostinger: false });
     assert.equal(cancelRes.status, 200);
     assert.equal(cancelRes.body.data.removedFromPortal, true);
+    assert.equal(cancelRes.body.data.status, 'DELETED');
     assert.equal(cancelRes.body.data.removedLocalAccounts, 2);
 
     const remainingMailboxes = await prisma.emailAccount.count({ where: { userId, email: { endsWith: `@${domain}` } } });
     assert.equal(remainingMailboxes, 0);
     const remainingAssign = await prisma.domainAssignment.findUnique({ where: { userId_domain: { userId, domain } } });
     assert.equal(remainingAssign, null);
+
+    // Hidden from user's /my-domain-requests & /my-domains after deletion
+    const myReqAfter = await request(app).get('/api/accounts/my-domain-requests').set('Authorization', `Bearer ${userToken}`);
+    assert.equal(myReqAfter.status, 200);
+    assert.equal(myReqAfter.body.data.some((r: any) => r.domain === domain), false);
+
+    // Visible on Admin side under DELETED status
+    const adminDeleted = await request(app).get('/api/admin/domain-requests?status=DELETED').set('Authorization', `Bearer ${adminToken}`);
+    assert.equal(adminDeleted.status, 200);
+    assert.equal(adminDeleted.body.data.some((r: any) => r.domain === domain && r.status === 'DELETED'), true);
+
+    // Re-creating a mailbox on the deleted domain makes it reappear for the user (PENDING -> APPROVED)
+    const recreate = await request(app)
+      .post('/api/accounts/request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ email: `again@${domain}`, password: 'Str0ng!Passw0rd' });
+    assert.equal(recreate.status, 201);
+    assert.equal(recreate.body.data.domainRequest.status, 'PENDING');
+
+    const myReqReopened = await request(app).get('/api/accounts/my-domain-requests').set('Authorization', `Bearer ${userToken}`);
+    assert.equal(myReqReopened.body.data.some((r: any) => r.domain === domain && r.status === 'PENDING'), true);
   });
 });

@@ -6,7 +6,7 @@ import { AdminNotificationService } from './admin-notification.service';
 import { UserNotificationService } from './user-notification.service';
 import { DomainAssignmentService } from './domain-assignment.service';
 
-export type DomainRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type DomainRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'DELETED';
 
 const httpError = (message: string, statusCode: number) => {
   const err: any = new Error(message);
@@ -146,6 +146,10 @@ export class DomainRequestService {
     return prisma.domainRequest.count({ where: { status: 'PENDING' } });
   }
 
+  public static async deletedCount(): Promise<number> {
+    return prisma.domainRequest.count({ where: { status: 'DELETED' } });
+  }
+
   /**
    * Approves: assigns the domain to the user (linking its existing Hostinger mailboxes)
    * and creates the user's requested mailboxes on Hostinger if the domain is there now.
@@ -153,7 +157,9 @@ export class DomainRequestService {
   public static async approve(adminId: string, requestId: string, adminNote?: string) {
     const req = await prisma.domainRequest.findUnique({ where: { id: requestId }, include: { user: { select: { email: true } } } });
     if (!req) throw httpError('Domain request not found', 404);
-    if (req.status !== 'PENDING') throw httpError(`This request is already ${req.status.toLowerCase()}.`, 409);
+    if (req.status !== 'PENDING' && req.status !== 'DELETED') {
+      throw httpError(`This request is already ${req.status.toLowerCase()}.`, 409);
+    }
 
     // Is the domain on Hostinger now? (live check so the admin gets an accurate answer)
     let onHostinger = false;

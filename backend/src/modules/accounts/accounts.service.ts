@@ -774,8 +774,17 @@ export class AccountsService {
       metadata: { email, requestedQuota: requestedQuota.toString(), notes: data.notes, domainRequested: !domainAllowed }
     });
 
-    // New domain → the admin gets an in-app notification + email alert with the domain, user, and requested mailbox
-    const domainRequest = domainAllowed ? null : await DomainRequestService.upsertPending(userId, domain, data.notes, email);
+    // New domain → the admin gets an in-app notification + email alert with the domain, user, and requested mailbox.
+    // Assigned/allowed domain → if it was previously marked DELETED for this user, restore it to APPROVED so it shows again.
+    let domainRequest = null;
+    if (domainAllowed) {
+      await prisma.domainRequest.updateMany({
+        where: { userId, domain, status: 'DELETED' },
+        data: { status: 'APPROVED', adminNote: 'Re-created by user', resolvedById: userId, resolvedAt: new Date() }
+      });
+    } else {
+      domainRequest = await DomainRequestService.upsertPending(userId, domain, data.notes, email);
+    }
 
     return {
       ...this.sanitizeAccount(account),
