@@ -142,25 +142,23 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [showAppConfigs, setShowAppConfigs] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Set default domain based on user's own domains
+  // Set domain state on open: preselectedDomain skips Step 1; otherwise user enters their own domain name manually
   useEffect(() => {
     if (isOpen) {
+      setError(null);
       if (preselectedDomain) {
         setSelectedDomain(preselectedDomain);
+        setCustomDomainInput('');
         setIsEnteringCustomDomain(false);
         setStep('CONFIGURE_MAILBOX');
       } else {
         setStep('SELECT_DOMAIN');
-        if (availableDomains.length > 0) {
-          setSelectedDomain(availableDomains[0]);
-          setIsEnteringCustomDomain(false);
-        } else {
-          setSelectedDomain('');
-          setIsEnteringCustomDomain(true);
-        }
+        setSelectedDomain('');
+        setCustomDomainInput('');
+        setIsEnteringCustomDomain(true);
       }
     }
-  }, [availableDomains, preselectedDomain, isOpen]);
+  }, [preselectedDomain, isOpen]);
 
   // Generate strong 14-char password
   const generateStrongPassword = () => {
@@ -520,125 +518,58 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           )}
 
           {/* ========================================================================= */}
-          {/* STEP 1: SELECT OR ADD DOMAIN                                              */}
+          {/* STEP 1: ENTER DOMAIN MANUALLY (NO PRE-LISTED DOMAINS OR EMAILS)           */}
           {/* ========================================================================= */}
           {step === 'SELECT_DOMAIN' && (
             <div className="space-y-4">
               <div className="space-y-1">
                 <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Select a domain for your business email
+                  Enter your domain name
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Choose one of your registered domains or link a custom domain to claim your free 1 GB email.
+                  Type the business domain name you want to use for creating your email addresses.
                 </p>
               </div>
 
-              {/* Domains Grid / Cards */}
-              <div className="space-y-2">
-                {availableDomains.map((d) => {
-                  const isSelected = selectedDomain === d && !isEnteringCustomDomain;
-                  return (
-                    <div
-                      key={d}
-                      onClick={() => {
-                        setSelectedDomain(d);
-                        setIsEnteringCustomDomain(false);
-                      }}
-                      className={`p-3.5 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
-                        isSelected
-                          ? 'border-purple-600 bg-purple-50/50 dark:bg-purple-950/20 shadow-sm ring-1 ring-purple-600/30'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] hover:border-slate-300 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${
-                          isSelected ? 'bg-purple-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                        }`}>
-                          <Globe className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <span className="font-bold text-xs text-slate-900 dark:text-white font-mono block">
-                            {d}
-                          </span>
-                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            Your Connected Domain
-                          </span>
-                        </div>
-                      </div>
+              <div className="p-4 rounded-2xl border border-purple-300 dark:border-purple-500/40 bg-purple-50/40 dark:bg-purple-950/15 space-y-3">
+                <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-purple-600" />
+                  <span>Your Domain Name</span>
+                </label>
 
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 text-[10px] font-extrabold">
-                          Free 1 GB
-                        </span>
-                        <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                          isSelected
-                            ? 'border-purple-600 bg-purple-600 text-white'
-                            : 'border-slate-300 dark:border-slate-700'
-                        }`}>
-                          {isSelected && <Check className="w-2.5 h-2.5" />}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                <input
+                  type="text"
+                  value={customDomainInput}
+                  onChange={(e) => setCustomDomainInput(e.target.value.toLowerCase().trim())}
+                  placeholder="e.g. yourcompany.com or tanabanafabrics.com"
+                  autoFocus
+                  className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:border-purple-600 shadow-xs"
+                />
 
-                {/* Option to Add / Type Custom Domain */}
-                <div
-                  onClick={() => setIsEnteringCustomDomain(true)}
-                  className={`p-3.5 rounded-2xl border transition cursor-pointer flex flex-col gap-2.5 ${
-                    isEnteringCustomDomain
-                      ? 'border-purple-600 bg-purple-50/50 dark:bg-purple-950/20 shadow-sm ring-1 ring-purple-600/30'
-                      : 'border-dashed border-slate-300 dark:border-slate-800 hover:border-slate-400'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                      <Plus className="w-4 h-4 text-purple-600" />
-                      Use another custom domain (e.g. bought on GoDaddy / Namecheap)
-                    </span>
-                    {isEnteringCustomDomain && (
-                      <span className="text-[10px] font-extrabold text-purple-600">Active</span>
-                    )}
-                  </div>
-
-                  {isEnteringCustomDomain && (
-                    <div className="space-y-2">
-                      <input
-                        type="text"
-                        value={customDomainInput}
-                        onChange={(e) => setCustomDomainInput(e.target.value.toLowerCase())}
-                        placeholder="e.g. tanabanafabrics.com or mycompany.com"
-                        autoFocus
-                        className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-purple-600"
-                      />
-                      <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-700 dark:text-indigo-300 flex items-start gap-1.5">
-                        <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <p className="leading-relaxed">
-                          New domain? Choose your email address and password in the next step. We&apos;ll send the request to our team,
-                          add <strong className="font-mono">{customDomainInput || 'your domain'}</strong> to our mail server and create your mailbox.
-                        </p>
-                      </div>
-                    </div>
-                  )}
+                <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-700 dark:text-indigo-300 flex items-start gap-1.5">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">
+                    Enter your domain above, then choose your email address and password in the next step. If it&apos;s a new domain,
+                    a notification &amp; email alert will be sent to the administrator to connect <strong className="font-mono">{customDomainInput || 'your domain'}</strong> and activate your mailbox.
+                  </p>
                 </div>
               </div>
 
-              {/* Hostinger Perks Pill Box */}
+              {/* Perks Pill Box */}
               <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-xs space-y-1.5 text-slate-600 dark:text-slate-400">
                 <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
                   <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                  What you get with Hostinger Free Business Email:
+                  What you get with Business Email:
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] pt-1">
                   <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                    <Check className="w-3 h-3" /> 1 GB High-Speed Storage
+                    <Check className="w-3 h-3" /> Cloud Webmail Inbox
                   </div>
                   <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
                     <Check className="w-3 h-3" /> Anti-Spam &amp; Zero-Bounce
                   </div>
                   <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                    <Check className="w-3 h-3" /> Webmail &amp; Mobile Access
+                    <Check className="w-3 h-3" /> Mobile &amp; Desktop IMAP/SMTP
                   </div>
                   <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
                     <Check className="w-3 h-3" /> Automated DNS Sync
@@ -1285,9 +1216,9 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
         {step === 'SELECT_DOMAIN' && (
           <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090d16] flex items-center justify-between gap-3 shrink-0">
             <div className="text-xs">
-              <span className="text-slate-400">Selected Domain: </span>
+              <span className="text-slate-400">Domain: </span>
               <strong className="text-purple-600 dark:text-purple-400 font-mono font-bold">
-                {effectiveDomain || 'Select a domain'}
+                {effectiveDomain || 'Enter a domain name'}
               </strong>
             </div>
 
