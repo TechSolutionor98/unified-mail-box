@@ -2,6 +2,7 @@ import { prisma, AccountStatus } from '../../db';
 import { AuditService } from '../audit/audit.service';
 import { HostingerService } from '../hostinger/hostinger.service';
 import { AdminHostingerService } from './admin-hostinger.service';
+import { AdminNotificationService } from './admin-notification.service';
 import { DomainAssignmentService } from './domain-assignment.service';
 
 export type DomainRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -18,12 +19,30 @@ const httpError = (message: string, statusCode: number) => {
  * → domain is assigned to the user and the requested mailboxes are created on Hostinger.
  */
 export class DomainRequestService {
-  /** Creates (or re-opens) the user's request for this domain. */
-  public static async upsertPending(userId: string, domain: string, userNote?: string | null) {
+  /** Creates (or re-opens) the user's request for this domain and alerts the admin via notification + email. */
+  public static async upsertPending(
+    userId: string,
+    domain: string,
+    userNote?: string | null,
+    requestedEmail?: string | null
+  ) {
     const clean = domain.trim().toLowerCase();
     const existing = await prisma.domainRequest.findUnique({ where: { userId_domain: { userId, domain: clean } } });
 
     if (existing && existing.status === 'PENDING') {
+      if (requestedEmail) {
+        try {
+          await AdminNotificationService.notifyNewDomainRequest({
+            requestId: existing.id,
+            userId,
+            domain: clean,
+            requestedEmail,
+            userNote
+          });
+        } catch (err: any) {
+          console.warn('[DomainRequestService] Notification warning:', err.message);
+        }
+      }
       return existing;
     }
 
@@ -40,8 +59,20 @@ export class DomainRequestService {
       targetUserId: userId,
       targetType: 'DOMAIN_REQUEST',
       targetId: row.id,
-      metadata: { domain: clean }
+      metadata: { domain: clean, requestedEmail: requestedEmail || null }
     });
+
+    try {
+      await AdminNotificationService.notifyNewDomainRequest({
+        requestId: row.id,
+        userId,
+        domain: clean,
+        requestedEmail,
+        userNote
+      });
+    } catch (err: any) {
+      console.warn('[DomainRequestService] Notification warning:', err.message);
+    }
 
     return row;
   }
@@ -140,6 +171,8 @@ export class DomainRequestService {
       data: { status: 'APPROVED', adminNote: adminNote || null, resolvedById: adminId, resolvedAt: new Date() }
     });
 
+    await AdminNotificationService.markDomainRequestRead(req.domain);
+
     await AuditService.log({
       actorId: adminId,
       action: 'ADMIN_DOMAIN_REQUEST_APPROVED',
@@ -170,6 +203,8 @@ export class DomainRequestService {
         data: { status: AccountStatus.REJECTED, adminNotes: note }
       })
     ]);
+
+    await AdminNotificationService.markDomainRequestRead(req.domain);
 
     await AuditService.log({
       actorId: adminId,

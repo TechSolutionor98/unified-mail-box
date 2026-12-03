@@ -28,7 +28,14 @@ const envSchema = z.object({
   MICROSOFT_CLIENT_SECRET: z.string().optional().default(''),
   MICROSOFT_REDIRECT_URI: z.string().optional().default(''),
   HOSTINGER_API_TOKEN: z.string().optional().default(''),
-  HOSTINGER_API_URL: z.string().optional().default('https://api.hostinger.com/v1')
+  HOSTINGER_API_URL: z.string().optional().default('https://api.hostinger.com/v1'),
+  ADMIN_NOTIFICATION_EMAIL: z.string().optional().default(''),
+  SMTP_HOST: z.string().optional().default(''),
+  SMTP_PORT: z.coerce.number().optional().default(465),
+  SMTP_SECURE: z.string().optional().default('true'),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM: z.string().optional().default('')
 });
 
 const parsed = envSchema.safeParse(process.env);

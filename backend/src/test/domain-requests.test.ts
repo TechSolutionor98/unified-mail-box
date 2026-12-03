@@ -83,6 +83,13 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
     assert.equal(row.user.email, `req_user_${stamp}@example.com`);
     assert.deepEqual(row.requestedMailboxes.map((m: any) => m.email), [`info@${domain}`]);
     assert.equal(row.status, 'PENDING');
+
+    const notifRes = await request(app).get('/api/admin/notifications').set('Authorization', `Bearer ${adminToken}`);
+    assert.equal(notifRes.status, 200);
+    const notif = notifRes.body.data.notifications.find((n: any) => n.domain === domain);
+    assert.ok(notif);
+    assert.equal(notif.requestedEmail, `info@${domain}`);
+    assert.equal(notif.isRead, false);
   });
 
   it('regular users cannot see or approve requests', async () => {

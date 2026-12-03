@@ -7,6 +7,7 @@ import { AccountsService } from '../accounts/accounts.service';
 import { AdminHostingerService } from './admin-hostinger.service';
 import { DomainAssignmentService } from './domain-assignment.service';
 import { DomainRequestService } from './domain-request.service';
+import { AdminNotificationService } from './admin-notification.service';
 
 const router = Router();
 
@@ -265,6 +266,83 @@ router.delete('/domain-assignments/:id', ...adminOnly, async (req, res, next) =>
   try {
     await DomainAssignmentService.unassign(req.user!.id, req.params.id);
     res.status(200).json({ success: true, message: 'Domain assignment removed' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---- Admin Notifications & Email Alert Configuration ----
+router.get('/notifications', ...adminOnly, async (_req, res, next) => {
+  try {
+    const [list, pendingDomainRequests, config] = await Promise.all([
+      AdminNotificationService.listNotifications(),
+      DomainRequestService.pendingCount(),
+      AdminNotificationService.getPublicConfig()
+    ]);
+    res.status(200).json({
+      success: true,
+      data: {
+        ...list,
+        pendingDomainRequests,
+        config
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/notifications/:id/read', ...adminOnly, async (req, res, next) => {
+  try {
+    const data = await AdminNotificationService.markRead(req.params.id);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/notifications/read-all', ...adminOnly, async (_req, res, next) => {
+  try {
+    const data = await AdminNotificationService.markAllRead();
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/notifications/config', ...adminOnly, async (_req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await AdminNotificationService.getPublicConfig() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/notifications/config', ...adminOnly, async (req, res, next) => {
+  try {
+    const data = await AdminNotificationService.saveConfig(req.user!.id, req.body || {});
+    res.status(200).json({ success: true, message: 'Admin notification email settings saved', data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/notifications/test-email', ...adminOnly, async (req, res, next) => {
+  try {
+    const result = await AdminNotificationService.sendTestEmail(req.body?.recipient);
+    if (!result.sent) {
+      res.status(400).json({
+        success: false,
+        error: result.error || 'Could not dispatch test email.',
+        data: result
+      });
+      return;
+    }
+    res.status(200).json({
+      success: true,
+      message: `Test alert email sent to ${result.recipients.join(', ')}`,
+      data: result
+    });
   } catch (error) {
     next(error);
   }

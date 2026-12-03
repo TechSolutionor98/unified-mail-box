@@ -33,7 +33,8 @@ import {
   XCircle,
   FileText,
   ExternalLink,
-  Globe
+  Globe,
+  Bell
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
@@ -143,9 +144,27 @@ export default function AdminPage() {
   // General Notification
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  // Live Admin Notifications (Bell + Dropdown)
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [showNotifMenu, setShowNotifMenu] = useState(false);
+
   // Health Status
   const [healthStatus, setHealthStatus] = useState<string>('Checking...');
   const [auditPermission, setAuditPermission] = useState<boolean | null>(null);
+
+  const fetchNotifications = async () => {
+    try {
+      const res = await api.get('/admin/notifications');
+      if (res.data?.success) {
+        setNotifications(res.data.data.notifications || []);
+        setUnreadNotifications(res.data.data.unreadCount || 0);
+        if (typeof res.data.data.pendingDomainRequests === 'number') {
+          setPendingDomainRequests(res.data.data.pendingDomainRequests);
+        }
+      }
+    } catch {}
+  };
 
   useEffect(() => {
     if (!authLoading) {
@@ -156,12 +175,14 @@ export default function AdminPage() {
       fetchRequests();
       fetchUsers();
       fetchHostingerDomains();
-      api
-        .get('/admin/domain-requests?status=PENDING')
-        .then((r) => setPendingDomainRequests(r.data?.meta?.pending ?? 0))
-        .catch(() => {});
+      fetchNotifications();
       checkAdminAccess();
       fetchHostingerConfig();
+
+      const interval = setInterval(() => {
+        fetchNotifications();
+      }, 15000);
+      return () => clearInterval(interval);
     }
   }, [user, authLoading, router]);
 
@@ -555,6 +576,91 @@ export default function AdminPage() {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {/* Admin Notification Bell */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowNotifMenu(!showNotifMenu)}
+              title="Domain Request Notifications"
+              className="relative p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition shadow-sm"
+            >
+              <Bell className={`w-4 h-4 ${unreadNotifications > 0 ? 'text-amber-500' : ''}`} />
+              {(unreadNotifications > 0 || pendingDomainRequests > 0) && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center shadow">
+                  {unreadNotifications > 0 ? unreadNotifications : pendingDomainRequests}
+                </span>
+              )}
+            </button>
+
+            {showNotifMenu && (
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl z-50 overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-[#090d16]">
+                  <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Bell className="w-3.5 h-3.5 text-amber-500" />
+                    Admin Notifications ({unreadNotifications} unread)
+                  </span>
+                  {unreadNotifications > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.post('/admin/notifications/read-all').catch(() => {});
+                        setUnreadNotifications(0);
+                        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {notifications.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-400">
+                      No domain request notifications yet.
+                    </div>
+                  ) : (
+                    notifications.slice(0, 15).map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={async () => {
+                          setShowNotifMenu(false);
+                          setActiveTab('domainRequests');
+                          if (!n.isRead) {
+                            await api.post(`/admin/notifications/${n.id}/read`).catch(() => {});
+                            fetchNotifications();
+                          }
+                        }}
+                        className={`w-full text-left p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition space-y-1 ${
+                          !n.isRead ? 'bg-amber-50/60 dark:bg-amber-500/5' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                            {n.title}
+                          </span>
+                          {!n.isRead && (
+                            <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {n.message}
+                        </p>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+                          <span>{new Date(n.createdAt).toLocaleString()}</span>
+                          <span className={n.emailSent ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400'}>
+                            {n.emailSent ? `✉ Emailed` : 'In-App Alert'}
+                          </span>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Theme Toggle Button */}
           <button
             onClick={toggleTheme}
@@ -628,6 +734,32 @@ export default function AdminPage() {
               &times;
             </button>
           </div>
+        )}
+
+        {/* Live New Domain Request Banner */}
+        {pendingDomainRequests > 0 && activeTab !== 'domainRequests' && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('domainRequests')}
+            className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-indigo-500/15 border border-amber-300 dark:border-amber-500/35 text-left flex items-center justify-between gap-3 hover:shadow-md transition"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4 animate-bounce" />
+              </div>
+              <div>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                  {pendingDomainRequests} New Domain Request{pendingDomainRequests === 1 ? '' : 's'} Pending Approval
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  A client requested to add a new domain for business email. Click to review, add in Hostinger, and approve.
+                </p>
+              </div>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold shrink-0">
+              Review Now &rarr;
+            </span>
+          </button>
         )}
 
         {/* Metric Cards Banner */}

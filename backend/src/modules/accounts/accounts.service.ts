@@ -774,8 +774,8 @@ export class AccountsService {
       metadata: { email, requestedQuota: requestedQuota.toString(), notes: data.notes, domainRequested: !domainAllowed }
     });
 
-    // New domain → the admin gets a request with the domain, the user and the requested mailbox
-    const domainRequest = domainAllowed ? null : await DomainRequestService.upsertPending(userId, domain, data.notes);
+    // New domain → the admin gets an in-app notification + email alert with the domain, user, and requested mailbox
+    const domainRequest = domainAllowed ? null : await DomainRequestService.upsertPending(userId, domain, data.notes, email);
 
     return {
       ...this.sanitizeAccount(account),
