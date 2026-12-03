@@ -131,6 +131,8 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
   // Fetch DNS status when domain is selected
   useEffect(() => {
     if (isOpen && selectedDomain) {
+      setDnsData(null);
+      setNsVerifyResult(null);
       fetchDomainDns(selectedDomain);
     }
   }, [isOpen, selectedDomain]);
@@ -308,7 +310,7 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                   DNS Configuration Table
                 </h3>
                 <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-600/20 dark:text-purple-300 text-[10px] font-extrabold">
-                  Hostinger Mail
+                  Business Email DNS
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -353,13 +355,17 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                 )}
               </div>
 
-              {dnsData?.isExternalDomain ? (
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
-                  External Domain (Registrar DNS)
+              {loading && !dnsData ? (
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                  Checking DNS...
+                </span>
+              ) : dnsData?.isConfigured ? (
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
+                  DNS Verified &amp; Connected
                 </span>
               ) : (
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
-                  Hostinger Cloud Connected
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
+                  External Registrar DNS (Pending Verification)
                 </span>
               )}
             </div>
@@ -369,22 +375,29 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
               <button
                 type="button"
                 onClick={handleCopyAllRecords}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center gap-2 active:scale-95"
+                disabled={loading && !dnsData}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center gap-2 active:scale-95 disabled:opacity-50"
               >
                 {copiedAll ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-                <span>{copiedAll ? 'All 5 Records Copied!' : '📋 Copy All Records (1-Click)'}</span>
+                <span>
+                  {copiedAll
+                    ? `All ${effectiveRecords.length} Record${effectiveRecords.length === 1 ? '' : 's'} Copied!`
+                    : 'Copy All Records (1-Click)'}
+                </span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleSyncHostinger}
-                disabled={syncing || !selectedDomain}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm disabled:opacity-50"
-                title="If this domain is on Hostinger, push DNS zone automatically"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                <span>{syncing ? 'Syncing...' : 'Auto-Sync'}</span>
-              </button>
+              {!hasAdminRecords && !dnsData?.isExternalDomain && (
+                <button
+                  type="button"
+                  onClick={handleSyncHostinger}
+                  disabled={syncing || !selectedDomain}
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                  title="Push DNS zone if nameservers point to Hostinger"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                  <span>{syncing ? 'Syncing...' : 'Auto-Sync'}</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -423,8 +436,17 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
           )}
 
           {/* ========================================================================= */}
-          {/* STEP 1: VERIFY DOMAIN DNS (EXACT HOSTINGER HPANEL STYLE)                   */}
+          {/* STEP 1: VERIFY DOMAIN DNS                                                 */}
           {/* ========================================================================= */}
+          {loading && !dnsData ? (
+            <div className="p-8 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-center space-y-2">
+              <RefreshCw className="w-5 h-5 animate-spin text-indigo-600 mx-auto" />
+              <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                Loading DNS records for {selectedDomain}...
+              </p>
+            </div>
+          ) : (
+          <>
           <div className="space-y-3.5">
             {/* CARD 1: Open DNS management */}
             <div className="p-4 sm:p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3 shadow-xs">
@@ -809,6 +831,8 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                 </div>
               </div>
             </>
+          )}
+          </>
           )}
 
         </div>

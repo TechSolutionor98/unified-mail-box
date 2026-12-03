@@ -758,9 +758,89 @@ export class HostingerService {
       }
     ];
 
-    let isExternalDomain = false;
+    // Evaluate REAL public DNS status (never treat an unpropagated hPanel zone template as "Connected")
+    const dns = await import('dns/promises');
+    const [currentNs, currentTxts, currentMxs] = await Promise.all([
+      dns.resolveNs(cleanDomain).then((r) => r.map((n) => n.toLowerCase().replace(/\.$/, ''))).catch(() => [] as string[]),
+      dns.resolveTxt(cleanDomain).then((r) => r.flat()).catch(() => [] as string[]),
+      dns.resolveMx(cleanDomain).then((r) => r.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''))).catch(() => [] as string[])
+    ]);
 
-    if (config.apiToken && config.apiToken.trim().length > 10) {
+    const pointsToHostingerNs = currentNs.some(
+      (ns) => ns.includes('dns-parking.com') || ns.includes('hostinger')
+    );
+    const isExternalDomain = !pointsToHostingerNs;
+
+    let isConfigured = false;
+    if (hasAdminProvided) {
+      const adminRecs: Array<{ type: string; name?: string; value: string; priority?: number }> =
+        Array.isArray(adminProvidedDns.records) && adminProvidedDns.records.length > 0
+          ? adminProvidedDns.records
+          : adminProvidedDns.verificationTxt
+          ? [{ type: 'TXT', name: '@', value: String(adminProvidedDns.verificationTxt) }]
+          : [];
+
+      const resolveHost = (name?: string) => {
+        const raw = (name || '@').trim().toLowerCase().replace(/\.$/, '');
+        if (!raw || raw === '@' || raw === cleanDomain) return cleanDomain;
+        return raw.endsWith(`.${cleanDomain}`) ? raw : `${raw}.${cleanDomain}`;
+      };
+
+      let matchedAll = adminRecs.length > 0;
+      const mappedAdminRecords: Array<{ type: string; name: string; value: string; priority?: number; status: 'ACTIVE' | 'PENDING' }> = [];
+
+      for (const rec of adminRecs) {
+        const type = String(rec.type || 'TXT').toUpperCase();
+        const host = resolveHost(rec.name);
+        const expected = String(rec.value || '').trim().toLowerCase().replace(/\.$/, '');
+        let found = false;
+        if (expected) {
+          if (type === 'TXT') {
+            const vals = host === cleanDomain ? currentTxts : await dns.resolveTxt(host).then((r) => r.flat()).catch(() => []);
+            found = vals.some((v) => v.toLowerCase().includes(expected));
+          } else if (type === 'MX') {
+            const vals = host === cleanDomain ? currentMxs : await dns.resolveMx(host).then((r) => r.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+            found = vals.some((m) => m === expected || m.includes(expected));
+          } else if (type === 'NS') {
+            const vals = host === cleanDomain ? currentNs : await dns.resolveNs(host).then((r) => r.map((n) => n.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+            found = vals.some((n) => n === expected || n.includes(expected));
+          } else if (type === 'CNAME') {
+            const vals = await dns.resolveCname(host).then((r) => r.map((c) => c.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+            found = vals.some((c) => c === expected || c.includes(expected));
+          } else if (type === 'A') {
+            const vals = await dns.resolve4(host).catch(() => []);
+            found = vals.some((ip) => ip.trim() === expected);
+          }
+        }
+        if (!found) matchedAll = false;
+        mappedAdminRecords.push({
+          type: rec.type,
+          name: rec.name || '@',
+          value: rec.value,
+          ...(rec.priority !== undefined && rec.priority !== null ? { priority: Number(rec.priority) } : {}),
+          status: found ? 'ACTIVE' : 'PENDING'
+        });
+      }
+
+      isConfigured = matchedAll;
+      return {
+        domain: cleanDomain,
+        verificationToken,
+        nameservers: currentNs.length > 0 ? currentNs : config.nameservers,
+        records: mappedAdminRecords,
+        isConfigured,
+        isExternalDomain,
+        isAccessible,
+        adminProvidedDns,
+        registrarInstructions
+      };
+    }
+
+    const hasLiveHostingerMx = currentMxs.some((mx) => mx.includes('hostinger.com'));
+    const hasLiveVerifyTxt = currentTxts.some((txt) => txt.toLowerCase().includes(verificationToken.toLowerCase()));
+    isConfigured = pointsToHostingerNs || hasLiveHostingerMx || hasLiveVerifyTxt;
+
+    if (!isExternalDomain && config.apiToken && config.apiToken.trim().length > 10) {
       try {
         const res = await axios.get(`https://developers.hostinger.com/api/dns/v1/zones/${cleanDomain}`, {
           headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
@@ -779,24 +859,23 @@ export class HostingerService {
               type,
               name,
               value: contentList,
-              status: 'ACTIVE' as const
+              status: isConfigured ? ('ACTIVE' as const) : ('PENDING' as const)
             });
           }
 
           return {
             domain: cleanDomain,
             verificationToken,
-            nameservers: config.nameservers,
+            nameservers: currentNs.length > 0 ? currentNs : config.nameservers,
             records: liveRecords,
-            isConfigured: true,
-            isExternalDomain: false,
+            isConfigured,
+            isExternalDomain,
+            isAccessible,
             adminProvidedDns,
             registrarInstructions
           };
         }
       } catch (err: any) {
-        // If Hostinger returns 403 or domain not found, it is an external domain
-        isExternalDomain = true;
         console.warn(`Hostinger DNS live query warning for ${cleanDomain}:`, err.response?.data?.message || err.message);
       }
     }
@@ -804,10 +883,11 @@ export class HostingerService {
     return {
       domain: cleanDomain,
       verificationToken,
-      nameservers: config.nameservers,
-      records: defaultRecords,
-      isConfigured: !isExternalDomain,
+      nameservers: currentNs.length > 0 ? currentNs : config.nameservers,
+      records: defaultRecords.map((r) => ({ ...r, status: isConfigured ? ('ACTIVE' as const) : ('PENDING' as const) })),
+      isConfigured,
       isExternalDomain,
+      isAccessible,
       adminProvidedDns,
       registrarInstructions
     };

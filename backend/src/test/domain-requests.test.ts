@@ -123,6 +123,10 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
       .get(`/api/hostinger/dns/${domain}`)
       .set('Authorization', `Bearer ${userToken}`);
     assert.equal(clientDnsRes.status, 200);
+    assert.equal(clientDnsRes.body.data.isConfigured, false);
+    assert.equal(clientDnsRes.body.data.isExternalDomain, true);
+    assert.equal(clientDnsRes.body.data.records.length, 2);
+    assert.equal(clientDnsRes.body.data.records[0].status, 'PENDING');
     assert.equal(clientDnsRes.body.data.verificationToken, `hpanel_txt_${stamp}`);
     assert.equal(clientDnsRes.body.data.adminProvidedDns.adminNote, 'Add TXT and MX records at GoDaddy');
     assert.equal(clientDnsRes.body.data.adminProvidedDns.records.length, 2);
