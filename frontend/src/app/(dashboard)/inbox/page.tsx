@@ -556,8 +556,15 @@ export default function InboxPage() {
     }
   };
 
-  // Launch Webmail for specific account
+  // Launch Webmail in a new browser tab on the current app domain
   const openWebmailForAccount = (acc: ConnectedAccount) => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('webmail_active_account_id', acc.id);
+      localStorage.setItem('webmail_mailbox_email', acc.email);
+      const webmailUrl = `${window.location.origin}/webmail?accountId=${encodeURIComponent(acc.id)}`;
+      window.open(webmailUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
     setSelectedAccountId(acc.id);
     setViewMode('webmail');
   };
@@ -1518,22 +1525,6 @@ export default function InboxPage() {
                                 <span>Manage</span>
                               </button>
                             )}
-
-                            {/* Domain DNS Records Button */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const dom = acc.email.split('@')[1];
-                                setSelectedDnsDomain(dom);
-                                setIsDnsModalOpen(true);
-                              }}
-                              className="px-3 py-2 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-xs font-bold text-sky-700 dark:text-sky-300 transition flex items-center gap-1.5"
-                              title="View & Add DNS Records for this Domain"
-                            >
-                              <Globe className="w-3.5 h-3.5 text-sky-500" />
-                              <span>DNS Records</span>
-                            </button>
 
                             {/* Open Webmail or Check Status */}
                             {acc.status === 'ACTIVE' ? (

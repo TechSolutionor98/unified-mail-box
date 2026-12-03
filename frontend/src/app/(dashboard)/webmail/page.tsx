@@ -25,11 +25,13 @@ import {
   Paperclip,
   Reply,
   Forward,
-  HardDrive
+  HardDrive,
+  Globe
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
+import { DomainDnsModal } from '@/components/DomainDnsModal';
 
 interface ConnectedAccount {
   id: string;
@@ -87,15 +89,44 @@ export default function DedicatedWebmailPage() {
   const [composeBody, setComposeBody] = useState('');
   const [sending, setSending] = useState(false);
 
-  // Notification Banner
+  // Notification Banner & Domain DNS Status
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [domainDnsAlert, setDomainDnsAlert] = useState<{ domain: string; pendingCount: number; totalCount: number } | null>(null);
+  const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
+
+  const checkActiveDomainDns = async (emailAddr: string) => {
+    const dom = emailAddr.split('@')[1]?.trim().toLowerCase();
+    if (!dom) return;
+    try {
+      const dnsRes = await api.get(`/hostinger/dns/${dom}`);
+      if (dnsRes.data?.success && dnsRes.data.data) {
+        const d = dnsRes.data.data;
+        const recs = Array.isArray(d.records) ? d.records : [];
+        const pendingCount =
+          typeof d.pendingCount === 'number'
+            ? d.pendingCount
+            : recs.filter((r: any) => r.status === 'PENDING').length;
+        if (!d.isConfigured && recs.length > 0 && pendingCount > 0) {
+          setDomainDnsAlert({ domain: dom, pendingCount, totalCount: recs.length });
+        } else {
+          setDomainDnsAlert(null);
+        }
+      }
+    } catch {}
+  };
 
   // 1. Initial Load: Retrieve Active Mailbox
   useEffect(() => {
     async function loadMailbox() {
       setLoadingAccount(true);
       try {
-        const storedAccountId = typeof window !== 'undefined' ? localStorage.getItem('webmail_active_account_id') : null;
+        const urlAccountId =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('accountId')
+            : null;
+        const storedAccountId =
+          urlAccountId ||
+          (typeof window !== 'undefined' ? localStorage.getItem('webmail_active_account_id') : null);
 
         // Fetch accounts
         const res = await api.get('/accounts');
@@ -111,12 +142,13 @@ export default function DedicatedWebmailPage() {
           let matched = activeAccounts.find(a => a.id === storedAccountId);
           if (!matched) {
             matched = activeAccounts[0];
-            if (typeof window !== 'undefined') {
-              localStorage.setItem('webmail_active_account_id', matched.id);
-              localStorage.setItem('webmail_mailbox_email', matched.email);
-            }
+          }
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('webmail_active_account_id', matched.id);
+            localStorage.setItem('webmail_mailbox_email', matched.email);
           }
           setActiveAccount(matched);
+          checkActiveDomainDns(matched.email);
         } else {
           router.push('/webmail/login');
         }
@@ -371,6 +403,26 @@ export default function DedicatedWebmailPage() {
           </button>
         </div>
       </header>
+
+      {/* Live Pending DNS Banner (if mailbox domain still has incomplete DNS) */}
+      {domainDnsAlert && (
+        <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200 font-semibold">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              DNS setup pending for <strong className="font-mono">{domainDnsAlert.domain}</strong> ({domainDnsAlert.pendingCount} of {domainDnsAlert.totalCount} mail records remaining) — emails may not deliver properly until added.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsDnsModalOpen(true)}
+            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold transition flex items-center gap-1.5"
+          >
+            <Globe className="w-3 h-3" />
+            <span>View DNS Records</span>
+          </button>
+        </div>
+      )}
 
       {/* Notification Toast */}
       {notification && (
@@ -721,6 +773,17 @@ export default function DedicatedWebmailPage() {
           </div>
         </div>
       )}
+
+      <DomainDnsModal
+        isOpen={isDnsModalOpen}
+        onClose={() => {
+          setIsDnsModalOpen(false);
+          if (activeAccount?.email) {
+            checkActiveDomainDns(activeAccount.email);
+          }
+        }}
+        defaultDomain={domainDnsAlert?.domain || activeAccount?.email?.split('@')[1] || ''}
+      />
     </div>
   );
 }
