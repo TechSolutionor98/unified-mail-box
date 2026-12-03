@@ -210,14 +210,10 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
       if (res.data?.success) {
         const result = res.data.data;
         setNsVerifyResult(result);
-        if (result?.verified && result?.onboarded) {
-          setSuccessMessage(result.message || `Domain ${selectedDomain} verified!`);
-          await fetchDomainDns(selectedDomain);
-        } else if (result?.verified) {
-          setSuccessMessage(result.message || `DNS records detected on ${selectedDomain}!`);
-        } else {
-          setError(result.message || `DNS records not detected yet on ${selectedDomain}.`);
+        if (result?.verified) {
+          setSuccessMessage(result.message || `All DNS records verified for ${selectedDomain}!`);
         }
+        await fetchDomainDns(selectedDomain);
       }
     } catch (err: any) {
       setError(err.response?.data?.error || err.response?.data?.message || 'DNS verification check failed.');
@@ -233,251 +229,270 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const activeCount = effectiveRecords.filter((r) => r.status === 'ACTIVE').length;
+  const pendingCount = effectiveRecords.length - activeCount;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in-50 duration-150">
-      <div className="w-full max-w-4xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        {/* Header (Hostinger hPanel Style) */}
-        <div className="h-16 px-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-slate-50 dark:bg-[#090d16]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-blue-600 text-white flex items-center justify-center shadow-lg shadow-purple-600/25">
-              <Globe className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
-                  DNS Configuration Table
-                </h3>
-                <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-600/20 dark:text-purple-300 text-[10px] font-extrabold">
-                  Business Email DNS
-                </span>
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/75 dark:bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-5xl bg-slate-50 dark:bg-[#070a13] border border-slate-200/80 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* THEMED HERO HEADER (Matches Unified Mail Hub Purple-Indigo Dark Gradient) */}
+        <div className="px-6 py-5 bg-gradient-to-br from-purple-900 via-indigo-950 to-slate-950 text-white relative overflow-hidden shrink-0 border-b border-indigo-500/20">
+          <div className="absolute -top-12 -right-12 w-64 h-64 bg-purple-500/20 rounded-full blur-3xl pointer-events-none" />
+
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 text-white flex items-center justify-center shadow-lg shadow-purple-500/30 shrink-0">
+                <Globe className="w-5 h-5" />
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                All records needed to connect your domain in one unified table
-              </p>
-            </div>
-          </div>
 
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-purple-500/25 border border-purple-400/30 text-purple-200 text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" /> Business Email DNS
+                  </span>
+                  {loading && !dnsData ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-indigo-200">
+                      Checking DNS...
+                    </span>
+                  ) : dnsData?.isConfigured ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> DNS Verified &amp; Connected
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-200 border border-amber-400/30">
+                      {hasAdminRecords ? `${pendingCount} Pending Verification` : 'Waiting for Admin DNS'}
+                    </span>
+                  )}
+                </div>
 
-        {/* Content Body - Single Page All Records */}
-        <div className="p-6 overflow-y-auto space-y-5">
-          {/* Top Bar: Locked to Exact Domain + Status + Copy All */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
-              <div>
-                <label className="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-0.5">
-                  Domain
-                </label>
-                <span className="font-mono text-sm font-extrabold text-purple-600 dark:text-purple-400">
+                <h3 className="font-mono font-extrabold text-lg sm:text-xl tracking-tight text-white truncate">
                   {selectedDomain || 'yourdomain.com'}
-                </span>
+                </h3>
+                <p className="text-[11px] text-indigo-200/80">
+                  Add these DNS records at your domain registrar to connect email delivery cleanly.
+                </p>
               </div>
-
-              {loading && !dnsData ? (
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                  Checking DNS...
-                </span>
-              ) : dnsData?.isConfigured ? (
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
-                  DNS Verified &amp; Connected
-                </span>
-              ) : (
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
-                  {hasAdminRecords ? 'Pending DNS Verification' : 'Waiting for Admin DNS'}
-                </span>
-              )}
             </div>
 
-            {hasAdminRecords && (
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <div className="flex items-center gap-2.5 shrink-0">
+              {hasAdminRecords && (
                 <button
                   type="button"
                   onClick={handleCopyAllRecords}
                   disabled={loading && !dnsData}
-                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center gap-2 active:scale-95 disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-violet-500 hover:from-indigo-400 hover:to-violet-400 text-white text-xs font-extrabold transition shadow-lg shadow-purple-600/30 flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
                 >
-                  {copiedAll ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+                  {copiedAll ? <Check className="w-4 h-4 text-emerald-200" /> : <Copy className="w-4 h-4" />}
                   <span>
                     {copiedAll
-                      ? `All ${effectiveRecords.length} Record${effectiveRecords.length === 1 ? '' : 's'} Copied!`
-                      : 'Copy All Records (1-Click)'}
+                      ? `Copied All ${effectiveRecords.length}`
+                      : 'Copy All Records'}
                   </span>
                 </button>
-              </div>
-            )}
-          </div>
+              )}
 
-          {/* Feedback alerts */}
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-indigo-100 hover:text-white transition"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* BODY */}
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+          {/* Request / Network Error (non-verification API failure) */}
           {error && (
-            <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/25 text-red-700 dark:text-red-400 text-xs flex items-start gap-2.5">
+            <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/25 text-red-700 dark:text-red-300 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="leading-relaxed font-medium">{error}</div>
             </div>
           )}
 
           {successMessage && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 text-emerald-800 dark:text-emerald-300 text-xs flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
               <div className="leading-relaxed font-bold">{successMessage}</div>
             </div>
           )}
 
+          {/* Source & Progress Strip */}
           {dnsData?.dnsSource === 'HOSTINGER_LIVE' ? (
-            <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-200 text-xs flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 font-bold">
-                <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
-                Live Mail DNS Records Fetched Automatically from Mail Server (MX, SPF, DKIM, DMARC)
-              </span>
-              {typeof dnsData?.pendingCount === 'number' && dnsData.pendingCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-extrabold">
-                  {dnsData.pendingCount} of {effectiveRecords.length} Remaining
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0c121e] border border-indigo-200/80 dark:border-indigo-500/25 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+              <span className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                <span className="w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <Sparkles className="w-3.5 h-3.5" />
                 </span>
-              )}
+                Live Mail DNS Fetched Automatically (MX, SPF, DKIM, DMARC)
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+                  {activeCount}/{effectiveRecords.length} Active
+                </span>
+                {pendingCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                    {pendingCount} Remaining
+                  </span>
+                )}
+              </div>
             </div>
           ) : dnsData?.adminProvidedDns ? (
-            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200 text-xs space-y-1">
-              <div className="flex items-center justify-between gap-2 font-bold">
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0c121e] border border-emerald-200/80 dark:border-emerald-500/30 text-xs space-y-1 shadow-xs">
+              <div className="flex items-center justify-between gap-2 font-bold text-emerald-800 dark:text-emerald-200">
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   Official DNS Configuration Provided by Administrator
                 </span>
-                <span className="text-[10px] font-mono opacity-80">
+                <span className="text-[10px] font-mono text-slate-400">
                   {new Date(dnsData.adminProvidedDns.updatedAt).toLocaleString()}
                 </span>
               </div>
               {dnsData.adminProvidedDns.adminNote && (
-                <p className="text-[11px] leading-relaxed pl-5.5">
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed pl-5.5">
                   <strong>Admin Note:</strong> {dnsData.adminProvidedDns.adminNote}
                 </p>
               )}
             </div>
           ) : null}
 
-          {/* ========================================================================= */}
-          {/* STEP 1: VERIFY DOMAIN DNS                                                 */}
-          {/* ========================================================================= */}
           {loading && !dnsData ? (
-            <div className="p-8 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-center space-y-2">
-              <RefreshCw className="w-5 h-5 animate-spin text-indigo-600 mx-auto" />
+            <div className="p-10 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 text-center space-y-2.5 shadow-xs">
+              <RefreshCw className="w-6 h-6 animate-spin text-indigo-600 mx-auto" />
               <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                Loading DNS records for {selectedDomain}...
+                Fetching live DNS records for {selectedDomain}...
               </p>
             </div>
           ) : (
-          <>
-          <div className="space-y-3.5">
-            {/* CARD 1: Open DNS management */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3 shadow-xs">
-              <div className="flex items-start gap-3.5">
-                <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
-                  1
+            <div className="space-y-4">
+              {/* STEP 1 */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                    1
+                  </div>
+                  <div className="space-y-0.5">
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      Open DNS management
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Log in to your registrar and open DNS settings for <strong className="text-indigo-600 dark:text-indigo-400 font-mono">{selectedDomain}</strong>.
+                    </p>
+                  </div>
                 </div>
-                <div className="space-y-1 flex-1">
-                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    Open DNS management
-                  </h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Log in to your domain provider and open the DNS management for <strong className="text-slate-800 dark:text-slate-200 font-mono">{selectedDomain}</strong>.
-                  </p>
-                </div>
-              </div>
 
-              <div className="pl-10">
                 <select
                   value={selectedRegistrar}
                   onChange={(e) => setSelectedRegistrar(e.target.value)}
-                  className="w-full sm:w-60 bg-white dark:bg-[#0c121e] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-purple-600 shadow-xs"
+                  className="w-full sm:w-52 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-indigo-500 shadow-xs shrink-0"
                 >
                   {REGISTRAR_OPTIONS.map((reg) => (
                     <option key={reg} value={reg}>
-                      {reg}
+                      Registrar: {reg}
                     </option>
                   ))}
                 </select>
               </div>
-            </div>
 
-            {/* CARD 2: Add DNS records provided by Admin (or default TXT verification record) */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-3.5 shadow-xs">
-              <div className="flex items-start gap-3.5">
-                <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
-                  2
+              {/* STEP 2 */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 space-y-3.5 shadow-xs">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                    2
+                  </div>
+                  <div className="space-y-0.5 flex-1">
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      {hasAdminRecords
+                        ? `Add these ${effectiveRecords.length} DNS record${effectiveRecords.length === 1 ? '' : 's'} to your DNS settings`
+                        : 'Waiting for Administrator DNS Records'}
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {hasAdminRecords
+                        ? `Copy each record below into your registrar's DNS zone for ${selectedDomain}:`
+                        : `No DNS records have been published for ${selectedDomain} yet.`}
+                    </p>
+                  </div>
                 </div>
-                <div className="space-y-1 flex-1">
-                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    {hasAdminRecords
-                      ? `Add these DNS record${effectiveRecords.length === 1 ? '' : 's'} to your DNS settings`
-                      : 'Waiting for Administrator DNS Records'}
-                  </h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    {hasAdminRecords
-                      ? `Head to the DNS record management area at your domain provider and add all records provided for ${selectedDomain} below:`
-                      : `No DNS records have been sent by your administrator for ${selectedDomain} yet.`}
-                  </p>
-                </div>
-              </div>
 
-              {hasAdminRecords ? (
-                <div className="pl-0 sm:pl-10">
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white dark:bg-[#0c121e] shadow-xs">
+                {hasAdminRecords ? (
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden bg-slate-50/40 dark:bg-[#070b14] shadow-inner">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
-                          <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-slate-900/50">
-                            <th className="py-2.5 px-3">Type</th>
-                            <th className="py-2.5 px-3">Host / Name</th>
-                            <th className="py-2.5 px-3">Value / Points To</th>
-                            <th className="py-2.5 px-3 text-center">Priority</th>
-                            <th className="py-2.5 px-3 text-center">TTL</th>
-                            <th className="py-2.5 px-3 text-center">Status</th>
+                          <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-[#090d16]">
+                            <th className="py-2.5 px-3.5 whitespace-nowrap">Type</th>
+                            <th className="py-2.5 px-3.5 whitespace-nowrap">Host / Name</th>
+                            <th className="py-2.5 px-3.5">Value / Points To</th>
+                            <th className="py-2.5 px-3 text-center whitespace-nowrap">Priority</th>
+                            <th className="py-2.5 px-3 text-center whitespace-nowrap">TTL</th>
+                            <th className="py-2.5 px-3.5 text-center whitespace-nowrap">Status</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono text-[11px]">
+                        <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70 font-mono text-[11px] bg-white dark:bg-[#0c121e]">
                           {effectiveRecords.map((rec, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition group">
-                              <td className="py-3 px-3">
-                                <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
-                                  rec.type === 'MX'
-                                    ? 'bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300'
-                                    : rec.type === 'TXT'
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-                                    : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
-                                }`}>
+                            <tr key={idx} className="hover:bg-indigo-50/35 dark:hover:bg-indigo-500/5 transition">
+                              <td className="py-3 px-3.5 whitespace-nowrap">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md font-extrabold text-[10px] ${
+                                    rec.type === 'MX'
+                                      ? 'bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300'
+                                      : rec.type === 'TXT'
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                      : rec.type === 'NS'
+                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                                      : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
+                                  }`}
+                                >
                                   {rec.type}
                                 </span>
                               </td>
-                              <td className="py-3 px-3 font-bold text-slate-900 dark:text-white">
+
+                              <td className="py-3 px-3.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1.5">
                                   <span>{rec.name}</span>
                                   <button
                                     type="button"
                                     onClick={() => copyToClipboard(rec.name, `admin-name-${idx}`)}
-                                    className="text-slate-400 hover:text-purple-600 p-1 rounded border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition"
+                                    className="text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                                     title="Copy Host"
                                   >
-                                    {copiedKey === `admin-name-${idx}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                                    {copiedKey === `admin-name-${idx}` ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
                                   </button>
                                 </div>
                               </td>
-                              <td className="py-3 px-3 max-w-md break-all font-semibold text-slate-800 dark:text-slate-200">
-                                <div className="inline-flex items-center gap-2 flex-wrap">
-                                  <span>{rec.value}</span>
+
+                              <td className="py-3 px-3.5 min-w-[260px]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-800 dark:text-slate-200 break-all">
+                                    {rec.value}
+                                  </span>
                                   <button
                                     type="button"
                                     onClick={() => copyToClipboard(rec.value, `admin-val-${idx}`)}
-                                    className="px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1 transition shrink-0"
+                                    className={`px-2.5 py-1 rounded-lg border text-[10px] font-sans font-bold inline-flex items-center gap-1 transition shrink-0 ${
+                                      copiedKey === `admin-val-${idx}`
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-indigo-300 hover:bg-indigo-50/70 dark:hover:bg-indigo-500/15 text-slate-700 dark:text-slate-300'
+                                    }`}
                                     title="Copy Value"
                                   >
                                     {copiedKey === `admin-val-${idx}` ? (
                                       <>
-                                        <Check className="w-3 h-3 text-emerald-500" />
-                                        <span className="text-emerald-600">Copied</span>
+                                        <Check className="w-3 h-3" />
+                                        <span>Copied</span>
                                       </>
                                     ) : (
                                       <>
@@ -488,19 +503,22 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                                   </button>
                                 </div>
                               </td>
-                              <td className="py-3 px-3 text-center text-slate-700 dark:text-slate-300 font-bold">
+
+                              <td className="py-3 px-3 text-center text-slate-700 dark:text-slate-300 font-bold whitespace-nowrap">
                                 {rec.priority !== null && rec.priority !== undefined ? rec.priority : '-'}
                               </td>
-                              <td className="py-3 px-3 text-center text-slate-500">
+
+                              <td className="py-3 px-3 text-center text-slate-500 whitespace-nowrap">
                                 {rec.ttl}
                               </td>
-                              <td className="py-3 px-3 text-center">
+
+                              <td className="py-3 px-3.5 text-center whitespace-nowrap">
                                 {rec.status === 'ACTIVE' ? (
-                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-sans font-extrabold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
                                     Active
                                   </span>
                                 ) : (
-                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-sans font-extrabold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
                                     Pending
                                   </span>
                                 )}
@@ -511,91 +529,104 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                       </table>
                     </div>
                   </div>
-                </div>
-              ) : (
-                <div className="pl-0 sm:pl-10">
+                ) : (
                   <div className="p-4 rounded-xl border border-dashed border-amber-300 dark:border-amber-500/40 bg-amber-50/60 dark:bg-amber-950/20 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                    Once the administrator configures <strong className="font-mono">{selectedDomain}</strong> and sends your DNS records, they will appear right here and you will also get an email &amp; website notification.
+                    Once <strong className="font-mono">{selectedDomain}</strong> is added to the mail server or DNS instructions are sent by your administrator, they will appear right here automatically.
+                  </div>
+                )}
+              </div>
+
+              {/* STEP 3 */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                    3
+                  </div>
+                  <div className="space-y-0.5 flex-1">
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      Wait 5–15 minutes &amp; verify
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      After saving these records at your registrar, changes usually take <strong>5–15 minutes</strong> to propagate globally.
+                    </p>
+                    {cooldownSeconds > 0 && (
+                      <p className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 pt-0.5 tabular-nums">
+                        <Clock className="w-3 h-3" />
+                        <span>Next live status check available in {cooldownSeconds}s</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleVerifyNameservers}
+                  disabled={verifyingNs || cooldownSeconds > 0 || !selectedDomain || !hasAdminRecords}
+                  className={`px-5 py-2.5 rounded-xl text-xs font-extrabold transition flex items-center gap-2 shrink-0 ${
+                    cooldownSeconds > 0 || !hasAdminRecords
+                      ? 'border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 cursor-not-allowed opacity-85'
+                      : 'bg-gradient-to-r from-indigo-600 via-purple-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-md shadow-indigo-600/25 active:scale-95'
+                  }`}
+                >
+                  {verifyingNs ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Checking DNS...</span>
+                    </>
+                  ) : cooldownSeconds > 0 ? (
+                    <>
+                      <Clock className="w-3.5 h-3.5" />
+                      <span className="font-mono tabular-nums">Check status ({cooldownSeconds}s)</span>
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Check Status</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Single clean verification status feedback (never duplicates top error) */}
+              {nsVerifyResult && (
+                <div
+                  className={`p-3.5 rounded-2xl text-xs border flex items-start gap-2.5 ${
+                    nsVerifyResult.verified
+                      ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                      : 'bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200 border-amber-200 dark:border-amber-500/30'
+                  }`}
+                >
+                  {nsVerifyResult.verified ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-0.5 leading-relaxed">
+                    <p className="font-extrabold">
+                      {nsVerifyResult.verified
+                        ? `All DNS records verified on ${selectedDomain}!`
+                        : `${pendingCount > 0 ? pendingCount : 'Some'} DNS record${pendingCount === 1 ? ' is' : 's are'} still pending propagation on ${selectedDomain}`}
+                    </p>
+                    {!nsVerifyResult.verified && (
+                      <p className="text-[11px] opacity-90">
+                        Each missing record is marked <strong>Pending</strong> in the table above. Make sure you added them in your registrar and try again when the countdown finishes.
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
             </div>
-
-            {/* CARD 3: Wait 5-15 minutes */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-[#f8fafc] dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-start gap-3.5">
-                <div className="w-7 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
-                  3
-                </div>
-                <div className="space-y-0.5 flex-1">
-                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    Wait 5–15 minutes
-                  </h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    After adding the record, the changes usually take <strong>5–15 minutes</strong> to sync. Rarely, it can take up to 24 hours.
-                  </p>
-                  {cooldownSeconds > 0 && (
-                    <p className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 pt-0.5">
-                      <Clock className="w-3 h-3" />
-                      <span>Next status check available in {cooldownSeconds}s</span>
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Check status button with 60s countdown */}
-              <button
-                type="button"
-                onClick={handleVerifyNameservers}
-                disabled={verifyingNs || cooldownSeconds > 0 || !selectedDomain || !hasAdminRecords}
-                className="px-5 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-white text-xs font-bold transition shadow-xs flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
-              >
-                {verifyingNs ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Checking...</span>
-                  </>
-                ) : cooldownSeconds > 0 ? (
-                  <>
-                    <Clock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                    <span className="font-mono tabular-nums">Check status ({cooldownSeconds}s)</span>
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Check status</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Feedback alert if check status was pressed */}
-            {nsVerifyResult && (
-              <div className={`p-3 rounded-xl text-xs font-semibold border ${
-                nsVerifyResult.verified
-                  ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                  : 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
-              }`}>
-                <div className="flex items-center gap-2">
-                  {nsVerifyResult.verified ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />}
-                  <span>{nsVerifyResult.message}</span>
-                </div>
-              </div>
-            )}
-          </div>
-          </>
           )}
-
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090d16] flex items-center justify-between shrink-0">
+        <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#090d16] flex items-center justify-between shrink-0">
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Mail servers take 5-30 minutes to detect updated DNS records globally.
+            DNS updates usually take 5–30 minutes to propagate across global resolvers.
           </p>
           <button
             onClick={onClose}
-            className="px-6 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition"
+            className="px-5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-extrabold transition"
           >
             Close
           </button>
