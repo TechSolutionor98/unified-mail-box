@@ -147,6 +147,70 @@ export const ConnectAppsModal: React.FC<ConnectAppsModalProps> = ({
             </div>
           ) : info ? (
             <>
+              {/* Device Setup Instructions (Top) */}
+              <div className="p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 space-y-3">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                  <Laptop className="w-3.5 h-3.5 text-sky-500" /> Mobile &amp; Desktop Setup Guide
+                </h4>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'android' as const, label: 'Android (Gmail App)' },
+                    { id: 'iphone' as const, label: 'iPhone / Apple Mail' },
+                    { id: 'outlook' as const, label: 'Microsoft Outlook' },
+                    { id: 'other' as const, label: 'Thunderbird / Other' }
+                  ].map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDeviceGuide(d.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                        deviceGuide === d.id
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-slate-50 dark:bg-[#070b14] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+
+                <ol className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 list-decimal list-inside bg-slate-50 dark:bg-[#070b14] p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                  {deviceGuide === 'android' && (
+                    <>
+                      <li>Open the <strong>Gmail</strong> app → tap your profile picture → <strong>Add another account</strong> → choose <strong>Other</strong>.</li>
+                      <li>Enter <strong className="font-mono">{info.email}</strong> → select <strong>Personal (IMAP)</strong> → enter your mailbox password.</li>
+                      <li>Set Incoming server to <strong className="font-mono">{info.imap.host}</strong> (Port <strong>{info.imap.port}</strong>, Security <strong>{info.imap.encryption}</strong>).</li>
+                      <li>Set Outgoing SMTP server to <strong className="font-mono">{info.smtp.host}</strong> (Port <strong>{info.smtp.port}</strong>, Security <strong>{info.smtp.encryption}</strong>) with sign-in required.</li>
+                    </>
+                  )}
+                  {deviceGuide === 'iphone' && (
+                    <>
+                      <li>Open iPhone <strong>Settings</strong> → <strong>Apps</strong> → <strong>Mail</strong> → <strong>Mail Accounts</strong> → <strong>Add Account</strong> → <strong>Other</strong> → <strong>Add Mail Account</strong>.</li>
+                      <li>Enter Name, Email (<strong className="font-mono">{info.email}</strong>), Password, and Description → tap <strong>Next</strong> and choose <strong>IMAP</strong>.</li>
+                      <li>Under <strong>Incoming Mail Server</strong>: Host <strong className="font-mono">{info.imap.host}</strong>, User Name <strong className="font-mono">{info.username}</strong>, Password.</li>
+                      <li>Under <strong>Outgoing Mail Server</strong>: Host <strong className="font-mono">{info.smtp.host}</strong>, User Name <strong className="font-mono">{info.username}</strong>, Password → tap <strong>Next</strong> &amp; <strong>Save</strong>.</li>
+                    </>
+                  )}
+                  {deviceGuide === 'outlook' && (
+                    <>
+                      <li>Open <strong>Outlook</strong> → <strong>File</strong> → <strong>Add Account</strong> → enter <strong className="font-mono">{info.email}</strong> → expand <strong>Advanced options</strong> and tick <strong>Let me set up my account manually</strong>.</li>
+                      <li>Choose <strong>IMAP</strong> (recommended) and enter Incoming <strong className="font-mono">{info.imap.host}</strong> port <strong>{info.imap.port}</strong> (<strong>{info.imap.encryption}</strong>).</li>
+                      <li>Enter Outgoing <strong className="font-mono">{info.smtp.host}</strong> port <strong>{info.smtp.port}</strong> (<strong>{info.smtp.encryption}</strong>, or port {info.smtp.altPort} STARTTLS).</li>
+                      <li>Enter your mailbox password and click <strong>Connect</strong>.</li>
+                    </>
+                  )}
+                  {deviceGuide === 'other' && (
+                    <>
+                      <li>Open your email client (Thunderbird, Spark, BlueMail, etc.) → <strong>Add Mail Account</strong> → choose <strong>Manual Config / IMAP</strong>.</li>
+                      <li>Username: <strong className="font-mono">{info.username}</strong> &bull; Authentication: <strong>Normal Password</strong>.</li>
+                      <li>Incoming ({protocolTab.toUpperCase()}): <strong className="font-mono">{incoming?.host}</strong> &bull; Port <strong>{incoming?.port}</strong> &bull; <strong>{incoming?.encryption}</strong>.</li>
+                      <li>Outgoing (SMTP): <strong className="font-mono">{info.smtp.host}</strong> &bull; Port <strong>{info.smtp.port}</strong> &bull; <strong>{info.smtp.encryption}</strong>.</li>
+                    </>
+                  )}
+                </ol>
+              </div>
+
               {/* Protocol Status Strip */}
               <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2">
@@ -299,70 +363,6 @@ export const ConnectAppsModal: React.FC<ConnectAppsModalProps> = ({
                     />
                   </div>
                 </div>
-              </div>
-
-              {/* Device Setup Instructions */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 space-y-3">
-                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                  <Laptop className="w-3.5 h-3.5 text-sky-500" /> Mobile &amp; Desktop Setup Guide
-                </h4>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: 'android' as const, label: 'Android (Gmail App)' },
-                    { id: 'iphone' as const, label: 'iPhone / Apple Mail' },
-                    { id: 'outlook' as const, label: 'Microsoft Outlook' },
-                    { id: 'other' as const, label: 'Thunderbird / Other' }
-                  ].map((d) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => setDeviceGuide(d.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
-                        deviceGuide === d.id
-                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                          : 'bg-slate-50 dark:bg-[#070b14] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {d.label}
-                    </button>
-                  ))}
-                </div>
-
-                <ol className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 list-decimal list-inside bg-slate-50 dark:bg-[#070b14] p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
-                  {deviceGuide === 'android' && (
-                    <>
-                      <li>Open the <strong>Gmail</strong> app → tap your profile picture → <strong>Add another account</strong> → choose <strong>Other</strong>.</li>
-                      <li>Enter <strong className="font-mono">{info.email}</strong> → select <strong>Personal (IMAP)</strong> → enter your mailbox password.</li>
-                      <li>Set Incoming server to <strong className="font-mono">{info.imap.host}</strong> (Port <strong>{info.imap.port}</strong>, Security <strong>{info.imap.encryption}</strong>).</li>
-                      <li>Set Outgoing SMTP server to <strong className="font-mono">{info.smtp.host}</strong> (Port <strong>{info.smtp.port}</strong>, Security <strong>{info.smtp.encryption}</strong>) with sign-in required.</li>
-                    </>
-                  )}
-                  {deviceGuide === 'iphone' && (
-                    <>
-                      <li>Open iPhone <strong>Settings</strong> → <strong>Apps</strong> → <strong>Mail</strong> → <strong>Mail Accounts</strong> → <strong>Add Account</strong> → <strong>Other</strong> → <strong>Add Mail Account</strong>.</li>
-                      <li>Enter Name, Email (<strong className="font-mono">{info.email}</strong>), Password, and Description → tap <strong>Next</strong> and choose <strong>IMAP</strong>.</li>
-                      <li>Under <strong>Incoming Mail Server</strong>: Host <strong className="font-mono">{info.imap.host}</strong>, User Name <strong className="font-mono">{info.username}</strong>, Password.</li>
-                      <li>Under <strong>Outgoing Mail Server</strong>: Host <strong className="font-mono">{info.smtp.host}</strong>, User Name <strong className="font-mono">{info.username}</strong>, Password → tap <strong>Next</strong> &amp; <strong>Save</strong>.</li>
-                    </>
-                  )}
-                  {deviceGuide === 'outlook' && (
-                    <>
-                      <li>Open <strong>Outlook</strong> → <strong>File</strong> → <strong>Add Account</strong> → enter <strong className="font-mono">{info.email}</strong> → expand <strong>Advanced options</strong> and tick <strong>Let me set up my account manually</strong>.</li>
-                      <li>Choose <strong>IMAP</strong> (recommended) and enter Incoming <strong className="font-mono">{info.imap.host}</strong> port <strong>{info.imap.port}</strong> (<strong>{info.imap.encryption}</strong>).</li>
-                      <li>Enter Outgoing <strong className="font-mono">{info.smtp.host}</strong> port <strong>{info.smtp.port}</strong> (<strong>{info.smtp.encryption}</strong>, or port {info.smtp.altPort} STARTTLS).</li>
-                      <li>Enter your mailbox password and click <strong>Connect</strong>.</li>
-                    </>
-                  )}
-                  {deviceGuide === 'other' && (
-                    <>
-                      <li>Open your email client (Thunderbird, Spark, BlueMail, etc.) → <strong>Add Mail Account</strong> → choose <strong>Manual Config / IMAP</strong>.</li>
-                      <li>Username: <strong className="font-mono">{info.username}</strong> &bull; Authentication: <strong>Normal Password</strong>.</li>
-                      <li>Incoming ({protocolTab.toUpperCase()}): <strong className="font-mono">{incoming?.host}</strong> &bull; Port <strong>{incoming?.port}</strong> &bull; <strong>{incoming?.encryption}</strong>.</li>
-                      <li>Outgoing (SMTP): <strong className="font-mono">{info.smtp.host}</strong> &bull; Port <strong>{info.smtp.port}</strong> &bull; <strong>{info.smtp.encryption}</strong>.</li>
-                    </>
-                  )}
-                </ol>
               </div>
             </>
           ) : null}
