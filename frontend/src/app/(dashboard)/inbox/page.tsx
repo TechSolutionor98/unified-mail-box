@@ -670,10 +670,10 @@ export default function InboxPage() {
                 <button
                   type="button"
                   onClick={() => setIsClaimModalOpen(true)}
-                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-sm font-extrabold transition shadow-xl shadow-purple-600/30 flex items-center gap-2.5 active:scale-[0.98]"
+                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-brand-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-bold transition shadow-xl shadow-indigo-600/25 flex items-center gap-2.5 active:scale-[0.98]"
                 >
-                  <Plus className="w-5 h-5 fill-white" />
-                  <span>{selectedDomainView ? `+ Create Mailbox (@${selectedDomainView})` : 'Claim Free Email / Add Domain'}</span>
+                  <Plus className="w-5 h-5" />
+                  <span>{selectedDomainView ? `Create Mailbox (@${selectedDomainView})` : 'Add Domain / Create Mail'}</span>
                 </button>
               </div>
             </div>
@@ -837,9 +837,9 @@ export default function InboxPage() {
                     </div>
                     <button
                       onClick={() => setIsClaimModalOpen(true)}
-                      className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-purple-600/25 inline-flex items-center gap-2"
+                      className="px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-indigo-600/25 inline-flex items-center gap-2"
                     >
-                      <Gift className="w-4 h-4" /> Claim Free Email
+                      <Plus className="w-4 h-4" /> Add Domain / Create Mail
                     </button>
                   </div>
                 ) : (
