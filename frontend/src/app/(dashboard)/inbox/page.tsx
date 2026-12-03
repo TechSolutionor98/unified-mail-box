@@ -139,9 +139,10 @@ export default function InboxPage() {
   const [folderCounts, setFolderCounts] = useState<Record<string, { total: number; unread: number }>>({});
   const [loadingAccounts, setLoadingAccounts] = useState(true);
 
-  // Per-mailbox Quota Inline Editing
+  // Per-mailbox Quota Inline Editing (MB / GB / TB + custom numeric input)
   const [editingMailboxId, setEditingMailboxId] = useState<string | null>(null);
-  const [newQuotaGB, setNewQuotaGB] = useState<number>(1);
+  const [newQuotaValue, setNewQuotaValue] = useState<string>('1');
+  const [newQuotaUnit, setNewQuotaUnit] = useState<'MB' | 'GB' | 'TB'>('GB');
   const [savingQuota, setSavingQuota] = useState(false);
 
   // Webmail Inbox State
@@ -288,9 +289,14 @@ export default function InboxPage() {
     if (!bytesStr) return '0 MB';
     const num = Number(bytesStr);
     if (isNaN(num) || num <= 0) return '0 MB';
-    if (num < 1024 * 1024) return `${(num / 1024).toFixed(0)} KB`;
-    if (num < 1024 * 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(num / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    const KB = 1024;
+    const MB = 1024 * 1024;
+    const GB = 1024 * 1024 * 1024;
+    const TB = 1024 * 1024 * 1024 * 1024;
+    if (num < MB) return `${(num / KB).toFixed(0)} KB`;
+    if (num < GB) return `${Number((num / MB).toFixed(1))} MB`;
+    if (num < TB) return `${Number((num / GB).toFixed(2))} GB`;
+    return `${Number((num / TB).toFixed(2))} TB`;
   };
 
   const fetchUserNotifications = async () => {
@@ -529,19 +535,36 @@ export default function InboxPage() {
     }
   };
 
-  // Inline Quota Save
+  // Inline Quota Save (supports MB, GB, TB numeric entry)
   const handleSaveMailboxQuota = async (accountId: string) => {
+    const parsed = Number(newQuotaValue);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setNotification({
+        type: 'error',
+        message: 'Please enter a valid positive storage number.'
+      });
+      return;
+    }
+
+    const multiplier =
+      newQuotaUnit === 'MB'
+        ? 1024 * 1024
+        : newQuotaUnit === 'TB'
+        ? 1024 * 1024 * 1024 * 1024
+        : 1024 * 1024 * 1024;
+
+    const newQuotaBytes = Math.round(parsed * multiplier);
+
     try {
       setSavingQuota(true);
       setNotification(null);
-      const newQuotaBytes = Math.round(newQuotaGB * 1024 * 1024 * 1024);
       const res = await api.patch(`/accounts/${accountId}/quota`, {
         storageQuotaBytes: newQuotaBytes
       });
       if (res.data?.success) {
         setNotification({
           type: 'success',
-          message: `Storage quota updated to ${newQuotaGB} GB!`
+          message: `Storage quota updated to ${parsed} ${newQuotaUnit}!`
         });
         setEditingMailboxId(null);
         await fetchAccounts();
@@ -1422,11 +1445,10 @@ export default function InboxPage() {
                 ) : (
                   <div className="grid grid-cols-1 gap-4">
                     {domainFilteredMailboxes.map((acc) => {
-                    const accQuotaGB = toGB(acc.storageQuotaBytes);
+                    const accQuotaBytes = Number(acc.storageQuotaBytes || 0);
                     const accUsedGB = toGB(acc.storageUsedBytes);
                     const usagePercent = totalCapacityGB > 0 ? Math.min(100, Math.round((accUsedGB / totalCapacityGB) * 100)) : 0;
                     const isEditing = editingMailboxId === acc.id;
-                    const maxAllowed = 100;
 
                     return (
                       <div
@@ -1484,7 +1506,7 @@ export default function InboxPage() {
 
                             <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
                               <span>Account Limit: <strong className="text-slate-700 dark:text-slate-300">{totalCapacityGB} GB</strong></span>
-                              <span>Label: {accQuotaGB} GB</span>
+                              <span>Label: {formatStorage(acc.storageQuotaBytes)}</span>
                             </div>
                           </div>
 
@@ -1498,8 +1520,20 @@ export default function InboxPage() {
                                 if (isEditing) {
                                   setEditingMailboxId(null);
                                 } else {
+                                  const TB = 1024 * 1024 * 1024 * 1024;
+                                  const GB = 1024 * 1024 * 1024;
+                                  const MB = 1024 * 1024;
                                   setEditingMailboxId(acc.id);
-                                  setNewQuotaGB(Math.max(1, Math.round(accQuotaGB)));
+                                  if (accQuotaBytes >= TB) {
+                                    setNewQuotaUnit('TB');
+                                    setNewQuotaValue(String(Number((accQuotaBytes / TB).toFixed(2))));
+                                  } else if (accQuotaBytes >= GB) {
+                                    setNewQuotaUnit('GB');
+                                    setNewQuotaValue(String(Number((accQuotaBytes / GB).toFixed(2))));
+                                  } else {
+                                    setNewQuotaUnit('MB');
+                                    setNewQuotaValue(String(Math.max(1, Math.round(accQuotaBytes / MB))));
+                                  }
                                 }
                               }}
                               className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5"
@@ -1564,50 +1598,98 @@ export default function InboxPage() {
                           </div>
                         </div>
 
-                        {/* Inline Quota Adjustment Box */}
+                        {/* Inline Quota Adjustment Box (Number Input + MB / GB / TB selector) */}
                         {isEditing && (
-                          <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800/80 space-y-3 bg-slate-50 dark:bg-[#070b14] p-4 rounded-xl">
-                            <div className="flex items-center justify-between text-xs">
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800/80 space-y-3 bg-slate-50 dark:bg-[#070b14] p-4 rounded-xl cursor-default"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                               <span className="font-bold text-slate-800 dark:text-slate-200">
-                                Set Storage Quota for {acc.email}:
+                                Set Storage for <span className="font-mono text-indigo-600 dark:text-indigo-400">{acc.email}</span>
                               </span>
-                              <span className="font-extrabold text-indigo-600 dark:text-indigo-400 font-mono text-sm">
-                                {newQuotaGB} GB
+                              <span className="font-extrabold text-indigo-600 dark:text-indigo-400 font-mono text-xs">
+                                {Number(newQuotaValue) > 0 ? `${newQuotaValue} ${newQuotaUnit}` : 'Enter size'}
                               </span>
                             </div>
 
-                            <input
-                              type="range"
-                              min={1}
-                              max={Math.max(1, Math.floor(maxAllowed))}
-                              step={1}
-                              value={newQuotaGB}
-                              onChange={(e) => setNewQuotaGB(Number(e.target.value))}
-                              className="w-full accent-indigo-600 cursor-pointer"
-                            />
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                              <input
+                                type="number"
+                                min="1"
+                                step="any"
+                                value={newQuotaValue}
+                                onChange={(e) => setNewQuotaValue(e.target.value)}
+                                placeholder="Enter storage amount (e.g. 500 or 10)"
+                                className="flex-1 bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 shadow-xs"
+                              />
 
-                            <div className="flex items-center justify-between text-[11px] text-slate-400">
-                              <span>Min: 1 GB</span>
-                              <span>Max Available: {Math.floor(maxAllowed)} GB</span>
+                              <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] p-1 gap-1 shrink-0">
+                                {(['MB', 'GB', 'TB'] as const).map((unit) => (
+                                  <button
+                                    key={unit}
+                                    type="button"
+                                    onClick={() => setNewQuotaUnit(unit)}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                                      newQuotaUnit === unit
+                                        ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-xs'
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    }`}
+                                  >
+                                    {unit}
+                                  </button>
+                                ))}
+                              </div>
                             </div>
 
-                            <div className="flex items-center justify-end gap-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => setEditingMailboxId(null)}
-                                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                disabled={savingQuota}
-                                onClick={() => handleSaveMailboxQuota(acc.id)}
-                                className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-md shadow-indigo-600/20"
-                              >
-                                {savingQuota ? <RefreshCw className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
-                                Save New Quota
-                              </button>
+                            {/* Quick Presets */}
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="text-slate-400 font-semibold mr-1">Quick set:</span>
+                              {[
+                                { val: '250', unit: 'MB' as const },
+                                { val: '500', unit: 'MB' as const },
+                                { val: '1', unit: 'GB' as const },
+                                { val: '5', unit: 'GB' as const },
+                                { val: '10', unit: 'GB' as const },
+                                { val: '50', unit: 'GB' as const },
+                                { val: '1', unit: 'TB' as const }
+                              ].map((preset) => (
+                                <button
+                                  key={`${preset.val}${preset.unit}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setNewQuotaValue(preset.val);
+                                    setNewQuotaUnit(preset.unit);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:border-indigo-400 text-slate-700 dark:text-slate-300 font-mono font-bold transition"
+                                >
+                                  {preset.val} {preset.unit}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                              <span className="text-[11px] text-slate-400">
+                                Used: <strong className="font-mono text-slate-600 dark:text-slate-300">{formatStorage(acc.storageUsedBytes)}</strong>
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingMailboxId(null)}
+                                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingQuota}
+                                  onClick={() => handleSaveMailboxQuota(acc.id)}
+                                  className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-md shadow-indigo-600/20 disabled:opacity-50"
+                                >
+                                  {savingQuota ? <RefreshCw className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                                  Save Storage
+                                </button>
+                              </div>
                             </div>
                           </div>
                         )}
