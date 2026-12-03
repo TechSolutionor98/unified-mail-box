@@ -25,6 +25,7 @@ export interface HostingerMailOrder {
 
 export interface HostingerOrderPlan {
   name: string;
+  title?: string;
   domain: {
     mailbox_quota: number;
     forwarder_quota: number;
@@ -115,6 +116,15 @@ export interface AutoreplyInput {
   display_name?: string | null;
   starts_at?: string | null;
   ends_at?: string | null;
+}
+
+export interface HostingerCatchall {
+  id: string;
+  mailbox: MailboxRef;
+  is_active: boolean;
+  is_confirmed?: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 interface PaginatedResponse<T> {
@@ -267,6 +277,20 @@ export class HostingerMailClient {
 
   public deleteAutoreply(autoreplyId: string) {
     return this.request<{ message: string }>('DELETE', `/autoreplies/${encodeURIComponent(autoreplyId)}`);
+  }
+
+  // ---------- Catch-All ----------
+
+  public listCatchalls(orderId: string) {
+    return this.listAll<HostingerCatchall>(`/orders/${encodeURIComponent(orderId)}/catchalls`);
+  }
+
+  public createCatchall(mailboxId: string) {
+    return this.request<HostingerCatchall>('POST', `/mailboxes/${encodeURIComponent(mailboxId)}/catchalls`, {});
+  }
+
+  public deleteCatchall(catchallId: string) {
+    return this.request<{ message: string }>('DELETE', `/catchalls/${encodeURIComponent(catchallId)}`);
   }
 
   // ---------- Internals ----------

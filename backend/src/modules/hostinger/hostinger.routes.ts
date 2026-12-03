@@ -11,6 +11,10 @@ router.get('/dns/:domain', authenticate, HostingerController.getDomainDns);
 router.post('/dns/:domain/records', authenticate, HostingerController.addDnsRecord);
 router.post('/sync-dns', authenticate, HostingerController.syncDns);
 router.post('/verify-and-onboard', authenticate, HostingerController.verifyAndOnboard);
+router.get('/domain-settings/:domain', authenticate, HostingerController.getDomainSettings);
+router.post('/domain-settings/:domain/catchall', authenticate, HostingerController.setCatchall);
+router.delete('/domain-settings/:domain/catchall/:catchallId', authenticate, HostingerController.deleteCatchall);
+router.post('/domain-settings/:domain/cancel-plan', authenticate, HostingerController.cancelDomainPlan);
 
 // Admin-only endpoints for Hostinger integration management
 const adminOnly = requireRole(Role.SUPER_ADMIN, Role.ADMIN);

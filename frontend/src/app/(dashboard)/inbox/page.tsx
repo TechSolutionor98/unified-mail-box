@@ -42,7 +42,9 @@ import {
   Globe,
   Gift,
   Bell,
-  Clock
+  Clock,
+  MoreVertical,
+  Settings
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -53,6 +55,7 @@ import { UserStorageModal } from '@/components/UserStorageModal';
 import { ComposeModal } from '@/components/ComposeModal';
 import { DomainDnsModal } from '@/components/DomainDnsModal';
 import { MailboxSettingsModal } from '@/components/MailboxSettingsModal';
+import { DomainSettingsModal } from '@/components/DomainSettingsModal';
 
 interface ConnectedAccount {
   id: string;
@@ -165,6 +168,11 @@ export default function InboxPage() {
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
   const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
   const [selectedDnsDomain, setSelectedDnsDomain] = useState<string>('');
+  const [openDomainMenu, setOpenDomainMenu] = useState<string | null>(null);
+  const [domainSettingsModal, setDomainSettingsModal] = useState<{
+    domain: string;
+    tab: 'settings' | 'cancel';
+  } | null>(null);
   const [manageAccount, setManageAccount] = useState<ConnectedAccount | null>(null);
   const [assignedDomainInfo, setAssignedDomainInfo] = useState<
     Array<{ domain: string; onHostinger: boolean; hostingerStatus: string | null }>
@@ -1320,6 +1328,52 @@ export default function InboxPage() {
                               <span>Mailboxes</span>
                               <ArrowRight className="w-3.5 h-3.5" />
                             </button>
+
+                            {/* 3 Dots Domain Menu (Cancel plan / Domain settings) */}
+                            <div className="relative">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenDomainMenu((prev) => (prev === domain ? null : domain));
+                                }}
+                                title="Domain options"
+                                aria-label={`Options for ${domain}`}
+                                className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition"
+                              >
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
+
+                              {openDomainMenu === domain && (
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="absolute right-0 mt-2 w-48 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl py-1.5 z-40"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenDomainMenu(null);
+                                      setDomainSettingsModal({ domain, tab: 'cancel' });
+                                    }}
+                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center gap-2 transition"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Cancel plan</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenDomainMenu(null);
+                                      setDomainSettingsModal({ domain, tab: 'settings' });
+                                    }}
+                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
+                                  >
+                                    <Settings className="w-3.5 h-3.5 text-indigo-500" />
+                                    <span>Domain settings</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -2046,6 +2100,28 @@ export default function InboxPage() {
           if (manageAccount?.id === selectedAccountId) setSelectedAccountId(null);
           setNotification({ type: 'success', message: `${manageAccount?.email} removed.` });
           fetchAccounts();
+        }}
+      />
+
+      <DomainSettingsModal
+        isOpen={Boolean(domainSettingsModal)}
+        domain={domainSettingsModal?.domain || ''}
+        initialTab={domainSettingsModal?.tab || 'settings'}
+        onClose={() => setDomainSettingsModal(null)}
+        onDomainCancelled={(cancelledDom) => {
+          if (selectedDomainView?.toLowerCase() === cancelledDom.toLowerCase()) {
+            setSelectedDomainView(null);
+          }
+          setNotification({
+            type: 'success',
+            message: `${cancelledDom} disconnected from your portal.`
+          });
+          fetchAccounts();
+          fetchUserNotifications();
+        }}
+        onOpenDnsForDomain={(dom) => {
+          setSelectedDnsDomain(dom);
+          setIsDnsModalOpen(true);
         }}
       />
 

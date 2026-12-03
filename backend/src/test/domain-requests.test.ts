@@ -232,4 +232,37 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
     assert.equal(updated?.status, 'REJECTED');
     assert.equal(updated?.adminNote, 'Please verify ownership first');
   });
+
+  it('domain settings & cancel plan endpoints enforce ownership and clean up user domain state', async () => {
+    const unauthSettings = await request(app)
+      .get('/api/hostinger/domain-settings/notassigned-9999.com')
+      .set('Authorization', `Bearer ${userToken}`);
+    assert.equal(unauthSettings.status, 403);
+
+    const unauthCancel = await request(app)
+      .post('/api/hostinger/domain-settings/notassigned-9999.com/cancel-plan')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ deleteMailboxesOnHostinger: false });
+    assert.equal(unauthCancel.status, 403);
+
+    const settingsRes = await request(app)
+      .get(`/api/hostinger/domain-settings/${domain}`)
+      .set('Authorization', `Bearer ${userToken}`);
+    assert.equal(settingsRes.status, 200);
+    assert.equal(settingsRes.body.data.domain, domain);
+    assert.equal(settingsRes.body.data.localMailboxCount, 2);
+
+    const cancelRes = await request(app)
+      .post(`/api/hostinger/domain-settings/${domain}/cancel-plan`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ deleteMailboxesOnHostinger: false });
+    assert.equal(cancelRes.status, 200);
+    assert.equal(cancelRes.body.data.removedFromPortal, true);
+    assert.equal(cancelRes.body.data.removedLocalAccounts, 2);
+
+    const remainingMailboxes = await prisma.emailAccount.count({ where: { userId, email: { endsWith: `@${domain}` } } });
+    assert.equal(remainingMailboxes, 0);
+    const remainingAssign = await prisma.domainAssignment.findUnique({ where: { userId_domain: { userId, domain } } });
+    assert.equal(remainingAssign, null);
+  });
 });
