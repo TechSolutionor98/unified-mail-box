@@ -961,18 +961,83 @@ export class AccountsService {
       throw new Error('A mailbox password is required to configure and activate the account.');
     }
 
-    const imapPort = Number(data.imapPort || 993);
-    const imapSecure = data.imapSecure !== undefined ? Boolean(data.imapSecure) : true;
-    const smtpPort = Number(data.smtpPort || 465);
-    const smtpSecure = data.smtpSecure !== undefined ? Boolean(data.smtpSecure) : true;
+    const domain = account.email.split('@')[1]?.toLowerCase() || '';
+    const normalizedImapHost = data.imapHost.trim().toLowerCase();
+    const isGenericBusinessTemplate =
+      normalizedImapHost === `mail.${domain}` || normalizedImapHost.includes('hostinger.com');
+
+    let effectiveImapHost = data.imapHost.trim();
+    let effectiveSmtpHost = data.smtpHost.trim();
+    let imapPort = Number(data.imapPort || 993);
+    let imapSecure = data.imapSecure !== undefined ? Boolean(data.imapSecure) : true;
+    let smtpPort = Number(data.smtpPort || 465);
+    let smtpSecure = data.smtpSecure !== undefined ? Boolean(data.smtpSecure) : true;
+    let hostingerServerMeta: Record<string, any> = {};
+
+    const hostingerClient = await HostingerService.getMailClient();
+    if (hostingerClient && domain) {
+      let activeOrder: Awaited<ReturnType<typeof hostingerClient.findOrderForDomain>> = null;
+      try {
+        activeOrder = await hostingerClient.findOrderForDomain(domain);
+      } catch {}
+
+      if (activeOrder && activeOrder.status === 'active') {
+        const hostingerCfg = await HostingerService.getConfig();
+        let hostingerMailboxId: string | undefined;
+
+        try {
+          const prov = await HostingerService.provisionHostingerMailbox(
+            account.email,
+            passToUse,
+            account.storageQuotaBytes
+          );
+          hostingerMailboxId = prov.mailboxId;
+        } catch (provErr: any) {
+          // If it already exists on Hostinger, link its mailbox ID; otherwise reject instead of faking ACTIVE locally
+          const existingBoxes = await hostingerClient.listMailboxes(activeOrder.id).catch(() => []);
+          const existingMb = existingBoxes.find((m) => m.address.toLowerCase() === account.email.toLowerCase());
+          if (!existingMb) {
+            const err: any = new Error(
+              `Could not create mailbox on Hostinger hPanel (${provErr.message}). Website account was NOT activated.`
+            );
+            err.statusCode = 400;
+            throw err;
+          }
+          hostingerMailboxId = existingMb.id;
+        }
+
+        effectiveImapHost = hostingerCfg.imapHost || 'imap.hostinger.com';
+        imapPort = hostingerCfg.imapPort || 993;
+        imapSecure = hostingerCfg.imapSecure !== undefined ? hostingerCfg.imapSecure : true;
+        effectiveSmtpHost = hostingerCfg.smtpHost || 'smtp.hostinger.com';
+        smtpPort = hostingerCfg.smtpPort || 465;
+        smtpSecure = hostingerCfg.smtpSecure !== undefined ? hostingerCfg.smtpSecure : true;
+        hostingerServerMeta = {
+          provider: 'HOSTINGER',
+          autoProvisioned: true,
+          isLiveHostinger: true,
+          orderId: activeOrder.id,
+          hostingerOrderId: activeOrder.id,
+          hostingerMailboxId,
+          domain,
+          syncedAt: new Date().toISOString()
+        };
+      } else if (isGenericBusinessTemplate) {
+        const err: any = new Error(
+          `Domain "${domain}" is not active on Hostinger hPanel yet. Add "${domain}" in Hostinger hPanel first before activating mailboxes so website & hPanel stay in sync.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+    }
 
     const credentialsPayload = {
-      imapHost: data.imapHost.trim(),
+      imapHost: effectiveImapHost,
       imapPort,
       imapSecure,
       imapUser: account.email,
       imapPassword: passToUse,
-      smtpHost: data.smtpHost.trim(),
+      smtpHost: effectiveSmtpHost,
       smtpPort,
       smtpSecure,
       smtpUser: account.email,
@@ -988,14 +1053,18 @@ export class AccountsService {
         status: AccountStatus.ACTIVE,
         storageQuotaBytes: data.storageQuotaBytes ? BigInt(data.storageQuotaBytes) : account.storageQuotaBytes,
         serverConfig: {
-          imapHost: data.imapHost.trim(),
+          ...hostingerServerMeta,
+          imapHost: effectiveImapHost,
           imapPort,
           imapSecure,
-          smtpHost: data.smtpHost.trim(),
+          smtpHost: effectiveSmtpHost,
           smtpPort,
           smtpSecure
         },
-        adminNotes: data.adminNotes || 'Approved and configured by administrator',
+        adminNotes:
+          hostingerServerMeta.isLiveHostinger
+            ? `Live Hostinger Cloud Mailbox (Order: ${hostingerServerMeta.hostingerOrderId})`
+            : data.adminNotes || 'Approved and configured by administrator',
         errorMessage: null
       }
     });
