@@ -372,8 +372,10 @@ export class HostingerService {
       }
     } catch {}
 
-    // 1. Check with Hostinger official domain verification API
-    if (config.apiToken && config.apiToken.trim().length > 10) {
+    const hasAdminOverride = adminOverrideRecords.length > 0 || Boolean(adminOverrideTxt);
+
+    // 1. Only query Hostinger's verify-ownership API for token fallback when Admin hasn't sent custom DNS records
+    if (!hasAdminOverride && config.apiToken && config.apiToken.trim().length > 10) {
       try {
         const headers = {
           Authorization: `Bearer ${config.apiToken.trim()}`,
@@ -413,80 +415,136 @@ export class HostingerService {
 
     try {
       const mxs = await dns.resolveMx(cleanDomain);
-      currentMxs = mxs.map(m => m.exchange.toLowerCase());
+      currentMxs = mxs.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''));
     } catch (e: any) {
       console.warn(`Could not resolve MX for ${cleanDomain}:`, e.message);
     }
 
     try {
-      currentNs = await dns.resolveNs(cleanDomain);
+      currentNs = (await dns.resolveNs(cleanDomain)).map((n) => n.toLowerCase().replace(/\.$/, ''));
     } catch (e: any) {
       console.warn(`Could not resolve NS for ${cleanDomain}:`, e.message);
     }
 
-    // Check TXT matches (Hostinger token, admin-provided TXT records, deterministic token, custom token, or Hostinger SPF)
-    const tokensToCheck = [verificationToken.toLowerCase()];
-    if (adminOverrideTxt) {
-      tokensToCheck.push(adminOverrideTxt.toLowerCase());
-    }
-    for (const r of adminOverrideRecords) {
-      if (r.type === 'TXT' && r.value) {
-        tokensToCheck.push(String(r.value).trim().toLowerCase());
+    const resolveTargetHost = (name?: string) => {
+      const raw = (name || '@').trim().toLowerCase().replace(/\.$/, '');
+      if (!raw || raw === '@' || raw === cleanDomain) return cleanDomain;
+      return raw.endsWith(`.${cleanDomain}`) ? raw : `${raw}.${cleanDomain}`;
+    };
+
+    let verified = false;
+    let verificationMethod: 'TXT' | 'MX' | 'NS' | 'HOSTINGER_API' | undefined = undefined;
+
+    if (hasAdminOverride) {
+      const recordsToVerify =
+        adminOverrideRecords.length > 0
+          ? adminOverrideRecords
+          : [{ type: 'TXT', name: '@', value: adminOverrideTxt }];
+
+      const missingRecords: string[] = [];
+      const matchedTypes: Array<'TXT' | 'MX' | 'NS'> = [];
+
+      for (const rec of recordsToVerify) {
+        const type = String(rec.type || 'TXT').toUpperCase();
+        const host = resolveTargetHost(rec.name);
+        const expected = String(rec.value || '').trim().toLowerCase().replace(/\.$/, '');
+        if (!expected) continue;
+
+        let matched = false;
+        if (type === 'TXT') {
+          const vals =
+            host === cleanDomain
+              ? currentTxts
+              : await dns.resolveTxt(host).then((r) => r.flat()).catch(() => []);
+          matched = vals.some((v) => v.toLowerCase().includes(expected));
+          if (matched) matchedTypes.push('TXT');
+        } else if (type === 'MX') {
+          const vals =
+            host === cleanDomain
+              ? currentMxs
+              : await dns.resolveMx(host).then((r) => r.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+          matched = vals.some((mx) => mx === expected || mx.includes(expected));
+          if (matched) matchedTypes.push('MX');
+        } else if (type === 'NS') {
+          const vals =
+            host === cleanDomain
+              ? currentNs
+              : await dns.resolveNs(host).then((r) => r.map((n) => n.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+          matched = vals.some((ns) => ns === expected || ns.includes(expected));
+          if (matched) matchedTypes.push('NS');
+        } else if (type === 'CNAME') {
+          const vals = await dns.resolveCname(host).then((r) => r.map((c) => c.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+          matched = vals.some((c) => c === expected || c.includes(expected));
+          if (matched) matchedTypes.push('TXT');
+        } else if (type === 'A') {
+          const vals = await dns.resolve4(host).catch(() => []);
+          matched = vals.some((ip) => ip.trim() === expected);
+          if (matched) matchedTypes.push('TXT');
+        }
+
+        if (!matched) {
+          missingRecords.push(`${type} (${rec.name || '@'} → ${rec.value})`);
+        }
       }
-    }
-    if (customToken && customToken.trim()) {
-      tokensToCheck.push(customToken.trim().toLowerCase());
-    }
 
-    const hasTxtMatch = currentTxts.some((txt) => {
-      const lower = txt.toLowerCase();
-      return (
-        tokensToCheck.some(tok => lower.includes(tok)) ||
-        lower.includes('spf.mail.hostinger.com') ||
-        lower.includes('hostinger')
+      verified = missingRecords.length === 0 && recordsToVerify.length > 0;
+      verificationMethod = matchedTypes[0] || 'TXT';
+
+      if (!verified) {
+        return {
+          verified: false,
+          verificationToken,
+          isAccessible: false,
+          currentNameservers: currentNs,
+          currentDns: {
+            txt: currentTxts,
+            mx: currentMxs,
+            ns: currentNs
+          },
+          onboarded: false,
+          message: `DNS record(s) not detected yet on ${cleanDomain}: ${missingRecords.join(', ')}. Please add them at your domain provider and wait 5-15 minutes.`
+        };
+      }
+    } else {
+      // Check TXT matches (Hostinger token, deterministic token, custom token, or Hostinger SPF)
+      const tokensToCheck = [verificationToken.toLowerCase()];
+      if (customToken && customToken.trim()) {
+        tokensToCheck.push(customToken.trim().toLowerCase());
+      }
+
+      const hasTxtMatch = currentTxts.some((txt) => {
+        const lower = txt.toLowerCase();
+        return (
+          tokensToCheck.some((tok) => lower.includes(tok)) ||
+          lower.includes('spf.mail.hostinger.com') ||
+          lower.includes('hostinger')
+        );
+      });
+
+      const hasMxMatch = currentMxs.some((mx) => mx.includes('hostinger.com'));
+      const hasNsMatch = currentNs.some(
+        (ns) => ns.includes('dns-parking.com') || ns.includes('hostinger')
       );
-    });
 
-    // Check MX record verification (mx1.hostinger.com or any MX record sent by Admin)
-    const adminMxTargets = adminOverrideRecords
-      .filter((r) => r.type === 'MX' && r.value)
-      .map((r) => String(r.value).trim().toLowerCase());
-    const hasMxMatch = currentMxs.some(
-      (mx) => mx.includes('hostinger.com') || adminMxTargets.some((target) => mx.includes(target))
-    );
+      // Strictly require real live DNS records (never falsely pass purely from Hostinger API accessibility)
+      verified = hasTxtMatch || hasMxMatch || hasNsMatch;
+      verificationMethod = hasTxtMatch ? 'TXT' : hasMxMatch ? 'MX' : hasNsMatch ? 'NS' : undefined;
 
-    // Check Nameservers
-    const adminNsTargets = adminOverrideRecords
-      .filter((r) => r.type === 'NS' && r.value)
-      .map((r) => String(r.value).trim().toLowerCase());
-    const hasNsMatch = currentNs.some(
-      (ns) =>
-        ns.toLowerCase().includes('dns-parking.com') ||
-        ns.toLowerCase().includes('hostinger') ||
-        adminNsTargets.some((target) => ns.toLowerCase().includes(target))
-    );
-
-    const verified = hostingerAccessible || hasTxtMatch || hasMxMatch || hasNsMatch;
-    const verificationMethod: 'TXT' | 'MX' | 'NS' | 'HOSTINGER_API' | undefined =
-      hostingerAccessible ? 'HOSTINGER_API' :
-      hasTxtMatch ? 'TXT' :
-      hasMxMatch ? 'MX' :
-      hasNsMatch ? 'NS' : undefined;
-
-    if (!verified) {
-      return {
-        verified: false,
-        verificationToken,
-        isAccessible: hostingerAccessible,
-        currentNameservers: currentNs,
-        currentDns: {
-          txt: currentTxts,
-          mx: currentMxs,
-          ns: currentNs
-        },
-        onboarded: false,
-        message: `TXT verification token or Hostinger MX records not detected yet on ${cleanDomain}. DNS changes usually take 5-15 minutes.`
-      };
+      if (!verified) {
+        return {
+          verified: false,
+          verificationToken,
+          isAccessible: hostingerAccessible,
+          currentNameservers: currentNs,
+          currentDns: {
+            txt: currentTxts,
+            mx: currentMxs,
+            ns: currentNs
+          },
+          onboarded: false,
+          message: `TXT verification token or Mail MX records not detected yet on ${cleanDomain}. DNS changes usually take 5-15 minutes.`
+        };
+      }
     }
 
     // Auto-onboard domain on Hostinger if verified
@@ -618,8 +676,13 @@ export class HostingerService {
       }
     } catch {}
 
-    // Dynamically query Hostinger's verify-ownership API for official verification TXT
-    if (config.apiToken && config.apiToken.trim().length > 10) {
+    // Dynamically query Hostinger's verify-ownership API for official verification TXT (only if Admin hasn't set custom DNS)
+    const hasAdminProvided = Boolean(
+      adminProvidedDns &&
+      ((Array.isArray(adminProvidedDns.records) && adminProvidedDns.records.length > 0) ||
+        adminProvidedDns.verificationTxt)
+    );
+    if (!hasAdminProvided && config.apiToken && config.apiToken.trim().length > 10) {
       try {
         const verifyRes = await axios.post(
           'https://developers.hostinger.com/api/hosting/v1/domains/verify-ownership',

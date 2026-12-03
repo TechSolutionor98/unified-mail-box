@@ -156,6 +156,15 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
       .set('Authorization', `Bearer ${userToken}`);
     assert.equal(readRes.status, 200);
     assert.equal(readRes.body.data.unreadCount, 0);
+
+    // Check status MUST return verified: false when Admin-sent DNS records are NOT in public DNS yet
+    const verifyRes = await request(app)
+      .post('/api/hostinger/verify-and-onboard')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ domain });
+    assert.equal(verifyRes.status, 200);
+    assert.equal(verifyRes.body.data.verified, false);
+    assert.match(verifyRes.body.data.message, /not detected yet/i);
   });
 
   it('regular users cannot see or approve requests', async () => {
