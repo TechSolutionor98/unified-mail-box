@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Globe,
   CheckCircle2,
@@ -39,68 +39,15 @@ interface StandardDnsRecord {
   description: string;
 }
 
-const STANDARD_HOSTINGER_RECORDS: StandardDnsRecord[] = [
-  {
-    type: 'MX',
-    name: '@',
-    value: 'mx1.hostinger.com',
-    priority: 5,
-    ttl: 3600,
-    required: true,
-    label: 'Primary MX',
-    description: 'Required: Routes incoming emails to Hostinger'
-  },
-  {
-    type: 'MX',
-    name: '@',
-    value: 'mx2.hostinger.com',
-    priority: 10,
-    ttl: 3600,
-    required: true,
-    label: 'Secondary MX',
-    description: 'Required: Backup mail exchange routing'
-  },
-  {
-    type: 'TXT',
-    name: '@',
-    value: 'v=spf1 include:_spf.mail.hostinger.com ~all',
-    priority: null,
-    ttl: 3600,
-    required: true,
-    label: 'SPF Record',
-    description: 'Required: Authorizes Hostinger to send emails without bouncing'
-  },
-  {
-    type: 'CNAME',
-    name: 'hostingermail-a._domainkey',
-    value: 'hostingermail-a.dkim.mail.hostinger.com.',
-    priority: null,
-    ttl: 3600,
-    required: false,
-    label: 'DKIM Deliverability',
-    description: 'Select Type CNAME (no spaces). Optional for initial testing'
-  },
-  {
-    type: 'TXT',
-    name: '_dmarc',
-    value: 'v=DMARC1; p=none;',
-    priority: null,
-    ttl: 3600,
-    required: false,
-    label: 'DMARC Policy',
-    description: 'Anti-phishing security policy (Optional)'
-  }
-];
+const REGISTRAR_OPTIONS = ['Other', 'GoDaddy', 'Namecheap', 'Spaceship', 'Cloudflare'];
 
 export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
   isOpen,
   onClose,
-  defaultDomain,
-  domainsList = []
+  defaultDomain
 }) => {
-  const [selectedDomain, setSelectedDomain] = useState<string>(defaultDomain || '');
+  const selectedDomain = (defaultDomain || '').trim().toLowerCase();
   const [loading, setLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [dnsData, setDnsData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -110,29 +57,13 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
   const [nsVerifyResult, setNsVerifyResult] = useState<any>(null);
   const [selectedRegistrar, setSelectedRegistrar] = useState<string>('Other');
 
-  // Add DNS Record Form State
-  const [showAddRecord, setShowAddRecord] = useState(false);
-  const [recordType, setRecordType] = useState<'MX' | 'TXT' | 'CNAME' | 'A'>('MX');
-  const [recordName, setRecordName] = useState('@');
-  const [recordValue, setRecordValue] = useState('');
-  const [recordPriority, setRecordPriority] = useState<number>(10);
-  const [recordTtl, setRecordTtl] = useState<number>(3600);
-  const [addingRecord, setAddingRecord] = useState(false);
-
-  // Initialize selected domain
-  useEffect(() => {
-    if (defaultDomain) {
-      setSelectedDomain(defaultDomain);
-    } else if (domainsList.length > 0) {
-      setSelectedDomain(domainsList[0]);
-    }
-  }, [defaultDomain, domainsList]);
-
-  // Fetch DNS status when domain is selected
+  // Fetch DNS status for the exact clicked domain
   useEffect(() => {
     if (isOpen && selectedDomain) {
       setDnsData(null);
       setNsVerifyResult(null);
+      setError(null);
+      setSuccessMessage(null);
       fetchDomainDns(selectedDomain);
     }
   }, [isOpen, selectedDomain]);
@@ -153,12 +84,10 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
     }
   };
 
-  const hasAdminRecords =
-    Array.isArray(dnsData?.adminProvidedDns?.records) &&
-    dnsData.adminProvidedDns.records.length > 0;
-
-  const effectiveRecords: StandardDnsRecord[] = hasAdminRecords
-    ? dnsData.adminProvidedDns.records.map((r: any) => ({
+  const adminRecords: StandardDnsRecord[] = useMemo(() => {
+    const raw = dnsData?.adminProvidedDns?.records;
+    if (Array.isArray(raw) && raw.length > 0) {
+      return raw.map((r: any) => ({
         type: r.type || 'TXT',
         name: r.name || '@',
         value: r.value || '',
@@ -167,28 +96,36 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
         required: r.required !== undefined ? Boolean(r.required) : true,
         label: r.label || r.type,
         description: ''
-      }))
-    : STANDARD_HOSTINGER_RECORDS;
+      }));
+    }
+    const txt = (dnsData?.adminProvidedDns?.verificationTxt || '').trim();
+    if (txt) {
+      return [
+        {
+          type: 'TXT',
+          name: dnsData?.adminProvidedDns?.verificationHost || '@',
+          value: txt,
+          priority: null,
+          ttl: 3600,
+          required: true,
+          label: 'TXT Verification',
+          description: ''
+        }
+      ];
+    }
+    return [];
+  }, [dnsData]);
 
-  const effectiveTxtToken: string =
-    dnsData?.adminProvidedDns?.verificationTxt || dnsData?.verificationToken || '';
+  const hasAdminRecords = adminRecords.length > 0;
+  const effectiveRecords = adminRecords;
 
   const handleCopyAllRecords = () => {
+    if (!hasAdminRecords) return;
     const lines = [
       `=== EMAIL DNS CONFIGURATION FOR ${selectedDomain.toUpperCase()} ===`,
-      `Add these records in your domain registrar's DNS Management (GoDaddy, Namecheap, Cloudflare, etc.):`,
+      `Add these records in your domain registrar's DNS Management (GoDaddy, Namecheap, Spaceship, Cloudflare, etc.):`,
       ''
     ];
-    if (!hasAdminRecords && effectiveTxtToken) {
-      lines.push(
-        'Domain Verification TXT Record (Add First)',
-        'Type: TXT',
-        `Name/Host: ${dnsData?.adminProvidedDns?.verificationHost || '@'}`,
-        `Points To/Value: ${effectiveTxtToken}`,
-        'TTL: 3600',
-        ''
-      );
-    }
     effectiveRecords.forEach((rec, i) => {
       lines.push(
         `${i + 1}. ${rec.label || rec.type}`,
@@ -210,26 +147,6 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
     navigator.clipboard?.writeText(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
-  };
-
-  const handleSyncHostinger = async () => {
-    if (!selectedDomain) return;
-    setSyncing(true);
-    setError(null);
-    setSuccessMessage(null);
-
-    try {
-      const res = await api.post('/hostinger/sync-dns', { domain: selectedDomain.trim() });
-      if (res.data?.success) {
-        setSuccessMessage(`Hostinger Mail DNS successfully synchronized for ${selectedDomain}!`);
-        await fetchDomainDns(selectedDomain);
-      }
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to sync DNS records to Hostinger.');
-    } finally {
-      setSyncing(false);
-      setTimeout(() => setSuccessMessage(null), 5000);
-    }
   };
 
   const handleVerifyNameservers = async () => {
@@ -259,37 +176,6 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
       setError(err.response?.data?.error || err.response?.data?.message || 'Nameserver check failed.');
     } finally {
       setVerifyingNs(false);
-    }
-  };
-
-  const handleAddRecord = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedDomain || !recordValue.trim()) return;
-
-    setAddingRecord(true);
-    setError(null);
-    setSuccessMessage(null);
-
-    try {
-      const res = await api.post(`/hostinger/dns/${selectedDomain.trim()}/records`, {
-        type: recordType,
-        name: recordName.trim() || '@',
-        content: recordValue.trim(),
-        priority: recordType === 'MX' ? Number(recordPriority) : undefined,
-        ttl: Number(recordTtl)
-      });
-
-      if (res.data?.success) {
-        setSuccessMessage(`DNS Record (${recordType} ${recordName}) saved directly to Hostinger!`);
-        setShowAddRecord(false);
-        setRecordValue('');
-        await fetchDomainDns(selectedDomain);
-      }
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to add DNS record to Hostinger.');
-    } finally {
-      setAddingRecord(false);
-      setTimeout(() => setSuccessMessage(null), 5000);
     }
   };
 
@@ -329,30 +215,16 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
 
         {/* Content Body - Single Page All Records */}
         <div className="p-6 overflow-y-auto space-y-5">
-          {/* Top Control Bar: Domain Selector + Big Copy All Button */}
+          {/* Top Bar: Locked to Exact Domain + Status + Copy All */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
               <div>
-                <label className="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">
-                  Selected Domain
+                <label className="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-0.5">
+                  Domain
                 </label>
-                {domainsList.length > 1 ? (
-                  <select
-                    value={selectedDomain}
-                    onChange={(e) => setSelectedDomain(e.target.value)}
-                    className="bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-purple-600 shadow-sm font-mono cursor-pointer"
-                  >
-                    {domainsList.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="font-mono text-sm font-extrabold text-purple-600 dark:text-purple-400">
-                    {selectedDomain || 'yourdomain.com'}
-                  </span>
-                )}
+                <span className="font-mono text-sm font-extrabold text-purple-600 dark:text-purple-400">
+                  {selectedDomain || 'yourdomain.com'}
+                </span>
               </div>
 
               {loading && !dnsData ? (
@@ -365,40 +237,28 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                 </span>
               ) : (
                 <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
-                  External Registrar DNS (Pending Verification)
+                  {hasAdminRecords ? 'Pending DNS Verification' : 'Waiting for Admin DNS'}
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-              {/* Big 1-Click Copy All Records Button */}
-              <button
-                type="button"
-                onClick={handleCopyAllRecords}
-                disabled={loading && !dnsData}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center gap-2 active:scale-95 disabled:opacity-50"
-              >
-                {copiedAll ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-                <span>
-                  {copiedAll
-                    ? `All ${effectiveRecords.length} Record${effectiveRecords.length === 1 ? '' : 's'} Copied!`
-                    : 'Copy All Records (1-Click)'}
-                </span>
-              </button>
-
-              {!hasAdminRecords && !dnsData?.isExternalDomain && (
+            {hasAdminRecords && (
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                 <button
                   type="button"
-                  onClick={handleSyncHostinger}
-                  disabled={syncing || !selectedDomain}
-                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm disabled:opacity-50"
-                  title="Push DNS zone if nameservers point to Hostinger"
+                  onClick={handleCopyAllRecords}
+                  disabled={loading && !dnsData}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-purple-600/25 flex items-center gap-2 active:scale-95 disabled:opacity-50"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                  <span>{syncing ? 'Syncing...' : 'Auto-Sync'}</span>
+                  {copiedAll ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+                  <span>
+                    {copiedAll
+                      ? `All ${effectiveRecords.length} Record${effectiveRecords.length === 1 ? '' : 's'} Copied!`
+                      : 'Copy All Records (1-Click)'}
+                  </span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Feedback alerts */}
@@ -470,11 +330,11 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                   onChange={(e) => setSelectedRegistrar(e.target.value)}
                   className="w-full sm:w-60 bg-white dark:bg-[#0c121e] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-purple-600 shadow-xs"
                 >
-                  <option value="Other">Other</option>
-                  <option value="GoDaddy">GoDaddy</option>
-                  <option value="Namecheap">Namecheap</option>
-                  <option value="Cloudflare">Cloudflare</option>
-                  <option value="Hostinger">Hostinger</option>
+                  {REGISTRAR_OPTIONS.map((reg) => (
+                    <option key={reg} value={reg}>
+                      {reg}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -489,12 +349,12 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                   <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                     {hasAdminRecords
                       ? `Add these DNS record${effectiveRecords.length === 1 ? '' : 's'} to your DNS settings`
-                      : 'Add this TXT record to your DNS settings'}
+                      : 'Waiting for Administrator DNS Records'}
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                     {hasAdminRecords
-                      ? 'Head to the DNS record management area at your domain provider and add all records provided by your administrator below:'
-                      : 'Head to the DNS record management area at your domain provider and add the following record:'}
+                      ? `Head to the DNS record management area at your domain provider and add all records provided for ${selectedDomain} below:`
+                      : `No DNS records have been sent by your administrator for ${selectedDomain} yet.`}
                   </p>
                 </div>
               </div>
@@ -577,47 +437,10 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="pl-10">
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden bg-white dark:bg-[#0c121e] shadow-xs">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-slate-900/50">
-                          <th className="py-2.5 px-4">Type</th>
-                          <th className="py-2.5 px-4">Name</th>
-                          <th className="py-2.5 px-4">Value</th>
-                          <th className="py-2.5 px-4 text-right">TTL</th>
-                        </tr>
-                      </thead>
-                      <tbody className="font-mono text-xs text-slate-800 dark:text-slate-200 divide-y divide-slate-100 dark:divide-slate-800/60">
-                        <tr>
-                          <td className="py-3 px-4 font-bold">TXT</td>
-                          <td className="py-3 px-4">{dnsData?.adminProvidedDns?.verificationHost || '@'}</td>
-                          <td className="py-3 px-4 font-mono text-[11px]">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate max-w-[160px] sm:max-w-xs">
-                                {effectiveTxtToken || (loading ? 'Resolving...' : 'Pending admin DNS instructions...')}
-                              </span>
-                              {effectiveTxtToken && (
-                                <button
-                                  type="button"
-                                  onClick={() => copyToClipboard(effectiveTxtToken, 'txt-token-dns')}
-                                  className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition shrink-0"
-                                  title="Copy Value"
-                                >
-                                  {copiedKey === 'txt-token-dns' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-right">3600</td>
-                        </tr>
-                      </tbody>
-                    </table>
+                <div className="pl-0 sm:pl-10">
+                  <div className="p-4 rounded-xl border border-dashed border-amber-300 dark:border-amber-500/40 bg-amber-50/60 dark:bg-amber-950/20 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                    Once the administrator configures <strong className="font-mono">{selectedDomain}</strong> and sends your DNS records, they will appear right here and you will also get an email &amp; website notification.
                   </div>
-
-                  <p className="text-[11px] text-slate-400 mt-2">
-                    Tip: Adding the required MX and verification records below allows your domain to be verified and start routing email.
-                  </p>
                 </div>
               )}
             </div>
@@ -638,11 +461,11 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                 </div>
               </div>
 
-              {/* Check status button (pill style like screenshot) */}
+              {/* Check status button */}
               <button
                 type="button"
                 onClick={handleVerifyNameservers}
-                disabled={verifyingNs || !selectedDomain}
+                disabled={verifyingNs || !selectedDomain || !hasAdminRecords}
                 className="px-5 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-white text-xs font-bold transition shadow-xs flex items-center gap-2 disabled:opacity-50 shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${verifyingNs ? 'animate-spin' : ''}`} />
@@ -664,174 +487,6 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
               </div>
             )}
           </div>
-
-          {!hasAdminRecords && (
-            <>
-              {/* Section Divider */}
-              <div className="relative flex py-1 items-center">
-                <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
-                <span className="flex-shrink mx-4 text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
-                  Mail Server DNS Records (MX &amp; SPF)
-                </span>
-                <div className="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
-              </div>
-
-              {/* Critical Registrar Troubleshooting Callout */}
-              <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/25 space-y-2 text-xs">
-                <div className="flex items-center gap-2 font-extrabold text-amber-900 dark:text-amber-200">
-                  <Info className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>How to add manual records in GoDaddy, Namecheap, Cloudflare, etc.:</span>
-                </div>
-                <ul className="space-y-1 text-[11px] text-amber-800 dark:text-amber-300 list-disc list-inside leading-relaxed pl-1">
-                  <li>
-                    <strong>Fast Setup:</strong> Adding the <strong>Required records</strong> below is sufficient to start sending &amp; receiving emails.
-                  </li>
-                  <li>
-                    <strong>Host/Name:</strong> In registrars that auto-append your domain (like Namecheap), only type <code className="font-mono bg-white dark:bg-slate-900 px-1 py-0.5 rounded">@</code> for root records and the exact subdomain label for CNAME/TXT records.
-                  </li>
-                </ul>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-purple-600" />
-                    DNS Records Table ({effectiveRecords.length} Records)
-                  </h4>
-                  <span className="text-[11px] text-slate-500">
-                    Click any cell or button to copy
-                  </span>
-                </div>
-
-                <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-[#0c121e] shadow-sm">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-[11px] font-extrabold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                          <th className="py-3 px-4">Type</th>
-                          <th className="py-3 px-4">Name / Host</th>
-                          <th className="py-3 px-4">Points To / Value</th>
-                          <th className="py-3 px-3 text-center">Priority</th>
-                          <th className="py-3 px-3 text-center">TTL</th>
-                          <th className="py-3 px-3 text-center">Requirement</th>
-                          <th className="py-3 px-4 text-right">Copy</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 font-mono text-[11px]">
-                        {effectiveRecords.map((rec, idx) => (
-                          <tr
-                            key={idx}
-                            className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition group"
-                          >
-                            {/* Type */}
-                            <td className="py-3 px-4">
-                              <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
-                                rec.type === 'MX'
-                                  ? 'bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300'
-                                  : rec.type === 'TXT'
-                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-                                  : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
-                              }`}>
-                                {rec.type}
-                              </span>
-                            </td>
-
-                            {/* Name / Host */}
-                            <td className="py-3 px-4">
-                              <div className="inline-flex items-center gap-1.5">
-                                <span className="font-bold text-slate-900 dark:text-white">
-                                  {rec.name}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => copyToClipboard(rec.name, `name-${idx}`)}
-                                  className="text-slate-400 hover:text-purple-600 p-1 rounded transition"
-                                  title="Copy Host"
-                                >
-                                  {copiedKey === `name-${idx}` ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                                </button>
-                              </div>
-                            </td>
-
-                            {/* Value / Points To */}
-                            <td className="py-3 px-4 max-w-xs break-all">
-                              <div className="inline-flex items-center gap-2 flex-wrap">
-                                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                  {rec.value}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => copyToClipboard(rec.value, `val-${idx}`)}
-                                  className="px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1 transition shrink-0"
-                                  title="Copy Value"
-                                >
-                                  {copiedKey === `val-${idx}` ? (
-                                    <>
-                                      <Check className="w-3 h-3 text-emerald-500" />
-                                      <span className="text-emerald-600">Copied</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="w-3 h-3" />
-                                      <span>Copy</span>
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                            </td>
-
-                            {/* Priority */}
-                            <td className="py-3 px-3 text-center text-slate-700 dark:text-slate-300 font-bold">
-                              {rec.priority !== null ? rec.priority : '-'}
-                            </td>
-
-                            {/* TTL */}
-                            <td className="py-3 px-3 text-center text-slate-500">
-                              {rec.ttl}
-                            </td>
-
-                            {/* Requirement Badge */}
-                            <td className="py-3 px-3 text-center">
-                              {rec.required ? (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
-                                  Required
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                                  Recommended
-                                </span>
-                              )}
-                            </td>
-
-                            {/* Copy Action */}
-                            <td className="py-3 px-4 text-right">
-                              <button
-                                type="button"
-                                onClick={() => copyToClipboard(rec.value, `row-${idx}`)}
-                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] font-bold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1 transition"
-                              >
-                                {copiedKey === `row-${idx}` ? (
-                                  <>
-                                    <Check className="w-3 h-3 text-emerald-500" />
-                                    <span className="text-emerald-600">Copied</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3 h-3" />
-                                    <span>Copy</span>
-                                  </>
-                                )}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
           </>
           )}
 

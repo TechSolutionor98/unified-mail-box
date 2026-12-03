@@ -884,7 +884,7 @@ export class HostingerService {
       domain: cleanDomain,
       verificationToken,
       nameservers: currentNs.length > 0 ? currentNs : config.nameservers,
-      records: defaultRecords.map((r) => ({ ...r, status: isConfigured ? ('ACTIVE' as const) : ('PENDING' as const) })),
+      records: isExternalDomain ? [] : defaultRecords.map((r) => ({ ...r, status: isConfigured ? ('ACTIVE' as const) : ('PENDING' as const) })),
       isConfigured,
       isExternalDomain,
       isAccessible,
