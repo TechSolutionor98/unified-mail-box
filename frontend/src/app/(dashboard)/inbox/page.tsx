@@ -172,6 +172,18 @@ export default function InboxPage() {
   const [userNotifications, setUserNotifications] = useState<UserNotificationItem[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [domainDnsStatusMap, setDomainDnsStatusMap] = useState<
+    Record<
+      string,
+      {
+        isConfigured: boolean;
+        pendingCount: number;
+        totalCount: number;
+        dnsSource: string;
+        records: Array<{ type: string; name: string; value: string; priority?: number | null; status: 'ACTIVE' | 'PENDING' }>;
+      }
+    >
+  >({});
   const assignedDomains = useMemo(() => assignedDomainInfo.map((d) => d.domain), [assignedDomainInfo]);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeTo, setComposeTo] = useState('');
@@ -221,12 +233,50 @@ export default function InboxPage() {
     return accounts.find((a) => a.id === selectedAccountId) || accounts[0] || null;
   }, [accounts, selectedAccountId]);
 
+  const fetchDomainDnsStatusSummary = async (dom: string) => {
+    const clean = dom.trim().toLowerCase();
+    if (!clean) return;
+    try {
+      const res = await api.get(`/hostinger/dns/${clean}`);
+      if (res.data?.success && res.data.data) {
+        const d = res.data.data;
+        const recs = Array.isArray(d.records) ? d.records : [];
+        const pendingCount =
+          typeof d.pendingCount === 'number'
+            ? d.pendingCount
+            : recs.filter((r: any) => r.status === 'PENDING').length;
+        setDomainDnsStatusMap((prev) => ({
+          ...prev,
+          [clean]: {
+            isConfigured: Boolean(d.isConfigured),
+            pendingCount,
+            totalCount: recs.length,
+            dnsSource: d.dnsSource || 'NONE',
+            records: recs
+          }
+        }));
+      }
+    } catch {
+      // Ignore silent background DNS summary fetch errors
+    }
+  };
+
   useEffect(() => {
     if (viewMode === 'webmail' && selectedAccountId && activeAccount?.status === 'ACTIVE') {
       fetchFolderCounts(selectedAccountId);
       fetchEmails(selectedAccountId, selectedFolder, searchQuery);
     }
-  }, [viewMode, selectedAccountId, selectedFolder, activeAccount?.status]);
+    if (viewMode === 'webmail' && activeAccount?.email) {
+      const dom = activeAccount.email.split('@')[1]?.toLowerCase();
+      if (dom) fetchDomainDnsStatusSummary(dom);
+    }
+  }, [viewMode, selectedAccountId, selectedFolder, activeAccount?.status, activeAccount?.email]);
+
+  useEffect(() => {
+    if (selectedDomainView) {
+      fetchDomainDnsStatusSummary(selectedDomainView);
+    }
+  }, [selectedDomainView]);
 
   const toGB = (bytesStr?: string | bigint | number) => {
     if (!bytesStr) return 0;
@@ -585,6 +635,18 @@ export default function InboxPage() {
       return acc.email.toLowerCase().includes(q) || (acc.displayName || '').toLowerCase().includes(q);
     });
   }, [accounts, selectedDomainView, mailboxSearch]);
+
+  const activeMailboxDomain = activeAccount?.email?.split('@')[1]?.toLowerCase() || '';
+  const activeMailboxDns = activeMailboxDomain ? domainDnsStatusMap[activeMailboxDomain] : undefined;
+  const selectedDomainDns = selectedDomainView ? domainDnsStatusMap[selectedDomainView.toLowerCase()] : undefined;
+
+  useEffect(() => {
+    userDomains.forEach((dom) => {
+      if (dom && !domainDnsStatusMap[dom.toLowerCase()]) {
+        fetchDomainDnsStatusSummary(dom);
+      }
+    });
+  }, [userDomains]);
 
   const primaryDomain = selectedDomainView || userDomains[0] || '';
 
@@ -1066,6 +1128,38 @@ export default function InboxPage() {
                   </div>
                 </div>
 
+                {/* Live Hostinger Pending DNS Banner when user opens a domain's Mailboxes view */}
+                {selectedDomainDns && !selectedDomainDns.isConfigured && selectedDomainDns.totalCount > 0 && (
+                  <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-500/35 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+                    <div className="flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                        <AlertTriangle className="w-4 h-4" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-extrabold text-amber-950 dark:text-amber-100">
+                          DNS Setup Pending for @{selectedDomainView} ({selectedDomainDns.pendingCount} of {selectedDomainDns.totalCount} records remaining)
+                        </p>
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                          Add the required Mail DNS records (MX, SPF, DKIM, DMARC) fetched from the mail server into your domain registrar so sending &amp; receiving emails work properly.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedDomainView) {
+                          setSelectedDnsDomain(selectedDomainView);
+                          setIsDnsModalOpen(true);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold transition shadow-sm flex items-center gap-1.5 shrink-0"
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>View &amp; Add DNS Records</span>
+                    </button>
+                  </div>
+                )}
+
                 {loadingAccounts ? (
                   <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
                     <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
@@ -1098,6 +1192,7 @@ export default function InboxPage() {
                         (a) => a.email.split('@')[1]?.toLowerCase() === domain.toLowerCase()
                       );
                       const reqMeta = domainRequestInfo.find((r) => r.domain.toLowerCase() === domain.toLowerCase());
+                      const liveDnsMeta = domainDnsStatusMap[domain.toLowerCase()];
                       const totalDomainUsedBytes = domainAccounts.reduce(
                         (sum, a) => sum + Number(a.storageUsedBytes || 0),
                         0
@@ -1119,11 +1214,27 @@ export default function InboxPage() {
                                 <h3 className="font-mono font-extrabold text-base text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition truncate">
                                   {domain}
                                 </h3>
-                                {reqMeta?.dnsReady && (
+                                {liveDnsMeta && liveDnsMeta.totalCount > 0 && !liveDnsMeta.isConfigured ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedDnsDomain(domain);
+                                      setIsDnsModalOpen(true);
+                                    }}
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 inline-flex items-center gap-1 hover:bg-amber-200/70 transition"
+                                  >
+                                    <AlertTriangle className="w-3 h-3" /> DNS Pending ({liveDnsMeta.pendingCount} left)
+                                  </button>
+                                ) : liveDnsMeta?.isConfigured ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 inline-flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3" /> DNS Active
+                                  </span>
+                                ) : reqMeta?.dnsReady ? (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 inline-flex items-center gap-1">
                                     <CheckCircle2 className="w-3 h-3" /> DNS Ready ({reqMeta.dnsRecordCount})
                                   </span>
-                                )}
+                                ) : null}
                                 {reqMeta?.status === 'PENDING' && (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 inline-flex items-center gap-1">
                                     <Clock className="w-3 h-3" /> Pending Verification
@@ -1245,6 +1356,38 @@ export default function InboxPage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Live Hostinger Pending DNS Banner when user opens a domain's Mailboxes view */}
+                {selectedDomainDns && !selectedDomainDns.isConfigured && selectedDomainDns.totalCount > 0 && (
+                  <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-500/35 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+                    <div className="flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                        <AlertTriangle className="w-4 h-4" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-extrabold text-amber-950 dark:text-amber-100">
+                          DNS Setup Pending for @{selectedDomainView} ({selectedDomainDns.pendingCount} of {selectedDomainDns.totalCount} records remaining)
+                        </p>
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                          Add the required Mail DNS records (MX, SPF, DKIM, DMARC) fetched from the mail server into your domain registrar so sending &amp; receiving emails work properly.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedDomainView) {
+                          setSelectedDnsDomain(selectedDomainView);
+                          setIsDnsModalOpen(true);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold transition shadow-sm flex items-center gap-1.5 shrink-0"
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>View &amp; Add DNS Records</span>
+                    </button>
+                  </div>
+                )}
 
                 {loadingAccounts ? (
                   <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
@@ -1491,7 +1634,29 @@ export default function InboxPage() {
           /* ========================================================================= */
           /* 2. FULL WEBMAIL INBOX VIEW (ACTIVE WHEN USER CLICKS "OPEN WEBMAIL")       */
           /* ========================================================================= */
-          <div className="flex-1 flex overflow-hidden">
+          <div className="flex-1 flex flex-col overflow-hidden">
+            {activeMailboxDns && !activeMailboxDns.isConfigured && activeMailboxDns.totalCount > 0 && (
+              <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200 font-semibold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    DNS pending for <strong className="font-mono">{activeMailboxDomain}</strong> ({activeMailboxDns.pendingCount} of {activeMailboxDns.totalCount} mail records missing) — add them to send/receive emails reliably.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDnsDomain(activeMailboxDomain);
+                    setIsDnsModalOpen(true);
+                  }}
+                  className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold transition flex items-center gap-1.5"
+                >
+                  <Globe className="w-3 h-3" />
+                  <span>View Hostinger DNS</span>
+                </button>
+              </div>
+            )}
+            <div className="flex-1 flex overflow-hidden">
             {/* MOBILE BACKDROP OVERLAY */}
             {isMobileSidebarOpen && (
               <div
@@ -1745,6 +1910,7 @@ export default function InboxPage() {
                 )}
               </main>
             </div>
+            </div>
           </div>
         )}
       </div>
@@ -1790,7 +1956,12 @@ export default function InboxPage() {
 
       <DomainDnsModal
         isOpen={isDnsModalOpen}
-        onClose={() => setIsDnsModalOpen(false)}
+        onClose={() => {
+          setIsDnsModalOpen(false);
+          if (selectedDnsDomain) {
+            fetchDomainDnsStatusSummary(selectedDnsDomain);
+          }
+        }}
         defaultDomain={selectedDnsDomain || primaryDomain}
         domainsList={userDomains}
       />

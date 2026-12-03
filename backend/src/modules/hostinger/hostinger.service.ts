@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { prisma, FolderType, AccountStatus, AccountProvider } from '../../db';
 import { defaultVault } from '../../crypto/vault';
+import { env } from '../../config/env';
 import { AuditService } from '../audit/audit.service';
 import { HostingerMailClient } from './hostinger-mail.client';
 
@@ -355,9 +356,10 @@ export class HostingerService {
     let verificationToken = this.getVerificationToken(cleanDomain);
     let hostingerAccessible = false;
 
-    // Check if Admin provided exact hPanel DNS / verification records for this domain
+    // Check if Admin provided exact DNS / verification records for this domain
     let adminOverrideTxt = '';
-    let adminOverrideRecords: Array<{ type: string; name: string; value: string }> = [];
+    let adminOverrideRecords: Array<{ type: string; name: string; value: string; required?: boolean }> = [];
+    let adminOverrideUpdatedAt = 0;
     try {
       const overrideSetting = await prisma.systemSetting.findUnique({
         where: { key: `domain_dns_override:${cleanDomain}` }
@@ -370,125 +372,42 @@ export class HostingerService {
       if (Array.isArray(overrideVal?.records)) {
         adminOverrideRecords = overrideVal.records;
       }
+      if (overrideVal?.updatedAt) {
+        adminOverrideUpdatedAt = new Date(overrideVal.updatedAt).getTime() || 0;
+      }
     } catch {}
 
     const hasAdminOverride = adminOverrideRecords.length > 0 || Boolean(adminOverrideTxt);
 
-    // 1. Only query Hostinger's verify-ownership API for token fallback when Admin hasn't sent custom DNS records
-    if (!hasAdminOverride && config.apiToken && config.apiToken.trim().length > 10) {
-      try {
-        const headers = {
-          Authorization: `Bearer ${config.apiToken.trim()}`,
-          'Content-Type': 'application/json'
-        };
-
-        const verifyRes = await axios.post(
-          'https://developers.hostinger.com/api/hosting/v1/domains/verify-ownership',
-          { domain: cleanDomain, order_id: 201569423 },
-          { headers, timeout: 7000 }
-        );
-
-        if (verifyRes.data?.txt_to_verify && verifyRes.data.txt_to_verify.trim().length > 0) {
-          verificationToken = verifyRes.data.txt_to_verify.trim();
-        }
-
-        if (verifyRes.data?.is_accessible === true) {
-          hostingerAccessible = true;
-        }
-      } catch (hostingerErr: any) {
-        console.warn(`Hostinger verify-ownership API check for ${cleanDomain}:`, hostingerErr.response?.data?.message || hostingerErr.message);
-      }
-    }
+    // If the domain has an active Hostinger Mail Order and Admin hasn't pushed a newer override after order creation,
+    // verify against live Hostinger Mail DNS records (MX, SPF, DKIM, DMARC) fetched from Hostinger.
+    const hostingerMailLive =
+      env.NODE_ENV !== 'test' ? await this.fetchHostingerMailZoneRecords(cleanDomain) : null;
+    const useHostingerMailRecords = Boolean(
+      hostingerMailLive &&
+        hostingerMailLive.records.length > 0 &&
+        (!hasAdminOverride ||
+          (hostingerMailLive.orderCreatedAtMs > 0 && hostingerMailLive.orderCreatedAtMs > adminOverrideUpdatedAt))
+    );
 
     const dns = await import('dns/promises');
-
-    let currentTxts: string[] = [];
-    let currentMxs: string[] = [];
-    let currentNs: string[] = [];
-
-    try {
-      const txts = await dns.resolveTxt(cleanDomain);
-      currentTxts = txts.flat();
-    } catch (e: any) {
-      console.warn(`Could not resolve TXT for ${cleanDomain}:`, e.message);
-    }
-
-    try {
-      const mxs = await dns.resolveMx(cleanDomain);
-      currentMxs = mxs.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''));
-    } catch (e: any) {
-      console.warn(`Could not resolve MX for ${cleanDomain}:`, e.message);
-    }
-
-    try {
-      currentNs = (await dns.resolveNs(cleanDomain)).map((n) => n.toLowerCase().replace(/\.$/, ''));
-    } catch (e: any) {
-      console.warn(`Could not resolve NS for ${cleanDomain}:`, e.message);
-    }
-
-    const resolveTargetHost = (name?: string) => {
-      const raw = (name || '@').trim().toLowerCase().replace(/\.$/, '');
-      if (!raw || raw === '@' || raw === cleanDomain) return cleanDomain;
-      return raw.endsWith(`.${cleanDomain}`) ? raw : `${raw}.${cleanDomain}`;
-    };
+    const [currentNs, currentTxts, currentMxs] = await Promise.all([
+      dns.resolveNs(cleanDomain).then((r) => r.map((n) => n.toLowerCase().replace(/\.$/, ''))).catch(() => [] as string[]),
+      dns.resolveTxt(cleanDomain).then((r) => r.flat()).catch(() => [] as string[]),
+      dns.resolveMx(cleanDomain).then((r) => r.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''))).catch(() => [] as string[])
+    ]);
 
     let verified = false;
     let verificationMethod: 'TXT' | 'MX' | 'NS' | 'HOSTINGER_API' | undefined = undefined;
 
-    if (hasAdminOverride) {
-      const recordsToVerify =
-        adminOverrideRecords.length > 0
-          ? adminOverrideRecords
-          : [{ type: 'TXT', name: '@', value: adminOverrideTxt }];
-
-      const missingRecords: string[] = [];
-      const matchedTypes: Array<'TXT' | 'MX' | 'NS'> = [];
-
-      for (const rec of recordsToVerify) {
-        const type = String(rec.type || 'TXT').toUpperCase();
-        const host = resolveTargetHost(rec.name);
-        const expected = String(rec.value || '').trim().toLowerCase().replace(/\.$/, '');
-        if (!expected) continue;
-
-        let matched = false;
-        if (type === 'TXT') {
-          const vals =
-            host === cleanDomain
-              ? currentTxts
-              : await dns.resolveTxt(host).then((r) => r.flat()).catch(() => []);
-          matched = vals.some((v) => v.toLowerCase().includes(expected));
-          if (matched) matchedTypes.push('TXT');
-        } else if (type === 'MX') {
-          const vals =
-            host === cleanDomain
-              ? currentMxs
-              : await dns.resolveMx(host).then((r) => r.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''))).catch(() => []);
-          matched = vals.some((mx) => mx === expected || mx.includes(expected));
-          if (matched) matchedTypes.push('MX');
-        } else if (type === 'NS') {
-          const vals =
-            host === cleanDomain
-              ? currentNs
-              : await dns.resolveNs(host).then((r) => r.map((n) => n.toLowerCase().replace(/\.$/, ''))).catch(() => []);
-          matched = vals.some((ns) => ns === expected || ns.includes(expected));
-          if (matched) matchedTypes.push('NS');
-        } else if (type === 'CNAME') {
-          const vals = await dns.resolveCname(host).then((r) => r.map((c) => c.toLowerCase().replace(/\.$/, ''))).catch(() => []);
-          matched = vals.some((c) => c === expected || c.includes(expected));
-          if (matched) matchedTypes.push('TXT');
-        } else if (type === 'A') {
-          const vals = await dns.resolve4(host).catch(() => []);
-          matched = vals.some((ip) => ip.trim() === expected);
-          if (matched) matchedTypes.push('TXT');
-        }
-
-        if (!matched) {
-          missingRecords.push(`${type} (${rec.name || '@'} → ${rec.value})`);
-        }
-      }
-
-      verified = missingRecords.length === 0 && recordsToVerify.length > 0;
-      verificationMethod = matchedTypes[0] || 'TXT';
+    if (useHostingerMailRecords && hostingerMailLive) {
+      const evalRes = await this.evaluateRecordsInPublicDns(
+        cleanDomain,
+        hostingerMailLive.records,
+        { ns: currentNs, txt: currentTxts, mx: currentMxs }
+      );
+      verified = evalRes.allMatched;
+      verificationMethod = 'MX';
 
       if (!verified) {
         return {
@@ -496,17 +415,61 @@ export class HostingerService {
           verificationToken,
           isAccessible: false,
           currentNameservers: currentNs,
-          currentDns: {
-            txt: currentTxts,
-            mx: currentMxs,
-            ns: currentNs
-          },
+          currentDns: { txt: currentTxts, mx: currentMxs, ns: currentNs },
           onboarded: false,
-          message: `DNS record(s) not detected yet on ${cleanDomain}: ${missingRecords.join(', ')}. Please add them at your domain provider and wait 5-15 minutes.`
+          message: `DNS record(s) still pending on ${cleanDomain}: ${evalRes.missingLabels.join(', ')}. Add these Hostinger records at your domain registrar and wait 5-15 minutes.`
+        };
+      }
+    } else if (hasAdminOverride) {
+      const recordsToVerify =
+        adminOverrideRecords.length > 0
+          ? adminOverrideRecords
+          : [{ type: 'TXT', name: '@', value: adminOverrideTxt, required: true }];
+
+      const evalRes = await this.evaluateRecordsInPublicDns(
+        cleanDomain,
+        recordsToVerify,
+        { ns: currentNs, txt: currentTxts, mx: currentMxs }
+      );
+      verified = evalRes.allMatched;
+      verificationMethod = evalRes.matchedMethod || 'TXT';
+
+      if (!verified) {
+        return {
+          verified: false,
+          verificationToken,
+          isAccessible: false,
+          currentNameservers: currentNs,
+          currentDns: { txt: currentTxts, mx: currentMxs, ns: currentNs },
+          onboarded: false,
+          message: `DNS record(s) not detected yet on ${cleanDomain}: ${evalRes.missingLabels.join(', ')}. Please add them at your domain provider and wait 5-15 minutes.`
         };
       }
     } else {
-      // Check TXT matches (Hostinger token, deterministic token, custom token, or Hostinger SPF)
+      if (config.apiToken && config.apiToken.trim().length > 10) {
+        try {
+          const verifyRes = await axios.post(
+            'https://developers.hostinger.com/api/hosting/v1/domains/verify-ownership',
+            { domain: cleanDomain, order_id: 201569423 },
+            {
+              headers: {
+                Authorization: `Bearer ${config.apiToken.trim()}`,
+                'Content-Type': 'application/json'
+              },
+              timeout: 7000
+            }
+          );
+          if (verifyRes.data?.txt_to_verify && verifyRes.data.txt_to_verify.trim().length > 0) {
+            verificationToken = verifyRes.data.txt_to_verify.trim();
+          }
+          if (verifyRes.data?.is_accessible === true) {
+            hostingerAccessible = true;
+          }
+        } catch (hostingerErr: any) {
+          console.warn(`Hostinger verify-ownership API check for ${cleanDomain}:`, hostingerErr.response?.data?.message || hostingerErr.message);
+        }
+      }
+
       const tokensToCheck = [verificationToken.toLowerCase()];
       if (customToken && customToken.trim()) {
         tokensToCheck.push(customToken.trim().toLowerCase());
@@ -526,7 +489,6 @@ export class HostingerService {
         (ns) => ns.includes('dns-parking.com') || ns.includes('hostinger')
       );
 
-      // Strictly require real live DNS records (never falsely pass purely from Hostinger API accessibility)
       verified = hasTxtMatch || hasMxMatch || hasNsMatch;
       verificationMethod = hasTxtMatch ? 'TXT' : hasMxMatch ? 'MX' : hasNsMatch ? 'NS' : undefined;
 
@@ -536,11 +498,7 @@ export class HostingerService {
           verificationToken,
           isAccessible: hostingerAccessible,
           currentNameservers: currentNs,
-          currentDns: {
-            txt: currentTxts,
-            mx: currentMxs,
-            ns: currentNs
-          },
+          currentDns: { txt: currentTxts, mx: currentMxs, ns: currentNs },
           onboarded: false,
           message: `TXT verification token or Mail MX records not detected yet on ${cleanDomain}. DNS changes usually take 5-15 minutes.`
         };
@@ -636,13 +594,229 @@ export class HostingerService {
   }
 
   /**
-   * Check DNS status for a domain (Nameservers & MX Records).
+   * Fetches live Mail DNS records (MX, SPF, DKIM, DMARC) from Hostinger for domains active in Hostinger Mail.
+   */
+  public static async fetchHostingerMailZoneRecords(cleanDomain: string): Promise<{
+    orderId: string;
+    orderCreatedAtMs: number;
+    records: Array<{
+      type: string;
+      name: string;
+      value: string;
+      priority: number | null;
+      ttl: number;
+      required: boolean;
+      label: string;
+    }>;
+  } | null> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) return null;
+
+    const mailClient = await this.getMailClient();
+    if (!mailClient) return null;
+
+    try {
+      const order = await mailClient.findOrderForDomain(cleanDomain);
+      if (!order || order.status !== 'active') return null;
+
+      const zoneRes = await axios.get(`https://developers.hostinger.com/api/dns/v1/zones/${cleanDomain}`, {
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+        timeout: 7000
+      });
+      if (!Array.isArray(zoneRes.data)) return null;
+
+      const mailRecords: Array<{
+        type: string;
+        name: string;
+        value: string;
+        priority: number | null;
+        ttl: number;
+        required: boolean;
+        label: string;
+      }> = [];
+
+      for (const item of zoneRes.data) {
+        const type = String(item.type || '').toUpperCase();
+        const name = String(item.name || '@');
+        const ttl = Number(item.ttl) || 3600;
+        const rawRecords = Array.isArray(item.records) ? item.records : [];
+
+        for (const r of rawRecords) {
+          if (r?.is_disabled) continue;
+          const rawContent = String(r?.content || '').trim();
+          if (!rawContent) continue;
+
+          if (type === 'MX' && name === '@') {
+            const match = rawContent.match(/^(\d+)\s+(.+)$/);
+            const priority = match ? Number(match[1]) : 10;
+            const target = (match ? match[2] : rawContent).trim().replace(/\.$/, '');
+            mailRecords.push({
+              type: 'MX',
+              name: '@',
+              value: target,
+              priority,
+              ttl,
+              required: true,
+              label: 'MX Record'
+            });
+          } else if (type === 'TXT' && name === '@' && rawContent.toLowerCase().includes('v=spf1')) {
+            mailRecords.push({
+              type: 'TXT',
+              name: '@',
+              value: rawContent.replace(/^"(.*)"$/, '$1'),
+              priority: null,
+              ttl,
+              required: true,
+              label: 'SPF Record'
+            });
+          } else if (type === 'CNAME' && name.toLowerCase().includes('_domainkey')) {
+            mailRecords.push({
+              type: 'CNAME',
+              name,
+              value: rawContent.replace(/\.$/, ''),
+              priority: null,
+              ttl,
+              required: false,
+              label: 'DKIM Record'
+            });
+          } else if (type === 'TXT' && name === '_dmarc') {
+            mailRecords.push({
+              type: 'TXT',
+              name: '_dmarc',
+              value: rawContent.replace(/^"(.*)"$/, '$1'),
+              priority: null,
+              ttl,
+              required: false,
+              label: 'DMARC Record'
+            });
+          }
+        }
+      }
+
+      const rank = (r: { type: string; name: string }) => {
+        if (r.type === 'MX') return 1;
+        if (r.type === 'TXT' && r.name === '@') return 2;
+        if (r.type === 'CNAME') return 3;
+        return 4;
+      };
+      mailRecords.sort((a, b) => rank(a) - rank(b) || (a.priority ?? 0) - (b.priority ?? 0));
+
+      return {
+        orderId: order.id,
+        orderCreatedAtMs: new Date(order.created_at).getTime() || 0,
+        records: mailRecords
+      };
+    } catch (err: any) {
+      console.warn(`Hostinger mail zone fetch warning for ${cleanDomain}:`, err.response?.data?.message || err.message);
+      return null;
+    }
+  }
+
+  /** Evaluates a list of DNS records against live public DNS. */
+  private static async evaluateRecordsInPublicDns(
+    cleanDomain: string,
+    records: Array<{ type: string; name?: string; value: string; priority?: number | null; ttl?: number; required?: boolean; label?: string }>,
+    prefetchedRoot: { ns: string[]; txt: string[]; mx: string[] }
+  ) {
+    const dns = await import('dns/promises');
+    const resolveHost = (name?: string) => {
+      const raw = (name || '@').trim().toLowerCase().replace(/\.$/, '');
+      if (!raw || raw === '@' || raw === cleanDomain) return cleanDomain;
+      return raw.endsWith(`.${cleanDomain}`) ? raw : `${raw}.${cleanDomain}`;
+    };
+
+    let allMatched = records.length > 0;
+    const missingLabels: string[] = [];
+    let matchedMethod: 'TXT' | 'MX' | 'NS' | undefined = undefined;
+    const evaluated: Array<{
+      type: string;
+      name: string;
+      value: string;
+      priority?: number | null;
+      ttl?: number;
+      required?: boolean;
+      label?: string;
+      status: 'ACTIVE' | 'PENDING';
+    }> = [];
+
+    for (const rec of records) {
+      const type = String(rec.type || 'TXT').toUpperCase();
+      const host = resolveHost(rec.name);
+      const expected = String(rec.value || '').trim().toLowerCase().replace(/\.$/, '');
+      let found = false;
+
+      if (expected) {
+        if (type === 'TXT') {
+          const vals =
+            host === cleanDomain
+              ? prefetchedRoot.txt
+              : await dns.resolveTxt(host).then((r) => r.flat()).catch(() => []);
+          found = vals.some((v) => v.toLowerCase().includes(expected));
+          if (found && !matchedMethod) matchedMethod = 'TXT';
+        } else if (type === 'MX') {
+          const vals =
+            host === cleanDomain
+              ? prefetchedRoot.mx
+              : await dns.resolveMx(host).then((r) => r.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+          found = vals.some((m) => m === expected || m.includes(expected));
+          if (found && !matchedMethod) matchedMethod = 'MX';
+        } else if (type === 'NS') {
+          const vals =
+            host === cleanDomain
+              ? prefetchedRoot.ns
+              : await dns.resolveNs(host).then((r) => r.map((n) => n.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+          found = vals.some((n) => n === expected || n.includes(expected));
+          if (found && !matchedMethod) matchedMethod = 'NS';
+        } else if (type === 'CNAME') {
+          const vals = await dns.resolveCname(host).then((r) => r.map((c) => c.toLowerCase().replace(/\.$/, ''))).catch(() => []);
+          found = vals.some((c) => c === expected || c.includes(expected));
+          if (found && !matchedMethod) matchedMethod = 'TXT';
+        } else if (type === 'A') {
+          const vals = await dns.resolve4(host).catch(() => []);
+          found = vals.some((ip) => ip.trim() === expected);
+          if (found && !matchedMethod) matchedMethod = 'TXT';
+        }
+      }
+
+      if (!found) {
+        allMatched = false;
+        missingLabels.push(`${type} (${rec.name || '@'} → ${rec.value})`);
+      }
+
+      evaluated.push({
+        type: rec.type,
+        name: rec.name || '@',
+        value: rec.value,
+        ...(rec.priority !== undefined ? { priority: rec.priority } : {}),
+        ...(rec.ttl !== undefined ? { ttl: rec.ttl } : {}),
+        ...(rec.required !== undefined ? { required: rec.required } : {}),
+        ...(rec.label ? { label: rec.label } : {}),
+        status: found ? 'ACTIVE' : 'PENDING'
+      });
+    }
+
+    return { evaluated, allMatched, missingLabels, matchedMethod };
+  }
+
+  /**
+   * Check DNS status for a domain (Nameservers, Mail DNS records fetched from Hostinger or Admin overrides).
    */
   public static async getDomainDnsStatus(domain: string): Promise<{
     domain: string;
     verificationToken: string;
     nameservers: string[];
-    records: Array<{ type: string; name: string; value: string; priority?: number; status: 'ACTIVE' | 'PENDING' }>;
+    dnsSource: 'HOSTINGER_LIVE' | 'ADMIN_SENT' | 'NONE';
+    pendingCount: number;
+    records: Array<{
+      type: string;
+      name: string;
+      value: string;
+      priority?: number | null;
+      ttl?: number;
+      required?: boolean;
+      label?: string;
+      status: 'ACTIVE' | 'PENDING';
+    }>;
     isConfigured: boolean;
     isExternalDomain: boolean;
     isAccessible?: boolean;
@@ -717,48 +891,7 @@ export class HostingerService {
       webmail: { host: 'mail', target: 'mail.hostinger.com' }
     };
 
-    // Default recommended records for registrar entry
-    const defaultRecords = [
-      {
-        type: 'TXT',
-        name: '@',
-        value: verificationToken,
-        status: 'ACTIVE' as const
-      },
-      ...config.mxRecords.map(mx => ({
-        type: 'MX',
-        name: '@',
-        value: `${mx.priority} ${mx.host}`,
-        priority: mx.priority,
-        status: 'ACTIVE' as const
-      })),
-      {
-        type: 'TXT (SPF)',
-        name: '@',
-        value: config.spfRecord,
-        status: 'ACTIVE' as const
-      },
-      {
-        type: 'CNAME (DKIM)',
-        name: 'hostingermail-a._domainkey',
-        value: 'hostingermail-a.dkim.mail.hostinger.com.',
-        status: 'ACTIVE' as const
-      },
-      {
-        type: 'TXT (DMARC)',
-        name: '_dmarc',
-        value: 'v=DMARC1; p=none;',
-        status: 'ACTIVE' as const
-      },
-      {
-        type: 'CNAME (Webmail)',
-        name: 'mail',
-        value: 'mail.hostinger.com',
-        status: 'ACTIVE' as const
-      }
-    ];
-
-    // Evaluate REAL public DNS status (never treat an unpropagated hPanel zone template as "Connected")
+    // Evaluate REAL public DNS status (using live Hostinger Mail DNS when domain is active on hPanel, else Admin override)
     const dns = await import('dns/promises');
     const [currentNs, currentTxts, currentMxs] = await Promise.all([
       dns.resolveNs(cleanDomain).then((r) => r.map((n) => n.toLowerCase().replace(/\.$/, ''))).catch(() => [] as string[]),
@@ -771,64 +904,64 @@ export class HostingerService {
     );
     const isExternalDomain = !pointsToHostingerNs;
 
-    let isConfigured = false;
-    if (hasAdminProvided) {
-      const adminRecs: Array<{ type: string; name?: string; value: string; priority?: number }> =
-        Array.isArray(adminProvidedDns.records) && adminProvidedDns.records.length > 0
-          ? adminProvidedDns.records
-          : adminProvidedDns.verificationTxt
-          ? [{ type: 'TXT', name: '@', value: String(adminProvidedDns.verificationTxt) }]
-          : [];
+    const adminOverrideUpdatedAt = adminProvidedDns?.updatedAt
+      ? new Date(adminProvidedDns.updatedAt).getTime() || 0
+      : 0;
+    const hostingerMailLive =
+      env.NODE_ENV !== 'test' ? await this.fetchHostingerMailZoneRecords(cleanDomain) : null;
+    const useHostingerMailRecords = Boolean(
+      hostingerMailLive &&
+        hostingerMailLive.records.length > 0 &&
+        (!hasAdminProvided ||
+          (hostingerMailLive.orderCreatedAtMs > 0 && hostingerMailLive.orderCreatedAtMs > adminOverrideUpdatedAt))
+    );
 
-      const resolveHost = (name?: string) => {
-        const raw = (name || '@').trim().toLowerCase().replace(/\.$/, '');
-        if (!raw || raw === '@' || raw === cleanDomain) return cleanDomain;
-        return raw.endsWith(`.${cleanDomain}`) ? raw : `${raw}.${cleanDomain}`;
-      };
+    if (useHostingerMailRecords && hostingerMailLive) {
+      const evalRes = await this.evaluateRecordsInPublicDns(
+        cleanDomain,
+        hostingerMailLive.records,
+        { ns: currentNs, txt: currentTxts, mx: currentMxs }
+      );
+      const pendingCount = evalRes.evaluated.filter((r) => r.status === 'PENDING').length;
 
-      let matchedAll = adminRecs.length > 0;
-      const mappedAdminRecords: Array<{ type: string; name: string; value: string; priority?: number; status: 'ACTIVE' | 'PENDING' }> = [];
-
-      for (const rec of adminRecs) {
-        const type = String(rec.type || 'TXT').toUpperCase();
-        const host = resolveHost(rec.name);
-        const expected = String(rec.value || '').trim().toLowerCase().replace(/\.$/, '');
-        let found = false;
-        if (expected) {
-          if (type === 'TXT') {
-            const vals = host === cleanDomain ? currentTxts : await dns.resolveTxt(host).then((r) => r.flat()).catch(() => []);
-            found = vals.some((v) => v.toLowerCase().includes(expected));
-          } else if (type === 'MX') {
-            const vals = host === cleanDomain ? currentMxs : await dns.resolveMx(host).then((r) => r.map((m) => m.exchange.toLowerCase().replace(/\.$/, ''))).catch(() => []);
-            found = vals.some((m) => m === expected || m.includes(expected));
-          } else if (type === 'NS') {
-            const vals = host === cleanDomain ? currentNs : await dns.resolveNs(host).then((r) => r.map((n) => n.toLowerCase().replace(/\.$/, ''))).catch(() => []);
-            found = vals.some((n) => n === expected || n.includes(expected));
-          } else if (type === 'CNAME') {
-            const vals = await dns.resolveCname(host).then((r) => r.map((c) => c.toLowerCase().replace(/\.$/, ''))).catch(() => []);
-            found = vals.some((c) => c === expected || c.includes(expected));
-          } else if (type === 'A') {
-            const vals = await dns.resolve4(host).catch(() => []);
-            found = vals.some((ip) => ip.trim() === expected);
-          }
-        }
-        if (!found) matchedAll = false;
-        mappedAdminRecords.push({
-          type: rec.type,
-          name: rec.name || '@',
-          value: rec.value,
-          ...(rec.priority !== undefined && rec.priority !== null ? { priority: Number(rec.priority) } : {}),
-          status: found ? 'ACTIVE' : 'PENDING'
-        });
-      }
-
-      isConfigured = matchedAll;
       return {
         domain: cleanDomain,
         verificationToken,
         nameservers: currentNs.length > 0 ? currentNs : config.nameservers,
-        records: mappedAdminRecords,
-        isConfigured,
+        dnsSource: 'HOSTINGER_LIVE',
+        pendingCount,
+        records: evalRes.evaluated,
+        isConfigured: evalRes.allMatched,
+        isExternalDomain,
+        isAccessible,
+        adminProvidedDns,
+        registrarInstructions
+      };
+    }
+
+    if (hasAdminProvided) {
+      const adminRecs: Array<{ type: string; name?: string; value: string; priority?: number; ttl?: number; required?: boolean; label?: string }> =
+        Array.isArray(adminProvidedDns.records) && adminProvidedDns.records.length > 0
+          ? adminProvidedDns.records
+          : adminProvidedDns.verificationTxt
+          ? [{ type: 'TXT', name: '@', value: String(adminProvidedDns.verificationTxt), required: true, ttl: 3600 }]
+          : [];
+
+      const evalRes = await this.evaluateRecordsInPublicDns(
+        cleanDomain,
+        adminRecs,
+        { ns: currentNs, txt: currentTxts, mx: currentMxs }
+      );
+      const pendingCount = evalRes.evaluated.filter((r) => r.status === 'PENDING').length;
+
+      return {
+        domain: cleanDomain,
+        verificationToken,
+        nameservers: currentNs.length > 0 ? currentNs : config.nameservers,
+        dnsSource: 'ADMIN_SENT',
+        pendingCount,
+        records: evalRes.evaluated,
+        isConfigured: evalRes.allMatched,
         isExternalDomain,
         isAccessible,
         adminProvidedDns,
@@ -838,53 +971,15 @@ export class HostingerService {
 
     const hasLiveHostingerMx = currentMxs.some((mx) => mx.includes('hostinger.com'));
     const hasLiveVerifyTxt = currentTxts.some((txt) => txt.toLowerCase().includes(verificationToken.toLowerCase()));
-    isConfigured = pointsToHostingerNs || hasLiveHostingerMx || hasLiveVerifyTxt;
-
-    if (!isExternalDomain && config.apiToken && config.apiToken.trim().length > 10) {
-      try {
-        const res = await axios.get(`https://developers.hostinger.com/api/dns/v1/zones/${cleanDomain}`, {
-          headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
-          timeout: 6000
-        });
-
-        if (Array.isArray(res.data) && res.data.length > 0) {
-          const liveRecords: any[] = [];
-          for (const item of res.data) {
-            const type = item.type;
-            const name = item.name;
-            const contentList = Array.isArray(item.records)
-              ? item.records.map((r: any) => r.content).join(', ')
-              : '';
-            liveRecords.push({
-              type,
-              name,
-              value: contentList,
-              status: isConfigured ? ('ACTIVE' as const) : ('PENDING' as const)
-            });
-          }
-
-          return {
-            domain: cleanDomain,
-            verificationToken,
-            nameservers: currentNs.length > 0 ? currentNs : config.nameservers,
-            records: liveRecords,
-            isConfigured,
-            isExternalDomain,
-            isAccessible,
-            adminProvidedDns,
-            registrarInstructions
-          };
-        }
-      } catch (err: any) {
-        console.warn(`Hostinger DNS live query warning for ${cleanDomain}:`, err.response?.data?.message || err.message);
-      }
-    }
+    const isConfigured = pointsToHostingerNs || hasLiveHostingerMx || hasLiveVerifyTxt;
 
     return {
       domain: cleanDomain,
       verificationToken,
       nameservers: currentNs.length > 0 ? currentNs : config.nameservers,
-      records: isExternalDomain ? [] : defaultRecords.map((r) => ({ ...r, status: isConfigured ? ('ACTIVE' as const) : ('PENDING' as const) })),
+      dnsSource: 'NONE',
+      pendingCount: 0,
+      records: [],
       isConfigured,
       isExternalDomain,
       isAccessible,

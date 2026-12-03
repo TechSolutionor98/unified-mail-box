@@ -30,7 +30,7 @@ interface DomainDnsModalProps {
 }
 
 interface StandardDnsRecord {
-  type: 'MX' | 'TXT' | 'CNAME' | 'A';
+  type: 'MX' | 'TXT' | 'CNAME' | 'A' | 'NS';
   name: string;
   value: string;
   priority: number | null;
@@ -38,6 +38,7 @@ interface StandardDnsRecord {
   required: boolean;
   label: string;
   description: string;
+  status?: 'ACTIVE' | 'PENDING';
 }
 
 const REGISTRAR_OPTIONS = ['Other', 'GoDaddy', 'Namecheap', 'Spaceship', 'Cloudflare'];
@@ -116,7 +117,20 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
     }
   };
 
-  const adminRecords: StandardDnsRecord[] = useMemo(() => {
+  const effectiveRecords: StandardDnsRecord[] = useMemo(() => {
+    if (Array.isArray(dnsData?.records) && dnsData.records.length > 0) {
+      return dnsData.records.map((r: any) => ({
+        type: r.type || 'TXT',
+        name: r.name || '@',
+        value: r.value || '',
+        priority: r.priority ?? null,
+        ttl: r.ttl || 3600,
+        required: r.required !== undefined ? Boolean(r.required) : true,
+        label: r.label || r.type,
+        description: '',
+        status: r.status === 'ACTIVE' ? 'ACTIVE' : 'PENDING'
+      }));
+    }
     const raw = dnsData?.adminProvidedDns?.records;
     if (Array.isArray(raw) && raw.length > 0) {
       return raw.map((r: any) => ({
@@ -127,7 +141,8 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
         ttl: r.ttl || 3600,
         required: r.required !== undefined ? Boolean(r.required) : true,
         label: r.label || r.type,
-        description: ''
+        description: '',
+        status: 'PENDING'
       }));
     }
     const txt = (dnsData?.adminProvidedDns?.verificationTxt || '').trim();
@@ -141,15 +156,15 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
           ttl: 3600,
           required: true,
           label: 'TXT Verification',
-          description: ''
+          description: '',
+          status: 'PENDING'
         }
       ];
     }
     return [];
   }, [dnsData]);
 
-  const hasAdminRecords = adminRecords.length > 0;
-  const effectiveRecords = adminRecords;
+  const hasAdminRecords = effectiveRecords.length > 0;
 
   const handleCopyAllRecords = () => {
     if (!hasAdminRecords) return;
@@ -313,7 +328,19 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
             </div>
           )}
 
-          {dnsData?.adminProvidedDns && (
+          {dnsData?.dnsSource === 'HOSTINGER_LIVE' ? (
+            <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 text-indigo-900 dark:text-indigo-200 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-bold">
+                <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+                Live Mail DNS Records Fetched Automatically from Mail Server (MX, SPF, DKIM, DMARC)
+              </span>
+              {typeof dnsData?.pendingCount === 'number' && dnsData.pendingCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-extrabold">
+                  {dnsData.pendingCount} of {effectiveRecords.length} Remaining
+                </span>
+              )}
+            </div>
+          ) : dnsData?.adminProvidedDns ? (
             <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200 text-xs space-y-1">
               <div className="flex items-center justify-between gap-2 font-bold">
                 <span className="flex items-center gap-1.5">
@@ -330,7 +357,7 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                 </p>
               )}
             </div>
-          )}
+          ) : null}
 
           {/* ========================================================================= */}
           {/* STEP 1: VERIFY DOMAIN DNS                                                 */}
@@ -408,6 +435,7 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                             <th className="py-2.5 px-3">Value / Points To</th>
                             <th className="py-2.5 px-3 text-center">Priority</th>
                             <th className="py-2.5 px-3 text-center">TTL</th>
+                            <th className="py-2.5 px-3 text-center">Status</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono text-[11px]">
@@ -465,6 +493,17 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                               </td>
                               <td className="py-3 px-3 text-center text-slate-500">
                                 {rec.ttl}
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                {rec.status === 'ACTIVE' ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
+                                    Active
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25">
+                                    Pending
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           ))}
