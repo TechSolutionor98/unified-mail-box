@@ -17,7 +17,8 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
-  Info
+  Info,
+  Clock
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -40,6 +41,7 @@ interface StandardDnsRecord {
 }
 
 const REGISTRAR_OPTIONS = ['Other', 'GoDaddy', 'Namecheap', 'Spaceship', 'Cloudflare'];
+const CHECK_COOLDOWN_SECONDS = 60;
 
 export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
   isOpen,
@@ -54,19 +56,49 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
   const [verifyingNs, setVerifyingNs] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [nsVerifyResult, setNsVerifyResult] = useState<any>(null);
   const [selectedRegistrar, setSelectedRegistrar] = useState<string>('Other');
 
-  // Fetch DNS status for the exact clicked domain
+  const cooldownStorageKey = selectedDomain ? `dns_check_cooldown_${selectedDomain}` : '';
+
+  // Restore active 60s countdown for this domain & fetch DNS status
   useEffect(() => {
     if (isOpen && selectedDomain) {
       setDnsData(null);
       setNsVerifyResult(null);
       setError(null);
       setSuccessMessage(null);
+      if (typeof window !== 'undefined' && cooldownStorageKey) {
+        const storedUntil = Number(localStorage.getItem(cooldownStorageKey) || '0');
+        const remaining = storedUntil > Date.now() ? Math.ceil((storedUntil - Date.now()) / 1000) : 0;
+        setCooldownSeconds(remaining);
+      } else {
+        setCooldownSeconds(0);
+      }
       fetchDomainDns(selectedDomain);
     }
   }, [isOpen, selectedDomain]);
+
+  // Tick down the 60s cooldown timer every second
+  useEffect(() => {
+    if (!isOpen || cooldownSeconds <= 0) return;
+
+    const timer = setInterval(() => {
+      if (typeof window !== 'undefined' && cooldownStorageKey) {
+        const storedUntil = Number(localStorage.getItem(cooldownStorageKey) || '0');
+        const remaining = storedUntil > Date.now() ? Math.ceil((storedUntil - Date.now()) / 1000) : 0;
+        setCooldownSeconds(remaining);
+        if (remaining <= 0) {
+          localStorage.removeItem(cooldownStorageKey);
+        }
+      } else {
+        setCooldownSeconds((prev) => Math.max(0, prev - 1));
+      }
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [isOpen, cooldownSeconds > 0, cooldownStorageKey]);
 
   const fetchDomainDns = async (domainToFetch: string) => {
     if (!domainToFetch) return;
@@ -150,7 +182,7 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
   };
 
   const handleVerifyNameservers = async () => {
-    if (!selectedDomain) return;
+    if (!selectedDomain || verifyingNs || cooldownSeconds > 0) return;
     setVerifyingNs(true);
     setError(null);
     setSuccessMessage(null);
@@ -164,17 +196,22 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
         const result = res.data.data;
         setNsVerifyResult(result);
         if (result?.verified && result?.onboarded) {
-          setSuccessMessage(result.message || `Domain ${selectedDomain} verified & connected to Hostinger!`);
+          setSuccessMessage(result.message || `Domain ${selectedDomain} verified!`);
           await fetchDomainDns(selectedDomain);
         } else if (result?.verified) {
-          setSuccessMessage(result.message || `Hostinger nameservers detected on ${selectedDomain}!`);
+          setSuccessMessage(result.message || `DNS records detected on ${selectedDomain}!`);
         } else {
-          setError(result.message || `Domain ${selectedDomain} nameservers do not point to Hostinger yet.`);
+          setError(result.message || `DNS records not detected yet on ${selectedDomain}.`);
         }
       }
     } catch (err: any) {
-      setError(err.response?.data?.error || err.response?.data?.message || 'Nameserver check failed.');
+      setError(err.response?.data?.error || err.response?.data?.message || 'DNS verification check failed.');
     } finally {
+      const until = Date.now() + CHECK_COOLDOWN_SECONDS * 1000;
+      if (typeof window !== 'undefined' && cooldownStorageKey) {
+        localStorage.setItem(cooldownStorageKey, String(until));
+      }
+      setCooldownSeconds(CHECK_COOLDOWN_SECONDS);
       setVerifyingNs(false);
     }
   };
@@ -458,18 +495,38 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                     After adding the record, the changes usually take <strong>5–15 minutes</strong> to sync. Rarely, it can take up to 24 hours.
                   </p>
+                  {cooldownSeconds > 0 && (
+                    <p className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 pt-0.5">
+                      <Clock className="w-3 h-3" />
+                      <span>Next status check available in {cooldownSeconds}s</span>
+                    </p>
+                  )}
                 </div>
               </div>
 
-              {/* Check status button */}
+              {/* Check status button with 60s countdown */}
               <button
                 type="button"
                 onClick={handleVerifyNameservers}
-                disabled={verifyingNs || !selectedDomain || !hasAdminRecords}
-                className="px-5 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-white text-xs font-bold transition shadow-xs flex items-center gap-2 disabled:opacity-50 shrink-0"
+                disabled={verifyingNs || cooldownSeconds > 0 || !selectedDomain || !hasAdminRecords}
+                className="px-5 py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0c121e] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-white text-xs font-bold transition shadow-xs flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${verifyingNs ? 'animate-spin' : ''}`} />
-                <span>Check status</span>
+                {verifyingNs ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Checking...</span>
+                  </>
+                ) : cooldownSeconds > 0 ? (
+                  <>
+                    <Clock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span className="font-mono tabular-nums">Check status ({cooldownSeconds}s)</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Check status</span>
+                  </>
+                )}
               </button>
             </div>
 
