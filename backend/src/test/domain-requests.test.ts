@@ -91,24 +91,44 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
     assert.equal(notif.requestedEmail, `info@${domain}`);
     assert.equal(notif.isRead, false);
 
-    // Admin sends hPanel TXT verification code & DNS records to client
+    // Empty payload without records or verificationTxt should return 400
+    const emptyDnsRes = await request(app)
+      .post(`/api/admin/domain-requests/${row.id}/send-dns`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        records: [],
+        adminNote: 'Empty test'
+      });
+    assert.equal(emptyDnsRes.status, 400);
+
+    // Admin sends custom dynamic DNS records (ONLY what Admin chooses: TXT + MX)
+    const customRecords = [
+      { type: 'TXT', name: '@', value: `hpanel_txt_${stamp}`, ttl: 3600 },
+      { type: 'MX', name: '@', value: 'mail.custom.com', priority: 10, ttl: 3600 }
+    ];
     const dnsSendRes = await request(app)
       .post(`/api/admin/domain-requests/${row.id}/send-dns`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        verificationTxt: `hpanel_txt_${stamp}`,
+        records: customRecords,
         adminNote: 'Add TXT and MX records at GoDaddy'
       });
     assert.equal(dnsSendRes.status, 200);
     assert.equal(dnsSendRes.body.data.verificationTxt, `hpanel_txt_${stamp}`);
+    assert.equal(dnsSendRes.body.data.records.length, 2);
+    assert.equal(dnsSendRes.body.data.records[1].value, 'mail.custom.com');
 
-    // Client DNS modal endpoint returns Admin's exact TXT verification code and records
+    // Client DNS modal endpoint returns ONLY Admin's exact TXT + MX records (no static defaults injected)
     const clientDnsRes = await request(app)
       .get(`/api/hostinger/dns/${domain}`)
       .set('Authorization', `Bearer ${userToken}`);
     assert.equal(clientDnsRes.status, 200);
     assert.equal(clientDnsRes.body.data.verificationToken, `hpanel_txt_${stamp}`);
     assert.equal(clientDnsRes.body.data.adminProvidedDns.adminNote, 'Add TXT and MX records at GoDaddy');
+    assert.equal(clientDnsRes.body.data.adminProvidedDns.records.length, 2);
+    assert.equal(clientDnsRes.body.data.adminProvidedDns.records[0].type, 'TXT');
+    assert.equal(clientDnsRes.body.data.adminProvidedDns.records[1].type, 'MX');
+    assert.equal(clientDnsRes.body.data.adminProvidedDns.records[1].value, 'mail.custom.com');
   });
 
   it('regular users cannot see or approve requests', async () => {

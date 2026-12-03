@@ -11,7 +11,7 @@ const DOMAIN_DNS_PREFIX = 'domain_dns_override:';
 const MAX_NOTIFICATIONS = 100;
 
 export interface DnsRecordEntry {
-  type: 'TXT' | 'MX' | 'CNAME' | 'A';
+  type: 'TXT' | 'MX' | 'CNAME' | 'A' | 'NS';
   name: string;
   value: string;
   priority?: number | null;
@@ -525,28 +525,34 @@ export class AdminNotificationService {
     sendEmail?: boolean;
   }): Promise<AdminProvidedDomainDns> {
     const cleanDomain = params.domain.trim().toLowerCase();
-    const verificationTxt = (params.verificationTxt || '').trim();
     const verificationHost = (params.verificationHost || '@').trim() || '@';
 
-    const cleanRecords: DnsRecordEntry[] = Array.isArray(params.records) && params.records.length > 0
+    const cleanRecords: DnsRecordEntry[] = Array.isArray(params.records)
       ? params.records
           .filter((r) => r && r.type && r.name && r.value)
           .map((r) => ({
             type: r.type,
             name: String(r.name).trim(),
             value: String(r.value).trim(),
-            priority: r.priority !== undefined && r.priority !== null && r.priority !== ('' as any) ? Number(r.priority) : null,
+            priority:
+              r.priority !== undefined && r.priority !== null && r.priority !== ('' as any)
+                ? Number(r.priority)
+                : null,
             ttl: Number(r.ttl) || 3600,
-            required: r.required !== undefined ? Boolean(r.required) : r.type === 'MX' || r.value.includes('spf'),
-            label: r.label ? String(r.label).trim() : undefined
+            required: r.required !== undefined ? Boolean(r.required) : true,
+            label: r.label ? String(r.label).trim() : r.type
           }))
-      : [
-          { type: 'MX', name: '@', value: 'mx1.hostinger.com', priority: 5, ttl: 3600, required: true, label: 'Primary MX' },
-          { type: 'MX', name: '@', value: 'mx2.hostinger.com', priority: 10, ttl: 3600, required: true, label: 'Secondary MX' },
-          { type: 'TXT', name: '@', value: 'v=spf1 include:_spf.mail.hostinger.com ~all', priority: null, ttl: 3600, required: true, label: 'SPF Record' },
-          { type: 'CNAME', name: 'hostingermail-a._domainkey', value: 'hostingermail-a.dkim.mail.hostinger.com.', priority: null, ttl: 3600, required: false, label: 'DKIM' },
-          { type: 'TXT', name: '_dmarc', value: 'v=DMARC1; p=none;', priority: null, ttl: 3600, required: false, label: 'DMARC' }
-        ];
+      : [];
+
+    const explicitTxt = (params.verificationTxt || '').trim();
+    const firstTxtFromRows = cleanRecords.find((r) => r.type === 'TXT')?.value || '';
+    const verificationTxt = explicitTxt || firstTxtFromRows;
+
+    if (!verificationTxt && cleanRecords.length === 0) {
+      const err: any = new Error('Please add at least one DNS record (Type, Host, and Value) to send to the client.');
+      err.statusCode = 400;
+      throw err;
+    }
 
     let emailSent = false;
     let emailError: string | null = null;

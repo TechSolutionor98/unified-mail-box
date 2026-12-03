@@ -23,7 +23,7 @@ import { api } from '@/lib/api';
 type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 interface DnsRecordInput {
-  type: 'TXT' | 'MX' | 'CNAME' | 'A';
+  type: 'TXT' | 'MX' | 'CNAME' | 'A' | 'NS';
   name: string;
   value: string;
   priority: number | null;
@@ -53,13 +53,13 @@ interface DomainRequestRow {
   alreadyAssignedTo: string[];
 }
 
-const DEFAULT_DNS_RECORDS: DnsRecordInput[] = [
-  { type: 'MX', name: '@', value: 'mx1.hostinger.com', priority: 5, ttl: 3600, required: true, label: 'Primary MX' },
-  { type: 'MX', name: '@', value: 'mx2.hostinger.com', priority: 10, ttl: 3600, required: true, label: 'Secondary MX' },
-  { type: 'TXT', name: '@', value: 'v=spf1 include:_spf.mail.hostinger.com ~all', priority: null, ttl: 3600, required: true, label: 'SPF Record' },
-  { type: 'CNAME', name: 'hostingermail-a._domainkey', value: 'hostingermail-a.dkim.mail.hostinger.com.', priority: null, ttl: 3600, required: false, label: 'DKIM' },
-  { type: 'TXT', name: '_dmarc', value: 'v=DMARC1; p=none;', priority: null, ttl: 3600, required: false, label: 'DMARC' }
-];
+const createEmptyDnsRow = (): DnsRecordInput => ({
+  type: 'TXT',
+  name: '@',
+  value: '',
+  priority: null,
+  ttl: 3600
+});
 
 interface AdminDomainRequestsProps {
   /** Lets the parent show the pending count on the tab. */
@@ -86,21 +86,19 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   const [rejecting, setRejecting] = useState<DomainRequestRow | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
-  // Send DNS to Client Modal state
+  // Send DNS to Client Modal state (100% dynamic — zero static records)
   const [sendingDnsRow, setSendingDnsRow] = useState<DomainRequestRow | null>(null);
-  const [dnsVerificationTxt, setDnsVerificationTxt] = useState('');
-  const [dnsRecords, setDnsRecords] = useState<DnsRecordInput[]>(DEFAULT_DNS_RECORDS);
+  const [dnsRecords, setDnsRecords] = useState<DnsRecordInput[]>([createEmptyDnsRow()]);
   const [dnsClientNote, setDnsClientNote] = useState('');
   const [dnsAlsoEmail, setDnsAlsoEmail] = useState(true);
   const [submittingDns, setSubmittingDns] = useState(false);
 
   const openSendDnsModal = (row: DomainRequestRow) => {
     setSendingDnsRow(row);
-    setDnsVerificationTxt(row.dnsSent?.verificationTxt || '');
     setDnsRecords(
       row.dnsSent?.records && row.dnsSent.records.length > 0
         ? row.dnsSent.records.map((r) => ({ ...r }))
-        : DEFAULT_DNS_RECORDS.map((r) => ({ ...r }))
+        : [createEmptyDnsRow()]
     );
     setDnsClientNote('');
     setDnsAlsoEmail(true);
@@ -109,12 +107,16 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   const handleSendDnsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sendingDnsRow) return;
+    const validRows = dnsRecords.filter((r) => r.name.trim() && r.value.trim());
+    if (validRows.length === 0) {
+      setFeedback({ type: 'error', message: 'Please enter at least one DNS record (Type, Host, and Value).' });
+      return;
+    }
     setSubmittingDns(true);
     setFeedback(null);
     try {
       const res = await api.post(`/admin/domain-requests/${sendingDnsRow.id}/send-dns`, {
-        verificationTxt: dnsVerificationTxt.trim(),
-        records: dnsRecords.filter((r) => r.name.trim() && r.value.trim()),
+        records: validRows,
         adminNote: dnsClientNote.trim() || undefined,
         sendEmail: dnsAlsoEmail
       });
@@ -632,88 +634,112 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
             </div>
 
             <div className="p-6 overflow-y-auto space-y-5 flex-1">
-              {/* hPanel Verification TXT */}
-              <div className="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-500/30 space-y-2">
-                <label className="block text-xs font-extrabold text-slate-900 dark:text-white">
-                  1. Hostinger hPanel Verification TXT Code <span className="text-slate-400 font-normal">(paste if hPanel gave one)</span>
-                </label>
-                <input
-                  type="text"
-                  value={dnsVerificationTxt}
-                  onChange={(e) => setDnsVerificationTxt(e.target.value)}
-                  placeholder="e.g. f38396b79c31407e990c74e1d7265a6f"
-                  className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
-                />
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  This code appears immediately in the client&apos;s <strong>DNS Records</strong> popup &amp; is emailed to them so they can add it in GoDaddy / Namecheap / Cloudflare.
-                </p>
-              </div>
-
-              {/* Editable Mail DNS Table */}
-              <div className="space-y-2">
+              {/* Dynamic DNS Record Builder (Zero static defaults) */}
+              <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-extrabold text-slate-900 dark:text-white">
-                    2. Mail DNS Records (MX, SPF, DKIM, DMARC)
-                  </label>
+                  <div>
+                    <label className="text-xs font-extrabold text-slate-900 dark:text-white block">
+                      Add DNS Records to Send
+                    </label>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Select record type (TXT, MX, CNAME, A, NS), enter Host/Name and Value. Only what you add here will be sent to the client.
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setDnsRecords((prev) => [...prev, { type: 'CNAME', name: '', value: '', priority: null, ttl: 3600 }])
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1"
+                    onClick={() => setDnsRecords((prev) => [...prev, createEmptyDnsRow()])}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 hover:bg-indigo-100 text-xs font-bold text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 flex items-center gap-1 shrink-0"
                   >
-                    <Plus className="w-3 h-3" /> Add Row
+                    <Plus className="w-3.5 h-3.5" /> Add Record
                   </button>
+                </div>
+
+                {/* Column labels */}
+                <div className="hidden sm:grid grid-cols-12 gap-2 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="col-span-2">Type</div>
+                  <div className="col-span-3">Host / Name</div>
+                  <div className="col-span-4">Value / Points To</div>
+                  <div className="col-span-1 text-center">Priority</div>
+                  <div className="col-span-1 text-center">TTL</div>
+                  <div className="col-span-1 text-center">Del</div>
                 </div>
 
                 <div className="space-y-2">
                   {dnsRecords.map((rec, idx) => (
-                    <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-slate-50 dark:bg-[#070b14] p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-slate-50 dark:bg-[#070b14] p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
                       <select
                         value={rec.type}
                         onChange={(e) => {
                           const v = e.target.value as DnsRecordInput['type'];
-                          setDnsRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, type: v } : r)));
+                          setDnsRecords((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, type: v, priority: v === 'MX' ? (r.priority ?? 10) : null } : r
+                            )
+                          );
                         }}
-                        className="col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono text-[11px]"
+                        className="sm:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 font-mono text-xs font-bold text-slate-900 dark:text-white"
                       >
-                        <option value="MX">MX</option>
                         <option value="TXT">TXT</option>
+                        <option value="MX">MX</option>
                         <option value="CNAME">CNAME</option>
                         <option value="A">A</option>
+                        <option value="NS">NS</option>
                       </select>
                       <input
                         type="text"
                         value={rec.name}
                         onChange={(e) => setDnsRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)))}
                         placeholder="@ or host"
-                        className="col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono text-[11px]"
+                        required
+                        className="sm:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-white"
                       />
                       <input
                         type="text"
                         value={rec.value}
                         onChange={(e) => setDnsRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)))}
-                        placeholder="Value / Target"
-                        className="col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono text-[11px]"
+                        placeholder={
+                          rec.type === 'TXT'
+                            ? 'Paste TXT code or SPF value'
+                            : rec.type === 'MX'
+                            ? 'e.g. mx1.domain.com'
+                            : rec.type === 'NS'
+                            ? 'e.g. ns1.domain.com'
+                            : 'Value / Target'
+                        }
+                        required
+                        className="sm:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-white"
                       />
                       <input
                         type="number"
                         value={rec.priority ?? ''}
+                        disabled={rec.type !== 'MX'}
                         onChange={(e) =>
                           setDnsRecords((prev) =>
                             prev.map((r, i) => (i === idx ? { ...r, priority: e.target.value === '' ? null : Number(e.target.value) } : r))
                           )
                         }
-                        placeholder="Pri"
-                        className="col-span-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1.5 font-mono text-[11px] text-center"
+                        placeholder={rec.type === 'MX' ? '10' : '-'}
+                        className="sm:col-span-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-2 font-mono text-xs text-center disabled:opacity-40"
+                      />
+                      <input
+                        type="number"
+                        value={rec.ttl ?? 3600}
+                        onChange={(e) =>
+                          setDnsRecords((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, ttl: Number(e.target.value) || 3600 } : r))
+                          )
+                        }
+                        placeholder="3600"
+                        className="sm:col-span-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-2 font-mono text-xs text-center"
                       />
                       <button
                         type="button"
+                        disabled={dnsRecords.length <= 1}
                         onClick={() => setDnsRecords((prev) => prev.filter((_, i) => i !== idx))}
-                        className="col-span-1 text-red-500 hover:text-red-700 flex justify-center p-1"
+                        className="sm:col-span-1 text-red-500 hover:text-red-700 disabled:opacity-30 flex justify-center p-1.5"
                         title="Remove row"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   ))}

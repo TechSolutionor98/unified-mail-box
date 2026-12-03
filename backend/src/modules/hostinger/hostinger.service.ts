@@ -355,8 +355,9 @@ export class HostingerService {
     let verificationToken = this.getVerificationToken(cleanDomain);
     let hostingerAccessible = false;
 
-    // Check if Admin provided exact hPanel DNS / verification TXT for this domain
+    // Check if Admin provided exact hPanel DNS / verification records for this domain
     let adminOverrideTxt = '';
+    let adminOverrideRecords: Array<{ type: string; name: string; value: string }> = [];
     try {
       const overrideSetting = await prisma.systemSetting.findUnique({
         where: { key: `domain_dns_override:${cleanDomain}` }
@@ -365,6 +366,9 @@ export class HostingerService {
       if (overrideVal?.verificationTxt && String(overrideVal.verificationTxt).trim()) {
         adminOverrideTxt = String(overrideVal.verificationTxt).trim();
         verificationToken = adminOverrideTxt;
+      }
+      if (Array.isArray(overrideVal?.records)) {
+        adminOverrideRecords = overrideVal.records;
       }
     } catch {}
 
@@ -420,10 +424,15 @@ export class HostingerService {
       console.warn(`Could not resolve NS for ${cleanDomain}:`, e.message);
     }
 
-    // Check TXT matches (Hostinger token, admin-provided hPanel TXT, deterministic token, custom token, or Hostinger SPF)
+    // Check TXT matches (Hostinger token, admin-provided TXT records, deterministic token, custom token, or Hostinger SPF)
     const tokensToCheck = [verificationToken.toLowerCase()];
     if (adminOverrideTxt) {
       tokensToCheck.push(adminOverrideTxt.toLowerCase());
+    }
+    for (const r of adminOverrideRecords) {
+      if (r.type === 'TXT' && r.value) {
+        tokensToCheck.push(String(r.value).trim().toLowerCase());
+      }
     }
     if (customToken && customToken.trim()) {
       tokensToCheck.push(customToken.trim().toLowerCase());
@@ -438,12 +447,23 @@ export class HostingerService {
       );
     });
 
-    // Check MX record verification (mx1.hostinger.com)
-    const hasMxMatch = currentMxs.some((mx) => mx.includes('hostinger.com'));
+    // Check MX record verification (mx1.hostinger.com or any MX record sent by Admin)
+    const adminMxTargets = adminOverrideRecords
+      .filter((r) => r.type === 'MX' && r.value)
+      .map((r) => String(r.value).trim().toLowerCase());
+    const hasMxMatch = currentMxs.some(
+      (mx) => mx.includes('hostinger.com') || adminMxTargets.some((target) => mx.includes(target))
+    );
 
     // Check Nameservers
+    const adminNsTargets = adminOverrideRecords
+      .filter((r) => r.type === 'NS' && r.value)
+      .map((r) => String(r.value).trim().toLowerCase());
     const hasNsMatch = currentNs.some(
-      (ns) => ns.toLowerCase().includes('dns-parking.com') || ns.toLowerCase().includes('hostinger')
+      (ns) =>
+        ns.toLowerCase().includes('dns-parking.com') ||
+        ns.toLowerCase().includes('hostinger') ||
+        adminNsTargets.some((target) => ns.toLowerCase().includes(target))
     );
 
     const verified = hostingerAccessible || hasTxtMatch || hasMxMatch || hasNsMatch;
