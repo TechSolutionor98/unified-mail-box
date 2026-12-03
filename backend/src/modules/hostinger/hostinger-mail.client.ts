@@ -352,13 +352,13 @@ export class HostingerMailClient {
 
     // Never pass 401 through: our frontend treats 401 as "log the user out".
     if (status === 401 || status === 403) {
-      return new HostingerApiError(`Hostinger rejected the API token (${status}). Check the token in Admin → Hostinger settings.`, 502, status);
+      return new HostingerApiError(`Mail server rejected the API token (${status}). Contact the administrator.`, 502, status);
     }
-    if (status === 404) return new HostingerApiError(`Hostinger: ${detail}`, 404, status);
-    if (status === 409) return new HostingerApiError(`Hostinger: ${detail}`, 409, status);
-    if (status === 422 || status === 400) return new HostingerApiError(`Hostinger: ${detail}`, 400, status);
-    if (status === 429) return new HostingerApiError('Hostinger API rate limit reached. Please try again in a minute.', 429, status);
-    if (status === 0) return new HostingerApiError(`Could not reach Hostinger API: ${detail}`, 502, status);
-    return new HostingerApiError(`Hostinger API error (${status}): ${detail}`, 502, status);
+    if (status === 404) return new HostingerApiError(`Mail server: ${detail}`, 404, status);
+    if (status === 409) return new HostingerApiError(`Mail server: ${detail}`, 409, status);
+    if (status === 422 || status === 400) return new HostingerApiError(`Mail server: ${detail}`, 400, status);
+    if (status === 429) return new HostingerApiError('Mail server rate limit reached. Please try again in a minute.', 429, status);
+    if (status === 0) return new HostingerApiError(`Could not reach mail server: ${detail}`, 502, status);
+    return new HostingerApiError(`Mail server error (${status}): ${detail}`, 502, status);
   }
 }

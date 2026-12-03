@@ -1925,7 +1925,7 @@ export default function InboxPage() {
                   className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold transition flex items-center gap-1.5"
                 >
                   <Globe className="w-3 h-3" />
-                  <span>View Hostinger DNS</span>
+                  <span>View DNS Records</span>
                 </button>
               </div>
             )}

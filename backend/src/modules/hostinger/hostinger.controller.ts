@@ -153,7 +153,7 @@ export class HostingerController {
         req.params.domain,
         String(mailboxId)
       );
-      res.status(200).json({ success: true, message: 'Catch-All mailbox enabled on Hostinger.', data });
+      res.status(200).json({ success: true, message: 'Catch-All mailbox enabled.', data });
     } catch (error) {
       next(error);
     }

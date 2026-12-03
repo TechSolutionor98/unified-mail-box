@@ -239,7 +239,7 @@ export class HostingerService {
         success: false,
         isLiveApi: false,
         isExternalDomain: false,
-        message: 'Hostinger API token is not configured, so the mailbox was not created on Hostinger.'
+        message: 'Mail server integration is not configured, so the mailbox was not provisioned yet.'
       };
     }
 
@@ -250,7 +250,7 @@ export class HostingerService {
         success: false,
         isLiveApi: false,
         isExternalDomain: true,
-        message: `${domain} has no Hostinger email plan yet. Add the domain in Hostinger hPanel (Emails → Add domain) first.`
+        message: `${domain} does not have an active email plan yet. Ask your administrator to enable the domain first.`
       };
     }
 
@@ -261,7 +261,7 @@ export class HostingerService {
         isLiveApi: false,
         isExternalDomain: false,
         orderId: order.id,
-        message: `Hostinger email plan for ${domain} is "${order.status}". The mailbox will be created once the plan is active.`
+        message: `Email plan for ${domain} is "${order.status}". The mailbox will be created once the plan is active.`
       };
     }
 
@@ -274,7 +274,7 @@ export class HostingerService {
       isExternalDomain: false,
       orderId: order.id,
       mailboxId: mailbox.id,
-      message: `Mailbox ${mailbox.address} created on Hostinger mail server (Order: ${order.id}).`
+      message: `Mailbox ${mailbox.address} created on the mail server (Order: ${order.id}).`
     };
   }
 
@@ -417,7 +417,7 @@ export class HostingerService {
           currentNameservers: currentNs,
           currentDns: { txt: currentTxts, mx: currentMxs, ns: currentNs },
           onboarded: false,
-          message: `DNS record(s) still pending on ${cleanDomain}: ${evalRes.missingLabels.join(', ')}. Add these Hostinger records at your domain registrar and wait 5-15 minutes.`
+          message: `DNS record(s) still pending on ${cleanDomain}: ${evalRes.missingLabels.join(', ')}. Add these records at your domain registrar and wait 5-15 minutes.`
         };
       }
     } else if (hasAdminOverride) {
@@ -881,7 +881,7 @@ export class HostingerService {
     }
 
     const registrarInstructions = {
-      message: `Domain ${cleanDomain} is managed outside Hostinger. Add this TXT verification record or Hostinger MX records into your domain registrar's DNS manager (GoDaddy, Namecheap, Cloudflare, etc.).`,
+      message: `Domain ${cleanDomain} is managed with an external registrar. Add this TXT verification record or MX records into your domain registrar's DNS manager (GoDaddy, Namecheap, Cloudflare, etc.).`,
       txtVerification: { host: '@', value: verificationToken, ttl: 3600 },
       mx1: { host: '@', priority: 5, target: 'mx1.hostinger.com' },
       mx2: { host: '@', priority: 10, target: 'mx2.hostinger.com' },
@@ -1035,7 +1035,7 @@ export class HostingerService {
       } catch (err: any) {
         console.warn('Hostinger addDnsRecord live error:', err.response?.data || err.message);
         if (err.response?.status === 403) {
-          throw new Error(`Domain ${cleanDomain} is registered outside Hostinger. Please add this record directly in your domain registrar's DNS panel (GoDaddy/Namecheap).`);
+          throw new Error(`Domain ${cleanDomain} is managed at an external registrar. Please add this record directly in your domain registrar's DNS panel (GoDaddy/Namecheap).`);
         }
       }
     }
@@ -1139,7 +1139,7 @@ export class HostingerService {
     const config = await this.getConfig();
     const client = await this.getMailClient();
     if (!client) {
-      throw new Error('Hostinger API token is required to synchronize mailboxes.');
+      throw new Error('Mail server API token is required to synchronize mailboxes.');
     }
 
     // 1. Get all mail orders (all pages)

@@ -206,7 +206,7 @@ describe('Phase 2 - Account Connection, Auto-Detection & Security Tests', () => 
       .get(`/api/accounts/${testAccountId}/hostinger`)
       .set('Authorization', `Bearer ${authToken}`);
     assert.equal(notHostinger.status, 400);
-    assert.ok(notHostinger.body.error.includes('not managed on Hostinger'));
+    assert.ok(notHostinger.body.error.includes('not managed as a cloud business mailbox'));
 
     const notOwned = await request(app)
       .patch('/api/accounts/00000000-0000-0000-0000-000000000000/password')

@@ -158,7 +158,7 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
       setOverview(res.data?.data || null);
     } catch (err: any) {
       setOverview(null);
-      setLoadError(errMsg(err, 'Could not load mailbox details from Hostinger'));
+      setLoadError(errMsg(err, 'Could not load mailbox details'));
     } finally {
       setLoading(false);
     }
@@ -310,7 +310,7 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
           {loading && !overview ? (
             <div className="py-12 flex flex-col items-center gap-3 text-slate-500 text-sm">
               <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
-              Loading mailbox from Hostinger…
+              Loading mailbox details…
             </div>
           ) : loadError ? (
             <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-sm space-y-3">
@@ -329,7 +329,7 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-700 dark:text-slate-300">
-                      Hostinger status:{' '}
+                      Mailbox status:{' '}
                       <span className={overview.mailbox.status === 'active' ? 'text-emerald-600' : 'text-red-600'}>
                         {overview.mailbox.status}
                       </span>
@@ -365,7 +365,7 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
               {tab === 'password' && (
                 <form onSubmit={handlePassword} className="space-y-3">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Changes the password on Hostinger. Use the new password for webmail, phone and Outlook from now on.
+                    Changes your mailbox password. Use the new password for webmail, phone, and mail apps from now on.
                   </p>
                   <div className="relative">
                     <input
@@ -444,7 +444,7 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
               {tab === 'forwarders' && (
                 <div className="space-y-4">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Forward incoming mail to another address. Hostinger emails the destination a confirmation link; forwarding starts once it is confirmed.
+                    Forward incoming mail to another address. A confirmation link is emailed to the destination; forwarding starts once confirmed.
                   </p>
                   <form onSubmit={handleAddForwarder} className="space-y-2">
                     <div className="flex gap-2">
@@ -577,7 +577,7 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
                   <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">Remove from dashboard only</h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Removes it from this dashboard and deletes the synced copies here. The mailbox keeps working on Hostinger.
+                      Removes it from this dashboard and deletes synced local copies. Your mailbox stays active on the mail server.
                     </p>
                     <button
                       type="button"
@@ -590,9 +590,9 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
                   </div>
 
                   <div className="p-4 rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50/50 dark:bg-red-500/5 space-y-3">
-                    <h3 className="text-sm font-bold text-red-700 dark:text-red-400">Delete permanently from Hostinger</h3>
+                    <h3 className="text-sm font-bold text-red-700 dark:text-red-400">Delete mailbox permanently</h3>
                     <p className="text-xs text-red-700/80 dark:text-red-300/80">
-                      Deletes the mailbox and all of its emails on Hostinger. This cannot be undone. Type <strong className="font-mono">{email}</strong> to confirm.
+                      Deletes the mailbox and all of its emails from the mail server. This cannot be undone. Type <strong className="font-mono">{email}</strong> to confirm.
                     </p>
                     <input value={deleteConfirm} onChange={(e) => setDeleteConfirm(e.target.value)} placeholder={email} className={inputCls} />
                     <button

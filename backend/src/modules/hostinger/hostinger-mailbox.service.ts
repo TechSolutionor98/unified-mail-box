@@ -42,11 +42,11 @@ export class HostingerMailboxService {
     const isHostingerManaged =
       cfg.provider === 'HOSTINGER' && Boolean(cfg.isLiveHostinger || cfg.hostingerMailboxId || cfg.hostingerOrderId || cfg.orderId);
     if (!isHostingerManaged) {
-      throw httpError('This mailbox is not managed on Hostinger, so these settings are not available for it.', 400);
+      throw httpError('This mailbox is not managed as a cloud business mailbox, so these settings are not available for it.', 400);
     }
 
     const client = await HostingerService.getMailClient();
-    if (!client) throw httpError('Hostinger API token is not configured. Ask the administrator to add it.', 503);
+    if (!client) throw httpError('Mail provisioning service is not configured. Ask the administrator to enable it.', 503);
 
     const domain = account.email.split('@')[1]?.toLowerCase() || '';
     let orderId: string | undefined = cfg.hostingerOrderId || cfg.orderId;
@@ -54,13 +54,13 @@ export class HostingerMailboxService {
 
     if (!orderId) {
       const order = await client.findOrderForDomain(domain);
-      if (!order) throw httpError(`${domain} has no Hostinger email plan.`, 404);
+      if (!order) throw httpError(`${domain} has no active email plan yet.`, 404);
       orderId = order.id;
     }
 
     if (!mailboxId) {
       const mailbox = await client.findMailboxByAddress(orderId, account.email);
-      if (!mailbox) throw httpError(`Mailbox ${account.email} was not found on Hostinger.`, 404);
+      if (!mailbox) throw httpError(`Mailbox ${account.email} was not found on the mail server.`, 404);
       mailboxId = mailbox.id;
     }
 
@@ -269,7 +269,7 @@ export class HostingerMailboxService {
     });
 
     await this.audit(userId, account, 'HOSTINGER_MAILBOX_PASSWORD_CHANGED');
-    return { success: true, message: `Password updated for ${account.email} on Hostinger.` };
+    return { success: true, message: `Password updated for ${account.email}.` };
   }
 
   /** Permanently deletes the mailbox (and all its mail) from Hostinger. */

@@ -105,10 +105,10 @@ export class HostingerDomainSettingsService {
     await this.assertDomainAccess(userId, role, cleanDomain);
 
     const client = await HostingerService.getMailClient();
-    if (!client) throw httpError('Hostinger API is not configured.', 400);
+    if (!client) throw httpError('Mail provisioning service is not configured.', 400);
 
     const order = await client.findOrderForDomain(cleanDomain);
-    if (!order) throw httpError(`Domain ${cleanDomain} does not have an active Hostinger mail order.`, 404);
+    if (!order) throw httpError(`Domain ${cleanDomain} does not have an active email plan.`, 404);
 
     const mailboxes = await client.listMailboxes(order.id);
     const targetMailbox = mailboxes.find((m) => m.id === mailboxId);
@@ -144,10 +144,10 @@ export class HostingerDomainSettingsService {
     await this.assertDomainAccess(userId, role, cleanDomain);
 
     const client = await HostingerService.getMailClient();
-    if (!client) throw httpError('Hostinger API is not configured.', 400);
+    if (!client) throw httpError('Mail provisioning service is not configured.', 400);
 
     const order = await client.findOrderForDomain(cleanDomain);
-    if (!order) throw httpError(`Domain ${cleanDomain} is not active on Hostinger.`, 404);
+    if (!order) throw httpError(`Domain ${cleanDomain} does not have an active email plan.`, 404);
 
     const existing = await client.listCatchalls(order.id);
     if (!existing.some((c) => c.id === catchallId)) {

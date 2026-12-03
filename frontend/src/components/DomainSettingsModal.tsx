@@ -92,7 +92,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
         mailboxId: selectedCatchallMailboxId
       });
       if (res.data?.success) {
-        setSuccess(res.data.message || 'Catch-All email updated on Hostinger.');
+        setSuccess(res.data.message || 'Catch-All email updated.');
         await fetchSettings();
       }
     } catch (err: any) {
@@ -112,7 +112,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
         `/hostinger/domain-settings/${encodeURIComponent(cleanDomain)}/catchall/${encodeURIComponent(catchallId)}`
       );
       if (res.data?.success) {
-        setSuccess('Catch-All rule removed from Hostinger.');
+        setSuccess('Catch-All rule removed.');
         await fetchSettings();
       }
     } catch (err: any) {
@@ -236,7 +236,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
               <ul className="space-y-1 text-slate-600 dark:text-slate-300 text-xs list-disc list-inside">
                 <li>Removed {cancelResult.removedLocalAccounts} mailbox(es) from your portal.</li>
                 {cancelResult.deletedHostingerMailboxes > 0 && (
-                  <li>Deleted {cancelResult.deletedHostingerMailboxes} mailbox(es) from Hostinger Mail.</li>
+                  <li>Deleted {cancelResult.deletedHostingerMailboxes} mailbox(es) from the mail server.</li>
                 )}
                 {cancelResult.autoRenewalDisabled && (
                   <li>Disabled subscription auto-renewal.</li>
@@ -246,7 +246,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
           ) : loading && !data ? (
             <div className="p-10 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 text-center space-y-2">
               <RefreshCw className="w-6 h-6 animate-spin text-indigo-600 mx-auto" />
-              <p className="text-xs font-bold text-slate-500">Loading domain details from Hostinger...</p>
+              <p className="text-xs font-bold text-slate-500">Loading domain details...</p>
             </div>
           ) : activeTab === 'settings' ? (
             <div className="space-y-4">
@@ -300,7 +300,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
                   </div>
                 ) : (
                   <p className="text-xs text-slate-500">
-                    This domain is not active on Hostinger Mail API yet.
+                    This domain is not active on the mail server yet.
                   </p>
                 )}
               </div>
@@ -417,7 +417,7 @@ export const DomainSettingsModal: React.FC<DomainSettingsModalProps> = ({
                     className="mt-0.5 rounded border-red-300 text-red-600 focus:ring-red-500"
                   />
                   <span className="text-red-900 dark:text-red-200 leading-relaxed">
-                    <strong>Also permanently delete all {data.hostingerMailboxes.length} mailbox(es), aliases, forwarders &amp; catch-all rules from Hostinger</strong> (cannot be undone).
+                    <strong>Also permanently delete all {data.hostingerMailboxes.length} mailbox(es), aliases, forwarders &amp; catch-all rules from the mail server</strong> (cannot be undone).
                   </span>
                 </label>
               )}

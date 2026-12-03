@@ -699,11 +699,11 @@ export class AccountsService {
     }
 
     const noteText = isLiveHostinger
-      ? 'Live Hostinger Cloud Mailbox (Verified active on Hostinger mail servers).'
+      ? 'Live Business Cloud Mailbox (Verified active on mail servers).'
       : !domainAllowed
       ? `Waiting for administrator approval of the domain ${domain}.`
       : provisionMessage ||
-        `Hostinger Domain Activation Required: Please add "${domain}" in your Hostinger hPanel under Emails -> Add Domain. Once added, this mailbox will automatically activate.`;
+        `Domain Activation Required: Please complete domain setup for "${domain}" before activating mailboxes.`;
 
     let account;
     if (existing) {
@@ -1033,7 +1033,7 @@ export class AccountsService {
         };
       } else if (isGenericBusinessTemplate) {
         const err: any = new Error(
-          `Domain "${domain}" is not active on Hostinger hPanel yet. Add "${domain}" in Hostinger hPanel first before activating mailboxes so website & hPanel stay in sync.`
+          `Domain "${domain}" is not active on the mail server yet. Enable/activate "${domain}" first before activating mailboxes.`
         );
         err.statusCode = 400;
         throw err;

@@ -198,10 +198,10 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
     }
     if (emailDomain.includes('hostinger') || availableDomains.includes(emailDomain)) {
       return {
-        name: 'Hostinger Business Mail',
+        name: 'Business Email',
         icon: 'hostinger',
         color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/20',
-        hint: 'Standard Hostinger Webmail credentials.'
+        hint: 'Standard business webmail credentials.'
       };
     }
 
@@ -275,7 +275,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
     try {
       const storageBytes = Math.round(storageGB * 1024 * 1024 * 1024);
       const notes = [
-        'Provider: Hostinger Cloud',
+        'Provider: Business Cloud Mail',
         recoveryEmail ? `Recovery: ${recoveryEmail.trim()}` : null
       ].filter(Boolean).join(' | ');
 
@@ -433,7 +433,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                   {activeTab === 'create_business' ? 'Create email account' : 'Add email account'}
                 </h3>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 dark:bg-indigo-600/20 text-indigo-700 dark:text-indigo-300">
-                  {activeTab === 'create_business' ? 'Hostinger Mail' : 'Any Provider'}
+                  {activeTab === 'create_business' ? 'Business Mail' : 'Any Provider'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -512,7 +512,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
                   {successData.mode === 'created'
-                    ? 'Your new business mailbox is active, provisioned on Hostinger, and ready for use.'
+                    ? 'Your new business mailbox is active, provisioned, and ready for use.'
                     : 'Your email account is synchronized and ready for sending and receiving.'}
                 </p>
               </div>
@@ -555,11 +555,11 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                       Domain DNS Setup for {successData.email.split('@')[1]}
                     </span>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                      Hostinger Cloud
+                      Business Cloud
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Check, synchronize, or add custom DNS records (MX, SPF, CNAME, A) directly on Hostinger for this domain.
+                    Check, synchronize, or add custom DNS records (MX, SPF, CNAME, A) for this domain.
                   </p>
                   <button
                     type="button"
