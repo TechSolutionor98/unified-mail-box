@@ -90,6 +90,25 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
     assert.ok(notif);
     assert.equal(notif.requestedEmail, `info@${domain}`);
     assert.equal(notif.isRead, false);
+
+    // Admin sends hPanel TXT verification code & DNS records to client
+    const dnsSendRes = await request(app)
+      .post(`/api/admin/domain-requests/${row.id}/send-dns`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        verificationTxt: `hpanel_txt_${stamp}`,
+        adminNote: 'Add TXT and MX records at GoDaddy'
+      });
+    assert.equal(dnsSendRes.status, 200);
+    assert.equal(dnsSendRes.body.data.verificationTxt, `hpanel_txt_${stamp}`);
+
+    // Client DNS modal endpoint returns Admin's exact TXT verification code and records
+    const clientDnsRes = await request(app)
+      .get(`/api/hostinger/dns/${domain}`)
+      .set('Authorization', `Bearer ${userToken}`);
+    assert.equal(clientDnsRes.status, 200);
+    assert.equal(clientDnsRes.body.data.verificationToken, `hpanel_txt_${stamp}`);
+    assert.equal(clientDnsRes.body.data.adminProvidedDns.adminNote, 'Add TXT and MX records at GoDaddy');
   });
 
   it('regular users cannot see or approve requests', async () => {

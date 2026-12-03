@@ -355,6 +355,19 @@ export class HostingerService {
     let verificationToken = this.getVerificationToken(cleanDomain);
     let hostingerAccessible = false;
 
+    // Check if Admin provided exact hPanel DNS / verification TXT for this domain
+    let adminOverrideTxt = '';
+    try {
+      const overrideSetting = await prisma.systemSetting.findUnique({
+        where: { key: `domain_dns_override:${cleanDomain}` }
+      });
+      const overrideVal = overrideSetting?.value as any;
+      if (overrideVal?.verificationTxt && String(overrideVal.verificationTxt).trim()) {
+        adminOverrideTxt = String(overrideVal.verificationTxt).trim();
+        verificationToken = adminOverrideTxt;
+      }
+    } catch {}
+
     // 1. Check with Hostinger official domain verification API
     if (config.apiToken && config.apiToken.trim().length > 10) {
       try {
@@ -407,8 +420,11 @@ export class HostingerService {
       console.warn(`Could not resolve NS for ${cleanDomain}:`, e.message);
     }
 
-    // Check TXT matches (Hostinger token, deterministic token, custom token, or Hostinger SPF)
+    // Check TXT matches (Hostinger token, admin-provided hPanel TXT, deterministic token, custom token, or Hostinger SPF)
     const tokensToCheck = [verificationToken.toLowerCase()];
+    if (adminOverrideTxt) {
+      tokensToCheck.push(adminOverrideTxt.toLowerCase());
+    }
     if (customToken && customToken.trim()) {
       tokensToCheck.push(customToken.trim().toLowerCase());
     }
@@ -552,6 +568,7 @@ export class HostingerService {
     isConfigured: boolean;
     isExternalDomain: boolean;
     isAccessible?: boolean;
+    adminProvidedDns?: any;
     registrarInstructions: {
       message: string;
       txtVerification: { host: string; value: string; ttl: number };
@@ -567,6 +584,19 @@ export class HostingerService {
     const cleanDomain = domain.trim().toLowerCase();
     let verificationToken = this.getVerificationToken(cleanDomain);
     let isAccessible = false;
+    let adminProvidedDns: any = null;
+
+    try {
+      const overrideSetting = await prisma.systemSetting.findUnique({
+        where: { key: `domain_dns_override:${cleanDomain}` }
+      });
+      if (overrideSetting?.value) {
+        adminProvidedDns = overrideSetting.value;
+        if (adminProvidedDns.verificationTxt && String(adminProvidedDns.verificationTxt).trim()) {
+          verificationToken = String(adminProvidedDns.verificationTxt).trim();
+        }
+      }
+    } catch {}
 
     // Dynamically query Hostinger's verify-ownership API for official verification TXT
     if (config.apiToken && config.apiToken.trim().length > 10) {
@@ -677,6 +707,7 @@ export class HostingerService {
             records: liveRecords,
             isConfigured: true,
             isExternalDomain: false,
+            adminProvidedDns,
             registrarInstructions
           };
         }
@@ -694,6 +725,7 @@ export class HostingerService {
       records: defaultRecords,
       isConfigured: !isExternalDomain,
       isExternalDomain,
+      adminProvidedDns,
       registrarInstructions
     };
   }

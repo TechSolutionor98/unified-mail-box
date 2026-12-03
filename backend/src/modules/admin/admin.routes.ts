@@ -239,6 +239,74 @@ router.post('/domain-requests/:id/reject', ...adminOnly, async (req, res, next) 
   }
 });
 
+router.post('/domain-requests/:id/send-dns', ...adminOnly, async (req, res, next) => {
+  try {
+    const reqRow = await prisma.domainRequest.findUnique({
+      where: { id: req.params.id },
+      include: { user: { select: { id: true, email: true } } }
+    });
+    if (!reqRow) {
+      res.status(404).json({ success: false, error: 'Domain request not found' });
+      return;
+    }
+
+    const result = await AdminNotificationService.sendDomainDnsToClient({
+      adminId: req.user!.id,
+      domain: reqRow.domain,
+      clientEmail: req.body?.clientEmail || reqRow.user.email,
+      clientUserId: reqRow.user.id,
+      requestId: reqRow.id,
+      verificationTxt: req.body?.verificationTxt,
+      verificationHost: req.body?.verificationHost,
+      records: req.body?.records,
+      adminNote: req.body?.adminNote,
+      sendEmail: req.body?.sendEmail !== false
+    });
+
+    const msg = result.emailSent
+      ? `DNS records saved to client dashboard & emailed to ${result.sentToEmail}`
+      : `DNS records saved to client dashboard${result.emailError ? ` (Email not sent: ${result.emailError})` : ''}`;
+
+    res.status(200).json({ success: true, message: msg, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/domains/:domain/dns', ...adminOnly, async (req, res, next) => {
+  try {
+    const data = await AdminNotificationService.getDomainDnsOverride(req.params.domain);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/domains/:domain/send-dns', ...adminOnly, async (req, res, next) => {
+  try {
+    const result = await AdminNotificationService.sendDomainDnsToClient({
+      adminId: req.user!.id,
+      domain: req.params.domain,
+      clientEmail: req.body?.clientEmail,
+      clientUserId: req.body?.clientUserId,
+      verificationTxt: req.body?.verificationTxt,
+      verificationHost: req.body?.verificationHost,
+      records: req.body?.records,
+      adminNote: req.body?.adminNote,
+      sendEmail: req.body?.sendEmail !== false
+    });
+    res.status(200).json({
+      success: true,
+      message: result.emailSent
+        ? `DNS records saved & emailed to ${result.sentToEmail}`
+        : `DNS records saved for ${req.params.domain}`,
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/domain-assignments', ...adminOnly, async (_req, res, next) => {
   try {
     res.status(200).json({ success: true, data: await DomainAssignmentService.listAll() });

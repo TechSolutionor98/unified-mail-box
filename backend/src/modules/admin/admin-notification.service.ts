@@ -3,10 +3,35 @@ import nodemailer from 'nodemailer';
 import { prisma, AccountProvider, AccountStatus, Role } from '../../db';
 import { env } from '../../config/env';
 import { defaultVault } from '../../crypto/vault';
+import { AuditService } from '../audit/audit.service';
 
 const NOTIFICATIONS_KEY = 'admin_notifications';
 const NOTIFICATION_CONFIG_KEY = 'admin_notification_config';
+const DOMAIN_DNS_PREFIX = 'domain_dns_override:';
 const MAX_NOTIFICATIONS = 100;
+
+export interface DnsRecordEntry {
+  type: 'TXT' | 'MX' | 'CNAME' | 'A';
+  name: string;
+  value: string;
+  priority?: number | null;
+  ttl?: number;
+  required?: boolean;
+  label?: string;
+}
+
+export interface AdminProvidedDomainDns {
+  domain: string;
+  verificationTxt: string;
+  verificationHost: string;
+  records: DnsRecordEntry[];
+  adminNote: string | null;
+  sentByAdminId: string;
+  sentToEmail: string | null;
+  emailSent: boolean;
+  emailError: string | null;
+  updatedAt: string;
+}
 
 export interface AdminNotificationItem {
   id: string;
@@ -479,5 +504,184 @@ export class AdminNotificationService {
     });
 
     return result;
+  }
+
+  public static async getDomainDnsOverride(domain: string): Promise<AdminProvidedDomainDns | null> {
+    const clean = domain.trim().toLowerCase();
+    const row = await prisma.systemSetting.findUnique({ where: { key: `${DOMAIN_DNS_PREFIX}${clean}` } });
+    return (row?.value as unknown as AdminProvidedDomainDns | null) || null;
+  }
+
+  public static async sendDomainDnsToClient(params: {
+    adminId: string;
+    domain: string;
+    clientEmail?: string | null;
+    clientUserId?: string | null;
+    requestId?: string | null;
+    verificationTxt?: string | null;
+    verificationHost?: string | null;
+    records?: DnsRecordEntry[];
+    adminNote?: string | null;
+    sendEmail?: boolean;
+  }): Promise<AdminProvidedDomainDns> {
+    const cleanDomain = params.domain.trim().toLowerCase();
+    const verificationTxt = (params.verificationTxt || '').trim();
+    const verificationHost = (params.verificationHost || '@').trim() || '@';
+
+    const cleanRecords: DnsRecordEntry[] = Array.isArray(params.records) && params.records.length > 0
+      ? params.records
+          .filter((r) => r && r.type && r.name && r.value)
+          .map((r) => ({
+            type: r.type,
+            name: String(r.name).trim(),
+            value: String(r.value).trim(),
+            priority: r.priority !== undefined && r.priority !== null && r.priority !== ('' as any) ? Number(r.priority) : null,
+            ttl: Number(r.ttl) || 3600,
+            required: r.required !== undefined ? Boolean(r.required) : r.type === 'MX' || r.value.includes('spf'),
+            label: r.label ? String(r.label).trim() : undefined
+          }))
+      : [
+          { type: 'MX', name: '@', value: 'mx1.hostinger.com', priority: 5, ttl: 3600, required: true, label: 'Primary MX' },
+          { type: 'MX', name: '@', value: 'mx2.hostinger.com', priority: 10, ttl: 3600, required: true, label: 'Secondary MX' },
+          { type: 'TXT', name: '@', value: 'v=spf1 include:_spf.mail.hostinger.com ~all', priority: null, ttl: 3600, required: true, label: 'SPF Record' },
+          { type: 'CNAME', name: 'hostingermail-a._domainkey', value: 'hostingermail-a.dkim.mail.hostinger.com.', priority: null, ttl: 3600, required: false, label: 'DKIM' },
+          { type: 'TXT', name: '_dmarc', value: 'v=DMARC1; p=none;', priority: null, ttl: 3600, required: false, label: 'DMARC' }
+        ];
+
+    let emailSent = false;
+    let emailError: string | null = null;
+    const recipient = (params.clientEmail || '').trim().toLowerCase() || null;
+
+    if (params.sendEmail !== false && recipient && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      const clientDashboardUrl = `${env.CLIENT_URL.replace(/\/$/, '')}/inbox`;
+      const tableRowsHtml = [
+        ...(verificationTxt
+          ? [
+              `<tr style="background:#eef2ff;">
+                <td style="padding:10px 12px;font-weight:700;color:#4338ca;border-bottom:1px solid #e2e8f0;">TXT (Verify)</td>
+                <td style="padding:10px 12px;font-family:monospace;border-bottom:1px solid #e2e8f0;">${escHtml(verificationHost)}</td>
+                <td style="padding:10px 12px;font-family:monospace;font-weight:700;word-break:break-all;border-bottom:1px solid #e2e8f0;">${escHtml(verificationTxt)}</td>
+                <td style="padding:10px 12px;text-align:center;border-bottom:1px solid #e2e8f0;">-</td>
+                <td style="padding:10px 12px;text-align:center;border-bottom:1px solid #e2e8f0;">3600</td>
+              </tr>`
+            ]
+          : []),
+        ...cleanRecords.map(
+          (rec) => `<tr>
+            <td style="padding:10px 12px;font-weight:700;border-bottom:1px solid #e2e8f0;">${escHtml(rec.type)}</td>
+            <td style="padding:10px 12px;font-family:monospace;border-bottom:1px solid #e2e8f0;">${escHtml(rec.name)}</td>
+            <td style="padding:10px 12px;font-family:monospace;word-break:break-all;border-bottom:1px solid #e2e8f0;">${escHtml(rec.value)}</td>
+            <td style="padding:10px 12px;text-align:center;border-bottom:1px solid #e2e8f0;">${rec.priority !== null && rec.priority !== undefined ? rec.priority : '-'}</td>
+            <td style="padding:10px 12px;text-align:center;border-bottom:1px solid #e2e8f0;">${rec.ttl || 3600}</td>
+          </tr>`
+        )
+      ].join('');
+
+      const plainLines = [
+        `DNS Setup Instructions for ${cleanDomain}`,
+        ``,
+        params.adminNote ? `Note from Admin: ${params.adminNote}\n` : null,
+        verificationTxt ? `1. Domain Verification TXT Record (Add First):\n   Type: TXT | Name/Host: ${verificationHost} | Value: ${verificationTxt} | TTL: 3600\n` : null,
+        `Mail DNS Records:`,
+        ...cleanRecords.map(
+          (r, idx) =>
+            `${idx + 1}. Type: ${r.type} | Host: ${r.name} | Value: ${r.value}${r.priority !== null && r.priority !== undefined ? ` | Priority: ${r.priority}` : ''} | TTL: ${r.ttl || 3600}`
+        ),
+        ``,
+        `How to add: Open your domain provider (GoDaddy, Namecheap, Cloudflare, etc.) -> DNS Management -> Add these records -> Wait 5-15 minutes -> Click "Check Status" on your dashboard: ${clientDashboardUrl}`
+      ]
+        .filter((l) => l !== null)
+        .join('\n');
+
+      const emailRes = await this.sendEmailAlert({
+        overrideRecipient: recipient,
+        subject: `[DNS Setup Required] Add these DNS records for ${cleanDomain}`,
+        text: plainLines,
+        html: `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 660px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+            <div style="background: linear-gradient(135deg, #4f46e5, #7c3aed); padding: 22px 24px; color: #ffffff;">
+              <p style="margin: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85;">Unified Mail DNS Setup</p>
+              <h2 style="margin: 6px 0 0; font-size: 20px; font-weight: 700;">DNS Records for ${escHtml(cleanDomain)}</h2>
+            </div>
+            <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+              <p style="margin-top: 0;">Your domain <strong>${escHtml(cleanDomain)}</strong> has been configured on our mail server. Please add the DNS records below in your domain provider&apos;s DNS manager (GoDaddy, Namecheap, Cloudflare, etc.) so your email starts working.</p>
+              ${
+                params.adminNote
+                  ? `<div style="margin: 14px 0; padding: 12px 14px; background: #f8fafc; border-left: 4px solid #4f46e5; border-radius: 6px; font-size: 13px;"><strong>Admin Note:</strong> ${escHtml(params.adminNote)}</div>`
+                  : ''
+              }
+              <div style="overflow-x: auto; margin: 18px 0; border: 1px solid #e2e8f0; border-radius: 12px;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; text-align: left;">
+                  <thead>
+                    <tr style="background: #f1f5f9; color: #475569;">
+                      <th style="padding: 10px 12px;">Type</th>
+                      <th style="padding: 10px 12px;">Host / Name</th>
+                      <th style="padding: 10px 12px;">Value / Points To</th>
+                      <th style="padding: 10px 12px; text-align: center;">Priority</th>
+                      <th style="padding: 10px 12px; text-align: center;">TTL</th>
+                    </tr>
+                  </thead>
+                  <tbody>${tableRowsHtml}</tbody>
+                </table>
+              </div>
+              <p style="font-size: 13px; color: #475569;">After saving these records, allow <strong>5&ndash;15 minutes</strong> for DNS propagation, then open your dashboard and click <strong>DNS Records &rarr; Check Status</strong>.</p>
+              <a href="${escHtml(clientDashboardUrl)}" style="display: inline-block; margin-top: 8px; padding: 12px 20px; background: #4f46e5; color: #ffffff; text-decoration: none; font-weight: 700; border-radius: 10px; font-size: 13px;">Open Dashboard &rarr;</a>
+            </div>
+          </div>
+        `
+      });
+
+      emailSent = emailRes.sent;
+      emailError = emailRes.error;
+    }
+
+    const stored: AdminProvidedDomainDns = {
+      domain: cleanDomain,
+      verificationTxt,
+      verificationHost,
+      records: cleanRecords,
+      adminNote: params.adminNote?.trim() || null,
+      sentByAdminId: params.adminId,
+      sentToEmail: recipient,
+      emailSent,
+      emailError,
+      updatedAt: new Date().toISOString()
+    };
+
+    await prisma.systemSetting.upsert({
+      where: { key: `${DOMAIN_DNS_PREFIX}${cleanDomain}` },
+      create: { key: `${DOMAIN_DNS_PREFIX}${cleanDomain}`, value: stored as any, updatedByUserId: params.adminId },
+      update: { value: stored as any, updatedByUserId: params.adminId }
+    });
+
+    if (params.requestId) {
+      await prisma.domainRequest
+        .update({
+          where: { id: params.requestId },
+          data: {
+            adminNote:
+              params.adminNote?.trim() ||
+              `DNS records ${verificationTxt ? '(including hPanel verification TXT) ' : ''}sent to client on ${new Date().toLocaleDateString()}.`
+          }
+        })
+        .catch(() => {});
+    }
+
+    await AuditService.log({
+      actorId: params.adminId,
+      action: 'ADMIN_DNS_SENT_TO_CLIENT',
+      targetUserId: params.clientUserId || undefined,
+      targetType: 'DOMAIN_DNS',
+      targetId: cleanDomain,
+      metadata: {
+        domain: cleanDomain,
+        hasVerificationTxt: Boolean(verificationTxt),
+        recordCount: cleanRecords.length,
+        recipient,
+        emailSent
+      }
+    });
+
+    return stored;
   }
 }

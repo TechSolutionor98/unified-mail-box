@@ -14,11 +14,23 @@ import {
   ExternalLink,
   Clock,
   Bell,
-  Send
+  Send,
+  Plus,
+  Trash2
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
 type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+interface DnsRecordInput {
+  type: 'TXT' | 'MX' | 'CNAME' | 'A';
+  name: string;
+  value: string;
+  priority: number | null;
+  ttl: number;
+  required?: boolean;
+  label?: string;
+}
 
 interface DomainRequestRow {
   id: string;
@@ -31,8 +43,23 @@ interface DomainRequestRow {
   user: { id: string; name: string; email: string };
   requestedMailboxes: Array<{ email: string; displayName: string | null; status: string; createdAt: string }>;
   hostinger: { onHostinger: boolean; status: string | null; syncedAt: string | null };
+  dnsSent?: {
+    updatedAt: string;
+    verificationTxt: string;
+    emailSent: boolean;
+    sentToEmail: string | null;
+    records: DnsRecordInput[];
+  } | null;
   alreadyAssignedTo: string[];
 }
+
+const DEFAULT_DNS_RECORDS: DnsRecordInput[] = [
+  { type: 'MX', name: '@', value: 'mx1.hostinger.com', priority: 5, ttl: 3600, required: true, label: 'Primary MX' },
+  { type: 'MX', name: '@', value: 'mx2.hostinger.com', priority: 10, ttl: 3600, required: true, label: 'Secondary MX' },
+  { type: 'TXT', name: '@', value: 'v=spf1 include:_spf.mail.hostinger.com ~all', priority: null, ttl: 3600, required: true, label: 'SPF Record' },
+  { type: 'CNAME', name: 'hostingermail-a._domainkey', value: 'hostingermail-a.dkim.mail.hostinger.com.', priority: null, ttl: 3600, required: false, label: 'DKIM' },
+  { type: 'TXT', name: '_dmarc', value: 'v=DMARC1; p=none;', priority: null, ttl: 3600, required: false, label: 'DMARC' }
+];
 
 interface AdminDomainRequestsProps {
   /** Lets the parent show the pending count on the tab. */
@@ -58,6 +85,48 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   const [copied, setCopied] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<DomainRequestRow | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  // Send DNS to Client Modal state
+  const [sendingDnsRow, setSendingDnsRow] = useState<DomainRequestRow | null>(null);
+  const [dnsVerificationTxt, setDnsVerificationTxt] = useState('');
+  const [dnsRecords, setDnsRecords] = useState<DnsRecordInput[]>(DEFAULT_DNS_RECORDS);
+  const [dnsClientNote, setDnsClientNote] = useState('');
+  const [dnsAlsoEmail, setDnsAlsoEmail] = useState(true);
+  const [submittingDns, setSubmittingDns] = useState(false);
+
+  const openSendDnsModal = (row: DomainRequestRow) => {
+    setSendingDnsRow(row);
+    setDnsVerificationTxt(row.dnsSent?.verificationTxt || '');
+    setDnsRecords(
+      row.dnsSent?.records && row.dnsSent.records.length > 0
+        ? row.dnsSent.records.map((r) => ({ ...r }))
+        : DEFAULT_DNS_RECORDS.map((r) => ({ ...r }))
+    );
+    setDnsClientNote('');
+    setDnsAlsoEmail(true);
+  };
+
+  const handleSendDnsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sendingDnsRow) return;
+    setSubmittingDns(true);
+    setFeedback(null);
+    try {
+      const res = await api.post(`/admin/domain-requests/${sendingDnsRow.id}/send-dns`, {
+        verificationTxt: dnsVerificationTxt.trim(),
+        records: dnsRecords.filter((r) => r.name.trim() && r.value.trim()),
+        adminNote: dnsClientNote.trim() || undefined,
+        sendEmail: dnsAlsoEmail
+      });
+      setFeedback({ type: 'success', message: res.data?.message || `DNS records sent to ${sendingDnsRow.user.email}` });
+      setSendingDnsRow(null);
+      await load();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.response?.data?.error || 'Failed to send DNS records to client' });
+    } finally {
+      setSubmittingDns(false);
+    }
+  };
 
   // Alert Email Settings state
   const [showAlertSettings, setShowAlertSettings] = useState(false);
@@ -485,35 +554,217 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                   )}
                   {r.userNote && <p className="text-[11px] text-slate-500">User note: {r.userNote}</p>}
                   {r.adminNote && r.status !== 'PENDING' && <p className="text-[11px] text-slate-500">Admin note: {r.adminNote}</p>}
+                  {r.dnsSent && (
+                    <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        DNS sent to client ({new Date(r.dnsSent.updatedAt).toLocaleString()})
+                        {r.dnsSent.verificationTxt ? ` · TXT: ${r.dnsSent.verificationTxt.slice(0, 12)}…` : ''}
+                        {r.dnsSent.emailSent ? ' · ✉ Emailed' : ''}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                {r.status === 'PENDING' && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRejecting(r);
-                        setRejectReason('');
-                      }}
-                      disabled={busyId === r.id}
-                      className="px-3 py-2 rounded-xl border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      <XCircle className="w-3.5 h-3.5" /> Reject
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => approve(r)}
-                      disabled={busyId === r.id}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {busyId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                      Approve &amp; Assign
-                    </button>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openSendDnsModal(r)}
+                    className="px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-500/10 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center gap-1.5 transition"
+                    title="Enter hPanel TXT verification code & send DNS records to client"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>{r.dnsSent ? 'Update / Resend DNS' : 'Send DNS to Client'}</span>
+                  </button>
+
+                  {r.status === 'PENDING' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRejecting(r);
+                          setRejectReason('');
+                        }}
+                        disabled={busyId === r.id}
+                        className="px-3 py-2 rounded-xl border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" /> Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => approve(r)}
+                        disabled={busyId === r.id}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {busyId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                        Approve &amp; Assign
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Send DNS to Client modal */}
+      {sendingDnsRow && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4" onClick={() => setSendingDnsRow(null)}>
+          <form
+            onSubmit={handleSendDnsSubmit}
+            className="w-full max-w-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-[#090d16]">
+              <div>
+                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-indigo-500" />
+                  Send DNS Records to Client
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Domain: <strong className="font-mono text-indigo-600 dark:text-indigo-400">{sendingDnsRow.domain}</strong> &bull; Client: <strong className="font-mono">{sendingDnsRow.user.email}</strong>
+                </p>
+              </div>
+              <button type="button" onClick={() => setSendingDnsRow(null)} className="text-slate-400 hover:text-slate-600 dark:hover:text-white text-lg px-2">
+                &times;
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-5 flex-1">
+              {/* hPanel Verification TXT */}
+              <div className="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-500/30 space-y-2">
+                <label className="block text-xs font-extrabold text-slate-900 dark:text-white">
+                  1. Hostinger hPanel Verification TXT Code <span className="text-slate-400 font-normal">(paste if hPanel gave one)</span>
+                </label>
+                <input
+                  type="text"
+                  value={dnsVerificationTxt}
+                  onChange={(e) => setDnsVerificationTxt(e.target.value)}
+                  placeholder="e.g. f38396b79c31407e990c74e1d7265a6f"
+                  className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  This code appears immediately in the client&apos;s <strong>DNS Records</strong> popup &amp; is emailed to them so they can add it in GoDaddy / Namecheap / Cloudflare.
+                </p>
+              </div>
+
+              {/* Editable Mail DNS Table */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-extrabold text-slate-900 dark:text-white">
+                    2. Mail DNS Records (MX, SPF, DKIM, DMARC)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDnsRecords((prev) => [...prev, { type: 'CNAME', name: '', value: '', priority: null, ttl: 3600 }])
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Add Row
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {dnsRecords.map((rec, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-slate-50 dark:bg-[#070b14] p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+                      <select
+                        value={rec.type}
+                        onChange={(e) => {
+                          const v = e.target.value as DnsRecordInput['type'];
+                          setDnsRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, type: v } : r)));
+                        }}
+                        className="col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono text-[11px]"
+                      >
+                        <option value="MX">MX</option>
+                        <option value="TXT">TXT</option>
+                        <option value="CNAME">CNAME</option>
+                        <option value="A">A</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={rec.name}
+                        onChange={(e) => setDnsRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)))}
+                        placeholder="@ or host"
+                        className="col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={rec.value}
+                        onChange={(e) => setDnsRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)))}
+                        placeholder="Value / Target"
+                        className="col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono text-[11px]"
+                      />
+                      <input
+                        type="number"
+                        value={rec.priority ?? ''}
+                        onChange={(e) =>
+                          setDnsRecords((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, priority: e.target.value === '' ? null : Number(e.target.value) } : r))
+                          )
+                        }
+                        placeholder="Pri"
+                        className="col-span-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1.5 font-mono text-[11px] text-center"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setDnsRecords((prev) => prev.filter((_, i) => i !== idx))}
+                        className="col-span-1 text-red-500 hover:text-red-700 flex justify-center p-1"
+                        title="Remove row"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Note & Email Toggle */}
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Note / Instructions for Client <span className="text-slate-400 font-normal">(optional)</span>
+                  </label>
+                  <textarea
+                    value={dnsClientNote}
+                    onChange={(e) => setDnsClientNote(e.target.value)}
+                    rows={2}
+                    placeholder="e.g. Please add the TXT record and MX records in GoDaddy, then click Check Status in your dashboard."
+                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={dnsAlsoEmail}
+                    onChange={(e) => setDnsAlsoEmail(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                  />
+                  <span>Also send these DNS records directly to client&apos;s email ({sendingDnsRow.user.email})</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090d16] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSendingDnsRow(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingDns}
+                className="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-extrabold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{submittingDns ? 'Sending…' : 'Save & Send DNS to Client'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

@@ -151,45 +151,52 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
     }
   };
 
-  const handleCopyAllRecords = () => {
-    const text = [
-      `=== HOSTINGER EMAIL DNS CONFIGURATION FOR ${selectedDomain.toUpperCase()} ===`,
-      `Add these records in your domain registrar's DNS Management (GoDaddy, Namecheap, Cloudflare, etc.):`,
-      '',
-      '1. Primary MX Record (Required)',
-      'Type: MX',
-      'Name/Host: @',
-      'Points To/Value: mx1.hostinger.com',
-      'Priority: 5',
-      'TTL: 3600',
-      '',
-      '2. Secondary MX Record (Required)',
-      'Type: MX',
-      'Name/Host: @',
-      'Points To/Value: mx2.hostinger.com',
-      'Priority: 10',
-      'TTL: 3600',
-      '',
-      '3. SPF Record (Required)',
-      'Type: TXT',
-      'Name/Host: @',
-      'Points To/Value: v=spf1 include:_spf.mail.hostinger.com ~all',
-      'TTL: 3600',
-      '',
-      '4. DKIM Record (Recommended - Choose Type: CNAME)',
-      'Type: CNAME',
-      'Name/Host: hostingermail-a._domainkey',
-      'Points To/Value: hostingermail-a.dkim.mail.hostinger.com.',
-      'TTL: 3600',
-      '',
-      '5. DMARC Record (Recommended)',
-      'Type: TXT',
-      'Name/Host: _dmarc',
-      'Points To/Value: v=DMARC1; p=none;',
-      'TTL: 3600'
-    ].join('\n');
+  const effectiveRecords: StandardDnsRecord[] =
+    Array.isArray(dnsData?.adminProvidedDns?.records) && dnsData.adminProvidedDns.records.length > 0
+      ? dnsData.adminProvidedDns.records.map((r: any) => ({
+          type: r.type || 'TXT',
+          name: r.name || '@',
+          value: r.value || '',
+          priority: r.priority ?? null,
+          ttl: r.ttl || 3600,
+          required: Boolean(r.required),
+          label: r.label || r.type,
+          description: ''
+        }))
+      : STANDARD_HOSTINGER_RECORDS;
 
-    navigator.clipboard.writeText(text);
+  const effectiveTxtToken: string =
+    dnsData?.adminProvidedDns?.verificationTxt || dnsData?.verificationToken || '';
+
+  const handleCopyAllRecords = () => {
+    const lines = [
+      `=== EMAIL DNS CONFIGURATION FOR ${selectedDomain.toUpperCase()} ===`,
+      `Add these records in your domain registrar's DNS Management (GoDaddy, Namecheap, Cloudflare, etc.):`,
+      ''
+    ];
+    if (effectiveTxtToken) {
+      lines.push(
+        'Domain Verification TXT Record (Add First)',
+        'Type: TXT',
+        `Name/Host: ${dnsData?.adminProvidedDns?.verificationHost || '@'}`,
+        `Points To/Value: ${effectiveTxtToken}`,
+        'TTL: 3600',
+        ''
+      );
+    }
+    effectiveRecords.forEach((rec, i) => {
+      lines.push(
+        `${i + 1}. ${rec.label || rec.type}`,
+        `Type: ${rec.type}`,
+        `Name/Host: ${rec.name}`,
+        `Points To/Value: ${rec.value}`,
+        ...(rec.priority !== null && rec.priority !== undefined ? [`Priority: ${rec.priority}`] : []),
+        `TTL: ${rec.ttl || 3600}`,
+        ''
+      );
+    });
+
+    navigator.clipboard.writeText(lines.join('\n'));
     setCopiedAll(true);
     setTimeout(() => setCopiedAll(false), 2500);
   };
@@ -393,6 +400,25 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
             </div>
           )}
 
+          {dnsData?.adminProvidedDns && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2 font-bold">
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  Official DNS Configuration Provided by Administrator
+                </span>
+                <span className="text-[10px] font-mono opacity-80">
+                  {new Date(dnsData.adminProvidedDns.updatedAt).toLocaleString()}
+                </span>
+              </div>
+              {dnsData.adminProvidedDns.adminNote && (
+                <p className="text-[11px] leading-relaxed pl-5.5">
+                  <strong>Admin Note:</strong> {dnsData.adminProvidedDns.adminNote}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* ========================================================================= */}
           {/* STEP 1: VERIFY DOMAIN DNS (EXACT HOSTINGER HPANEL STYLE)                   */}
           {/* ========================================================================= */}
@@ -459,16 +485,16 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                     <tbody className="font-mono text-xs text-slate-800 dark:text-slate-200 divide-y divide-slate-100 dark:divide-slate-800/60">
                       <tr>
                         <td className="py-3 px-4 font-bold">TXT</td>
-                        <td className="py-3 px-4">@</td>
+                        <td className="py-3 px-4">{dnsData?.adminProvidedDns?.verificationHost || '@'}</td>
                         <td className="py-3 px-4 font-mono text-[11px]">
                           <div className="flex items-center gap-2">
                             <span className="truncate max-w-[160px] sm:max-w-xs">
-                              {dnsData?.verificationToken || (loading ? 'Connecting to Hostinger...' : 'Resolving token...')}
+                              {effectiveTxtToken || (loading ? 'Resolving...' : 'Resolving token...')}
                             </span>
-                            {dnsData?.verificationToken && (
+                            {effectiveTxtToken && (
                               <button
                                 type="button"
-                                onClick={() => copyToClipboard(dnsData.verificationToken, 'txt-token-dns')}
+                                onClick={() => copyToClipboard(effectiveTxtToken, 'txt-token-dns')}
                                 className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition shrink-0"
                                 title="Copy Value"
                               >
@@ -567,7 +593,7 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                 <Layers className="w-4 h-4 text-purple-600" />
-                DNS Records Table ({STANDARD_HOSTINGER_RECORDS.length} Records)
+                DNS Records Table ({effectiveRecords.length} Records)
               </h4>
               <span className="text-[11px] text-slate-500">
                 Click any cell or button to copy
@@ -589,7 +615,7 @@ export const DomainDnsModal: React.FC<DomainDnsModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 font-mono text-[11px]">
-                    {STANDARD_HOSTINGER_RECORDS.map((rec, idx) => (
+                    {effectiveRecords.map((rec, idx) => (
                       <tr
                         key={idx}
                         className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition group"

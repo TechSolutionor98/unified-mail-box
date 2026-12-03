@@ -88,7 +88,7 @@ export class DomainRequestService {
     if (rows.length === 0) return [];
 
     const domains = Array.from(new Set(rows.map((r) => r.domain)));
-    const [cache, mailboxes, assignments] = await Promise.all([
+    const [cache, mailboxes, assignments, dnsOverrides] = await Promise.all([
       AdminHostingerService.getCachedDomains(),
       prisma.emailAccount.findMany({
         where: {
@@ -100,11 +100,16 @@ export class DomainRequestService {
       prisma.domainAssignment.findMany({
         where: { domain: { in: domains } },
         include: { user: { select: { id: true, email: true } } }
+      }),
+      prisma.systemSetting.findMany({
+        where: { key: { in: domains.map((d) => `domain_dns_override:${d}`) } }
       })
     ]);
 
     return rows.map((r) => {
       const hostinger = cache.domains.find((d) => d.domain === r.domain);
+      const dnsRow = dnsOverrides.find((o) => o.key === `domain_dns_override:${r.domain}`);
+      const dnsVal = (dnsRow?.value as Record<string, any> | undefined) || null;
       return {
         id: r.id,
         domain: r.domain,
@@ -122,6 +127,15 @@ export class DomainRequestService {
           status: hostinger?.status || null,
           syncedAt: cache.syncedAt
         },
+        dnsSent: dnsVal
+          ? {
+              updatedAt: dnsVal.updatedAt,
+              verificationTxt: dnsVal.verificationTxt || '',
+              emailSent: Boolean(dnsVal.emailSent),
+              sentToEmail: dnsVal.sentToEmail || null,
+              records: Array.isArray(dnsVal.records) ? dnsVal.records : []
+            }
+          : null,
         alreadyAssignedTo: assignments.filter((a) => a.domain === r.domain && a.userId !== r.userId).map((a) => a.user.email)
       };
     });
