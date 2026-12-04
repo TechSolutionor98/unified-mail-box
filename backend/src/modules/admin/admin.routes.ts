@@ -150,7 +150,8 @@ router.post('/hostinger/sync-domains', ...adminOnly, async (req, res, next) => {
   try {
     const data = await AdminHostingerService.syncDomains(req.user!.id);
     const linkedMsg = data.linkedMailboxes ? ` · ${data.linkedMailboxes} mailboxes linked to assigned users` : '';
-    res.status(200).json({ success: true, message: `${data.domains.length} domains synced from Hostinger${linkedMsg}`, data });
+    const removedMsg = data.removedDomains?.length ? ` · ${data.removedDomains.length} cancelled domain(s) removed (${data.removedDomains.join(', ')})` : '';
+    res.status(200).json({ success: true, message: `${data.domains.length} domains synced from Hostinger${linkedMsg}${removedMsg}`, data });
   } catch (error) {
     next(error);
   }

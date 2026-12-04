@@ -335,10 +335,11 @@ export class AccountsController {
   public static async syncAssignedMailboxes(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user!.id;
+      const force = req.query.force === 'true' || req.body?.force === true;
       const now = Date.now();
       const last = lastAssignedSync.get(userId) || 0;
-      if (now - last < ASSIGNED_SYNC_INTERVAL_MS) {
-        res.status(200).json({ success: true, data: { linked: 0, throttled: true } });
+      if (!force && now - last < ASSIGNED_SYNC_INTERVAL_MS) {
+        res.status(200).json({ success: true, data: { linked: 0, removed: 0, removedDomains: [], throttled: true } });
         return;
       }
       lastAssignedSync.set(userId, now);
@@ -349,7 +350,14 @@ export class AccountsController {
       const activated = await AccountsService.autoActivatePendingHostingerAccounts(userId);
       res.status(200).json({
         success: true,
-        data: { linked: result.linked + activated, linkedEmails: result.linkedEmails, activated, throttled: false }
+        data: {
+          linked: result.linked + activated,
+          removed: result.removed,
+          removedDomains: result.removedDomains,
+          linkedEmails: result.linkedEmails,
+          activated,
+          throttled: false
+        }
       });
     } catch (error) {
       next(error);

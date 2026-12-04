@@ -371,21 +371,53 @@ export default function InboxPage() {
         .get('/accounts/my-domains')
         .then((r) => setAssignedDomainInfo(Array.isArray(r.data?.data) ? r.data.data : []))
         .catch(() => {});
-      // Pull in any Hostinger mailboxes of admin-assigned domains (server throttles this)
+      // Pull in any Hostinger mailboxes of admin-assigned domains and prune domains removed from hPanel
       api
-        .post('/accounts/sync-assigned-mailboxes')
+        .post('/accounts/sync-assigned-mailboxes', { force: true })
         .then(async (r) => {
           const linked = r.data?.data?.linked || 0;
-          if (linked > 0) {
-            const fresh = await api.get('/accounts/my-requests');
-            if (fresh.data?.success) {
-              setUserQuota(fresh.data.data.userQuota);
-              setAccounts(fresh.data.data.accounts);
+          const removed = r.data?.data?.removed || 0;
+          const removedDomains: string[] = Array.isArray(r.data?.data?.removedDomains) ? r.data.data.removedDomains : [];
+          if (linked > 0 || removed > 0 || removedDomains.length > 0) {
+            const [fresh, domRes, reqRes] = await Promise.all([
+              api.get('/accounts/my-requests'),
+              api.get('/accounts/my-domains'),
+              api.get('/accounts/my-domain-requests')
+            ]);
+            if (domRes.data?.success) {
+              setAssignedDomainInfo(Array.isArray(domRes.data.data) ? domRes.data.data : []);
             }
-            setNotification({
-              type: 'success',
-              message: `${linked} mailbox${linked === 1 ? '' : 'es'} from your assigned domains ${linked === 1 ? 'was' : 'were'} added to your dashboard.`
-            });
+            if (reqRes.data?.success) {
+              setDomainRequestInfo(Array.isArray(reqRes.data.data) ? reqRes.data.data : []);
+            }
+            if (fresh.data?.success) {
+              const accs: ConnectedAccount[] = fresh.data.data.accounts;
+              setUserQuota(fresh.data.data.userQuota);
+              setAccounts(accs);
+              if (selectedAccountId && !accs.some((a) => a.id === selectedAccountId)) {
+                const nextActive = accs.find((a) => a.status === 'ACTIVE') || accs[0] || null;
+                setSelectedAccountId(nextActive ? nextActive.id : null);
+              }
+            }
+            if (selectedDomainView && removedDomains.some((d) => d.toLowerCase() === selectedDomainView.toLowerCase())) {
+              setSelectedDomainView(null);
+            }
+            if (removedDomains.length > 0) {
+              setNotification({
+                type: 'success',
+                message: `${removedDomains.join(', ')} was removed from the mail server and disconnected from your portal.`
+              });
+            } else if (linked > 0) {
+              setNotification({
+                type: 'success',
+                message: `${linked} mailbox${linked === 1 ? '' : 'es'} from your assigned domains ${linked === 1 ? 'was' : 'were'} added to your dashboard.`
+              });
+            } else if (removed > 0) {
+              setNotification({
+                type: 'success',
+                message: `${removed} removed mailbox${removed === 1 ? '' : 'es'} cleaned up after server sync.`
+              });
+            }
           }
         })
         .catch(() => {});

@@ -98,4 +98,24 @@ describe('Domain assignment links Hostinger mailboxes to users', () => {
     // The other user still has their links
     assert.equal(await prisma.emailAccount.count({ where: { userId: userIds[1] } }), 2);
   });
+
+  it('removes domain and its Hostinger mailboxes on sync when domain plan is cancelled in hPanel', async () => {
+    // User 2 still has `domain` assigned & 2 linked Hostinger mailboxes, and `domain` was known on Hostinger
+    fakeClient.listOrders = async () => [];
+
+    const syncRes = await request(app)
+      .post('/api/accounts/sync-assigned-mailboxes')
+      .set('Authorization', `Bearer ${tokens[1]}`)
+      .send({ force: true });
+    assert.equal(syncRes.status, 200);
+    assert.equal(syncRes.body.data.throttled, false);
+    assert.deepEqual(syncRes.body.data.removedDomains, [domain]);
+    assert.equal(syncRes.body.data.removed, 2);
+
+    assert.equal(await prisma.domainAssignment.findUnique({ where: { userId_domain: { userId: userIds[1], domain } } }), null);
+    assert.equal(await prisma.emailAccount.count({ where: { userId: userIds[1], email: { endsWith: `@${domain}` } } }), 0);
+
+    const reqRow = await prisma.domainRequest.findUnique({ where: { userId_domain: { userId: userIds[1], domain } } });
+    assert.equal(reqRow?.status, 'DELETED');
+  });
 });
