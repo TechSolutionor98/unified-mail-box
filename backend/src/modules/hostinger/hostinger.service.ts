@@ -970,8 +970,7 @@ export class HostingerService {
     }
 
     const hasLiveHostingerMx = currentMxs.some((mx) => mx.includes('hostinger.com'));
-    const hasLiveVerifyTxt = currentTxts.some((txt) => txt.toLowerCase().includes(verificationToken.toLowerCase()));
-    const isConfigured = pointsToHostingerNs || hasLiveHostingerMx || hasLiveVerifyTxt;
+    const isConfigured = pointsToHostingerNs || hasLiveHostingerMx;
 
     return {
       domain: cleanDomain,

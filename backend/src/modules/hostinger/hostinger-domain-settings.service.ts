@@ -285,6 +285,10 @@ export class HostingerDomainSettingsService {
       })
     ]);
 
+    if (otherAssignedUsers === 0) {
+      await prisma.systemSetting.deleteMany({ where: { key: `domain_dns_override:${cleanDomain}` } }).catch(() => {});
+    }
+
     // Clean unread domain notifications for this user if present
     try {
       const notifRow = await prisma.systemSetting.findUnique({ where: { key: `user_notifications:${userId}` } });

@@ -226,6 +226,7 @@ export class AdminHostingerService {
       const remainingGlobal = await prisma.domainAssignment.count({ where: { domain: dom } });
       if (remainingGlobal === 0) {
         knownSet.delete(dom);
+        await prisma.systemSetting.deleteMany({ where: { key: `domain_dns_override:${dom}` } }).catch(() => {});
       }
     }
 

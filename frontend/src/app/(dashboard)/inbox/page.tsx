@@ -1306,9 +1306,15 @@ export default function InboxPage() {
                                   >
                                     <AlertTriangle className="w-3 h-3" /> DNS Pending ({liveDnsMeta.pendingCount} left)
                                   </button>
-                                ) : liveDnsMeta?.isConfigured ? (
+                                ) : liveDnsMeta?.isConfigured &&
+                                  liveDnsMeta.totalCount > 0 &&
+                                  (liveDnsMeta.dnsSource === 'HOSTINGER_LIVE' || reqMeta?.status !== 'PENDING') ? (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 inline-flex items-center gap-1">
                                     <CheckCircle2 className="w-3 h-3" /> DNS Active
+                                  </span>
+                                ) : liveDnsMeta?.isConfigured && liveDnsMeta.totalCount > 0 && reqMeta?.status === 'PENDING' ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 inline-flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3" /> Records Verified
                                   </span>
                                 ) : reqMeta?.dnsReady ? (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 inline-flex items-center gap-1">

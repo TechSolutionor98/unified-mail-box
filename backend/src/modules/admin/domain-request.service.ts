@@ -47,6 +47,11 @@ export class DomainRequestService {
       return existing;
     }
 
+    // Clear stale DNS overrides when reopening a previously deleted/rejected request so old TXT records do not make it look "DNS Active"
+    if (existing && existing.status !== 'PENDING') {
+      await prisma.systemSetting.deleteMany({ where: { key: `domain_dns_override:${clean}` } }).catch(() => {});
+    }
+
     const row = existing
       ? await prisma.domainRequest.update({
           where: { id: existing.id },
