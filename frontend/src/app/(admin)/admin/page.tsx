@@ -7,7 +7,6 @@ import {
   Shield,
   Users,
   Mail,
-  Activity,
   ArrowLeft,
   KeyRound,
   LogOut,
@@ -34,7 +33,9 @@ import {
   FileText,
   ExternalLink,
   Globe,
-  Bell
+  Bell,
+  Menu,
+  X
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
@@ -85,6 +86,8 @@ export default function AdminPage() {
   // Active Admin Sub-tab
   const [activeTab, setActiveTab] = useState<'requests' | 'domainRequests' | 'mailboxes' | 'users' | 'system' | 'hostinger'>('requests');
   const [pendingDomainRequests, setPendingDomainRequests] = useState(0);
+  // Mobile sidebar drawer
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Hostinger Cloud Integration State
   const [hostingerConfig, setHostingerConfig] = useState<any>(null);
@@ -545,6 +548,16 @@ export default function AdminPage() {
   }, {});
   const activeCount = requests.filter((r) => r.status === 'ACTIVE').length;
 
+  // Sidebar / top-bar titles for the current section
+  const tabMeta = {
+    requests: { title: 'Email Requests', subtitle: 'Review, provision and manage mailbox requests' },
+    domainRequests: { title: 'Domain Requests', subtitle: 'Approve new business domains' },
+    mailboxes: { title: 'Hostinger Mailboxes', subtitle: 'Synced mailboxes and domain assignments' },
+    users: { title: 'Users & Storage', subtitle: 'Storage quotas and domain assignments' },
+    system: { title: 'Health & Access', subtitle: 'Role, health and audit permissions' },
+    hostinger: { title: 'Hostinger Integration', subtitle: 'API token and auto-provisioning' }
+  } as const;
+
   if (authLoading || (!user || (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN'))) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-[#070a13] flex flex-col items-center justify-center text-slate-500 gap-3">
@@ -555,22 +568,209 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#070a13] text-slate-900 dark:text-slate-100 flex flex-col relative overflow-hidden transition-colors duration-200">
-      {/* Top Atmosphere Ambient Glow */}
-      <div className="absolute top-0 right-1/4 w-[600px] h-[300px] bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen bg-slate-50 dark:bg-[#070a13] text-slate-900 dark:text-slate-100 flex relative overflow-hidden transition-colors duration-200">
+      {/* Mobile sidebar backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
-      {/* Header */}
-      <header className="h-16 border-b border-amber-200 dark:border-amber-500/20 bg-white/90 dark:bg-[#0a0e17]/90 backdrop-blur-xl px-6 md:px-8 flex items-center justify-between relative z-10 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/40 flex items-center justify-center shadow-md shadow-amber-500/10">
-            <Shield className="w-5 h-5" />
+      {/* Sidebar — same pattern as the webmail sidebar in inbox */}
+      <aside
+        className={`fixed md:relative z-50 inset-y-0 left-0 w-64 bg-white dark:bg-[#0c121e] border-r border-slate-200 dark:border-slate-800/80 flex flex-col shrink-0 shadow-sm transition-transform duration-200 ease-in-out ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        }`}
+      >
+        {/* Brand */}
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/25">
+              <Shield className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="font-extrabold text-sm text-slate-900 dark:text-white tracking-tight leading-none">
+                Unified Mail Box
+              </p>
+              <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold tracking-wide uppercase mt-1">
+                Super Admin
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Nav */}
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
           <div>
-            <h1 className="font-extrabold text-sm md:text-base text-slate-900 dark:text-white tracking-tight leading-none">
-              Super Admin Console
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 pb-1.5">Requests</p>
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('requests'); setSidebarOpen(false); }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                  activeTab === 'requests'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Mail className={`w-4 h-4 ${activeTab === 'requests' ? 'text-white' : 'text-slate-400'}`} />
+                  <span>Email Requests</span>
+                </span>
+                {pendingCount > 0 && (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${activeTab === 'requests' ? 'bg-white/20 text-white' : 'bg-red-500 text-white'}`}>
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('domainRequests'); setSidebarOpen(false); }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                  activeTab === 'domainRequests'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Globe className={`w-4 h-4 ${activeTab === 'domainRequests' ? 'text-white' : 'text-slate-400'}`} />
+                  <span>Domain Requests</span>
+                </span>
+                {pendingDomainRequests > 0 && (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${activeTab === 'domainRequests' ? 'bg-white/20 text-white' : 'bg-red-500 text-white'}`}>
+                    {pendingDomainRequests}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 pb-1.5">Management</p>
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('mailboxes'); setSidebarOpen(false); }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                  activeTab === 'mailboxes'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Server className={`w-4 h-4 ${activeTab === 'mailboxes' ? 'text-white' : 'text-slate-400'}`} />
+                  <span>Hostinger Mailboxes</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('users'); setSidebarOpen(false); }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                  activeTab === 'users'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Users className={`w-4 h-4 ${activeTab === 'users' ? 'text-white' : 'text-slate-400'}`} />
+                  <span>Users &amp; Storage</span>
+                </span>
+                {usersList.length > 0 && (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${activeTab === 'users' ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
+                    {usersList.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 pb-1.5">System</p>
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('hostinger'); setSidebarOpen(false); }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                  activeTab === 'hostinger'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Globe className={`w-4 h-4 ${activeTab === 'hostinger' ? 'text-white' : 'text-slate-400'}`} />
+                  <span>Hostinger Integration</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('system'); setSidebarOpen(false); }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                  activeTab === 'system'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Shield className={`w-4 h-4 ${activeTab === 'system' ? 'text-white' : 'text-slate-400'}`} />
+                  <span>Health &amp; Access</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </nav>
+
+        {/* Sidebar footer: account + links */}
+        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="flex items-center gap-2 px-2 py-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+            <div className="overflow-hidden">
+              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{user.email}</p>
+              <p className="text-[10px] text-slate-400 font-bold uppercase">{user.role}</p>
+            </div>
+          </div>
+          <Link
+            href="/dashboard"
+            className="w-full px-3 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-2"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Client Dashboard
+          </Link>
+          <button
+            onClick={handleAdminLogout}
+            className="w-full px-3 py-2 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition flex items-center gap-2"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Logout
+          </button>
+        </div>
+      </aside>
+
+      {/* Main column */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+      {/* Header */}
+      <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] px-4 md:px-6 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            className="md:hidden p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="font-extrabold text-sm md:text-base text-slate-900 dark:text-white tracking-tight leading-none truncate">
+              {tabMeta[activeTab].title}
             </h1>
-            <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold tracking-wide uppercase mt-1">
-              Enterprise Mail DNS &amp; Quota Governance
+            <p className="text-[11px] text-slate-400 mt-1 truncate">
+              {tabMeta[activeTab].subtitle}
             </p>
           </div>
         </div>
@@ -670,32 +870,11 @@ export default function AdminPage() {
             {theme === 'light' ? <Moon className="w-3.5 h-3.5 text-indigo-600" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
           </button>
 
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-[#0e1524] border border-amber-200 dark:border-amber-500/30 text-xs shadow-sm">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span className="text-slate-800 dark:text-slate-300 font-bold">{user.email}</span>
-            <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30">
-              {user.role}
-            </span>
-          </div>
-
-          <Link
-            href="/dashboard"
-            className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 transition flex items-center gap-2 shadow-sm"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Client Dashboard
-          </Link>
-
-          <button
-            onClick={handleAdminLogout}
-            className="px-3.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/20 text-xs font-bold transition flex items-center gap-1.5"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Logout
-          </button>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto w-full p-6 md:p-8 space-y-6 relative z-10">
+      <main className="flex-1 w-full p-6 md:p-8 space-y-6">
         <AssignDomainsModal
           isOpen={Boolean(domainsUser)}
           onClose={() => setDomainsUser(null)}
@@ -741,10 +920,10 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={() => setActiveTab('domainRequests')}
-            className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-indigo-500/15 border border-amber-300 dark:border-amber-500/35 text-left flex items-center justify-between gap-3 hover:shadow-md transition"
+            className="w-full p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 text-left flex items-center justify-between gap-3 hover:shadow-md transition"
           >
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                 <Bell className="w-4 h-4 animate-bounce" />
               </div>
               <div>
@@ -756,139 +935,57 @@ export default function AdminPage() {
                 </p>
               </div>
             </div>
-            <span className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold shrink-0">
+            <span className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-extrabold shrink-0">
               Review Now &rarr;
             </span>
           </button>
         )}
 
-        {/* Metric Cards Banner */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-amber-200 dark:border-amber-500/20 shadow-sm">
+        {/* Overview stats — only the counts an admin acts on */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <button
+            type="button"
+            onClick={() => setActiveTab('requests')}
+            className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm text-left hover:border-indigo-300 dark:hover:border-indigo-500/40 transition"
+          >
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
               <span>Pending Provisioning</span>
-              <Clock className="w-4 h-4 text-amber-500" />
+              <Clock className="w-4 h-4 text-indigo-500" />
             </div>
-            <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 font-mono">
+            <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
               {pendingCount}
             </div>
             <p className="text-[10px] text-slate-400 mt-1">Awaiting DNS &amp; server connection</p>
-          </div>
+          </button>
 
-          <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-emerald-200 dark:border-emerald-500/20 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setActiveTab('requests')}
+            className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm text-left hover:border-indigo-300 dark:hover:border-indigo-500/40 transition"
+          >
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
               <span>Active Mailboxes</span>
               <CheckCircle2 className="w-4 h-4 text-emerald-500" />
             </div>
-            <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
+            <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
               {activeCount}
             </div>
             <p className="text-[10px] text-slate-400 mt-1">Live synchronized inboxes</p>
-          </div>
+          </button>
 
-          <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setActiveTab('users')}
+            className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm text-left hover:border-indigo-300 dark:hover:border-indigo-500/40 transition"
+          >
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
               <span>Registered Users</span>
               <Users className="w-4 h-4 text-indigo-500" />
             </div>
-            <div className="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 font-mono">
+            <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
               {usersList.length}
             </div>
             <p className="text-[10px] text-slate-400 mt-1">Accounts with storage quotas</p>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
-              <span>Security Diagnostic</span>
-              <Activity className="w-4 h-4 text-sky-500" />
-            </div>
-            <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 font-mono truncate mt-1">
-              {healthStatus}
-            </div>
-            <p className="text-[10px] text-slate-400 mt-1">AES-256-GCM Vault &bull; 2FA Armed</p>
-          </div>
-        </div>
-
-        {/* Tab Navigation */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
-          <button
-            onClick={() => setActiveTab('requests')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
-              activeTab === 'requests'
-                ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Mail className="w-3.5 h-3.5" />
-            <span>Email Requests &amp; DNS Provisioning</span>
-            {pendingCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-slate-950 text-amber-400 text-[10px] font-mono">
-                {pendingCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('domainRequests')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
-              activeTab === 'domainRequests'
-                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
-                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>New Domain Requests</span>
-            {pendingDomainRequests > 0 && (
-              <span className="px-1.5 rounded-full bg-red-500 text-white text-[10px] font-mono">{pendingDomainRequests}</span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('mailboxes')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
-              activeTab === 'mailboxes'
-                ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20'
-                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>Hostinger Mailboxes &amp; Domains</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('users')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
-              activeTab === 'users'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>User Storage Quotas ({usersList.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('system')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
-              activeTab === 'system'
-                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-md'
-                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5" />
-            <span>RBAC &amp; Health</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('hostinger')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
-              activeTab === 'hostinger'
-                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-white dark:bg-[#0c121e] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5 text-blue-400" />
-            <span>Hostinger Cloud Integration</span>
           </button>
         </div>
 
@@ -1462,6 +1559,7 @@ export default function AdminPage() {
           </div>
         )}
       </main>
+      </div>
 
       {/* PROVISIONING MODAL */}
       {isProvisionModalOpen && selectedReq && (
