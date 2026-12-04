@@ -287,4 +287,25 @@ describe('New-domain requests (user → admin → Hostinger)', () => {
     const myReqReopened = await request(app).get('/api/accounts/my-domain-requests').set('Authorization', `Bearer ${userToken}`);
     assert.equal(myReqReopened.body.data.some((r: any) => r.domain === domain && r.status === 'PENDING'), true);
   });
+
+  it('POST /api/accounts/domain-request submits domain-only request without creating a mailbox', async () => {
+    const domOnly = `onlydom-${stamp}.com`;
+    const pubRes = await request(app)
+      .post('/api/accounts/domain-request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ domain: 'gmail.com' });
+    assert.equal(pubRes.status, 400);
+
+    const reqRes = await request(app)
+      .post('/api/accounts/domain-request')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ domain: domOnly });
+    assert.equal(reqRes.status, 201);
+    assert.equal(reqRes.body.data.domainRequest.domain, domOnly);
+    assert.equal(reqRes.body.data.domainRequest.status, 'PENDING');
+    assert.equal(await prisma.emailAccount.count({ where: { userId, email: { endsWith: `@${domOnly}` } } }), 0);
+
+    const myReqs = await request(app).get('/api/accounts/my-domain-requests').set('Authorization', `Bearer ${userToken}`);
+    assert.equal(myReqs.body.data.some((r: any) => r.domain === domOnly && r.status === 'PENDING'), true);
+  });
 });

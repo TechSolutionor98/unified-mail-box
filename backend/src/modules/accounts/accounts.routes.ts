@@ -10,6 +10,7 @@ router.get('/detect', AccountsController.detect);
 
 // User email request & storage management
 router.post('/request', authenticate, AccountsController.requestMail);
+router.post('/domain-request', authenticate, AccountsController.requestDomainOnly);
 router.get('/my-requests', authenticate, AccountsController.getMyRequests);
 router.get('/my-domains', authenticate, AccountsController.getMyDomains);
 router.get('/my-domain-requests', authenticate, AccountsController.getMyDomainRequests);

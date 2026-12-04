@@ -793,6 +793,30 @@ export class AccountsService {
   }
 
   /**
+   * Registers/requests a new business domain for the user without creating any mailbox yet.
+   */
+  public static async requestDomainOnly(userId: string, domainInput: string, notes?: string) {
+    const domain = normalizeDomain(domainInput);
+    if (PUBLIC_EMAIL_DOMAINS.has(domain)) {
+      const error: any = new Error(`${domain} is a public email provider. Please use your own business domain.`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const alreadyAssigned = await DomainAssignmentService.isAssigned(userId, domain);
+    if (alreadyAssigned) {
+      return { alreadyAssigned: true, domain, domainRequest: null };
+    }
+
+    const domainRequest = await DomainRequestService.upsertPending(userId, domain, notes || null, null);
+    return {
+      alreadyAssigned: false,
+      domain,
+      domainRequest: { id: domainRequest.id, status: domainRequest.status, domain: domainRequest.domain }
+    };
+  }
+
+  /**
    * Get all user requests with overall storage statistics.
    */
   public static async getUserRequestsWithStats(userId: string) {

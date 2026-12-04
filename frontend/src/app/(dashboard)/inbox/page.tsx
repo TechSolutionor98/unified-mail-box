@@ -2224,7 +2224,10 @@ export default function InboxPage() {
       <ClaimFreeEmailModal
         isOpen={isClaimModalOpen}
         onClose={() => setIsClaimModalOpen(false)}
-        onAccountClaimed={fetchAccounts}
+        onAccountClaimed={() => {
+          fetchAccounts();
+          fetchUserNotifications();
+        }}
         domainsList={userDomains}
         remainingFreeGB={remainingFreeGB}
         preselectedDomain={selectedDomainView || undefined}

@@ -138,6 +138,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   // Success Results State
   const [claimedEmail, setClaimedEmail] = useState<string>('');
   const [claimedPassword, setClaimedPassword] = useState<string>('');
+  const [requestedDomainOnly, setRequestedDomainOnly] = useState<string>('');
+  const [submittingDomain, setSubmittingDomain] = useState<boolean>(false);
   const [showAppConfigs, setShowAppConfigs] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -145,6 +147,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setError(null);
+      setRequestedDomainOnly('');
+      setSubmittingDomain(false);
       if (preselectedDomain) {
         setSelectedDomain(preselectedDomain);
         setCustomDomainInput('');
@@ -280,8 +284,10 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   // who adds the domain on our mail server and approves it.
   const isNewDomain = Boolean(effectiveDomain) && !availableDomains.includes(effectiveDomain);
 
-  // Handle Proceed from Step 1 to Step 2
-  const handleDomainSelected = () => {
+  // Handle Proceed from Step 1:
+  // - New domain: register/request ONLY the domain (skip mailbox creation step).
+  // - Already-assigned domain: proceed to Step 2 (Configure Mailbox).
+  const handleDomainSelected = async () => {
     setError(null);
     if (!effectiveDomain || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(effectiveDomain)) {
       setError('Please select or specify a valid domain (e.g. yourbrand.com).');
@@ -291,6 +297,29 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
       setError(`${effectiveDomain} is a public email provider. Please enter your own business domain.`);
       return;
     }
+
+    if (isNewDomain) {
+      setSubmittingDomain(true);
+      try {
+        const res = await api.post('/accounts/domain-request', { domain: effectiveDomain });
+        if (res.data?.data?.alreadyAssigned) {
+          if (!password) generateStrongPassword();
+          setStep('CONFIGURE_MAILBOX');
+          return;
+        }
+        setClaimedEmail('');
+        setClaimedPassword('');
+        setRequestedDomainOnly(effectiveDomain);
+        setStep('REQUEST_SENT');
+        onAccountClaimed();
+      } catch (err: any) {
+        setError(err.response?.data?.error || err.message || 'Failed to register domain request.');
+      } finally {
+        setSubmittingDomain(false);
+      }
+      return;
+    }
+
     if (!password) {
       generateStrongPassword();
     }
@@ -405,6 +434,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     setError(null);
     setClaimedEmail('');
     setClaimedPassword('');
+    setRequestedDomainOnly('');
+    setSubmittingDomain(false);
     onClose();
   };
 
@@ -435,10 +466,12 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-slate-900 dark:text-white text-base tracking-tight">
-                Create Business Email
+                {step === 'SELECT_DOMAIN' && isNewDomain ? 'Register Business Domain' : 'Create Business Email'}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Add your custom domain and configure your professional mailbox
+                {step === 'SELECT_DOMAIN' && isNewDomain
+                  ? 'Register your custom business domain without creating a mailbox yet'
+                  : 'Add your custom domain and configure your professional mailbox'}
               </p>
             </div>
           </div>
@@ -468,37 +501,40 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
               </span>
             </div>
 
+            {/* Step 2: Mailbox (hidden when registering a domain-only request) */}
+            {!(isNewDomain || requestedDomainOnly) && (
+              <>
+                <div className="flex-1 h-[1px] bg-slate-200 dark:bg-slate-800 mx-1" />
+                <div className="flex items-center gap-2">
+                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${
+                    step === 'CONFIGURE_MAILBOX'
+                      ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30 ring-4 ring-indigo-500/10'
+                      : (step === 'CONNECT_DNS' || step === 'SUCCESS' || step === 'REQUEST_SENT')
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                  }`}>
+                    {(step === 'CONNECT_DNS' || step === 'SUCCESS' || step === 'REQUEST_SENT') ? '✓' : '2'}
+                  </span>
+                  <span className={`font-semibold ${step === 'CONFIGURE_MAILBOX' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
+                    Mailbox
+                  </span>
+                </div>
+              </>
+            )}
+
             <div className="flex-1 h-[1px] bg-slate-200 dark:bg-slate-800 mx-1" />
 
-            {/* Step 2: Mailbox */}
-            <div className="flex items-center gap-2">
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${
-                step === 'CONFIGURE_MAILBOX'
-                  ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30 ring-4 ring-indigo-500/10'
-                  : (step === 'CONNECT_DNS' || step === 'SUCCESS' || step === 'REQUEST_SENT')
-                  ? 'bg-emerald-500 text-white'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-              }`}>
-                {(step === 'CONNECT_DNS' || step === 'SUCCESS' || step === 'REQUEST_SENT') ? '✓' : '2'}
-              </span>
-              <span className={`font-semibold ${step === 'CONFIGURE_MAILBOX' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
-                Mailbox
-              </span>
-            </div>
-
-            <div className="flex-1 h-[1px] bg-slate-200 dark:bg-slate-800 mx-1" />
-
-            {/* Step 3: Done / Request sent */}
+            {/* Final Step: Done / Request sent */}
             <div className="flex items-center gap-2">
               <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${
                 step === 'SUCCESS' || step === 'REQUEST_SENT' || step === 'CONNECT_DNS'
                   ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30 ring-4 ring-indigo-500/10'
                   : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
               }`}>
-                3
+                {isNewDomain || requestedDomainOnly ? '2' : '3'}
               </span>
               <span className={`font-semibold ${step === 'SUCCESS' || step === 'REQUEST_SENT' || step === 'CONNECT_DNS' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
-                {step === 'REQUEST_SENT' ? 'Request sent' : 'Done'}
+                {step === 'REQUEST_SENT' ? 'Request sent' : isNewDomain || requestedDomainOnly ? 'Request' : 'Done'}
               </span>
             </div>
           </div>
@@ -547,7 +583,9 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                 <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-indigo-100 dark:border-indigo-500/20 text-[11px] text-slate-600 dark:text-slate-300 flex items-start gap-2">
                   <Info className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
                   <p className="leading-relaxed">
-                    Next, choose your email address &amp; password. New domains automatically notify the administrator via dashboard &amp; email to activate <strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput || 'your domain'}</strong>.
+                    {isNewDomain || !customDomainInput.trim()
+                      ? <>Register <strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput || 'your domain'}</strong> alone without creating any mailbox yet. Once our team activates it, you can add mailboxes anytime.</>
+                      : <><strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput}</strong> is active on your account — continue to create your new mailbox.</>}
                   </p>
                 </div>
               </div>
@@ -1053,37 +1091,64 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                 <CheckCircle2 className="w-8 h-8" />
               </div>
 
-              <div className="space-y-1.5">
-                <h4 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">Request sent!</h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
-                  Our team has received your request for <strong className="font-mono text-slate-800 dark:text-slate-200">{claimedEmail.split('@')[1]}</strong>.
-                  As soon as the domain is added to our mail server, <strong className="font-mono text-slate-800 dark:text-slate-200">{claimedEmail}</strong> is
-                  created automatically and appears in your dashboard.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-left space-y-3">
-                <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200 dark:border-slate-800/80">
-                  <span className="font-bold text-slate-500 dark:text-slate-400">Requested mailbox</span>
-                  <span className="font-extrabold font-mono text-slate-900 dark:text-white text-sm">{claimedEmail}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-500 dark:text-slate-400">Password (save it now)</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-slate-900 dark:text-white font-bold bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-800">
-                      {claimedPassword}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyPassword}
-                      className="px-2.5 py-1 rounded-lg bg-purple-50 dark:bg-purple-600/20 text-purple-700 dark:text-purple-300 hover:bg-purple-100 text-[11px] font-bold transition flex items-center gap-1"
-                    >
-                      {copiedPassword ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedPassword ? 'Copied' : 'Copy'}</span>
-                    </button>
+              {requestedDomainOnly && !claimedEmail ? (
+                <>
+                  <div className="space-y-1.5">
+                    <h4 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">Domain request sent!</h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
+                      Our team has received your registration request for <strong className="font-mono text-slate-800 dark:text-slate-200">{requestedDomainOnly}</strong>.
+                      Once approved and added to our mail server, you can add mailboxes anytime from your dashboard.
+                    </p>
                   </div>
-                </div>
-              </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-left space-y-3">
+                    <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200 dark:border-slate-800/80">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">Requested Domain</span>
+                      <span className="font-extrabold font-mono text-slate-900 dark:text-white text-sm">{requestedDomainOnly}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">Status</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 font-bold text-[11px]">
+                        Pending Verification
+                      </span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <h4 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">Request sent!</h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
+                      Our team has received your request for <strong className="font-mono text-slate-800 dark:text-slate-200">{claimedEmail.split('@')[1]}</strong>.
+                      As soon as the domain is added to our mail server, <strong className="font-mono text-slate-800 dark:text-slate-200">{claimedEmail}</strong> is
+                      created automatically and appears in your dashboard.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 text-left space-y-3">
+                    <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200 dark:border-slate-800/80">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">Requested mailbox</span>
+                      <span className="font-extrabold font-mono text-slate-900 dark:text-white text-sm">{claimedEmail}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">Password (save it now)</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-slate-900 dark:text-white font-bold bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-800">
+                          {claimedPassword}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyPassword}
+                          className="px-2.5 py-1 rounded-lg bg-purple-50 dark:bg-purple-600/20 text-purple-700 dark:text-purple-300 hover:bg-purple-100 text-[11px] font-bold transition flex items-center gap-1"
+                        >
+                          {copiedPassword ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedPassword ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <button
                 type="button"
@@ -1207,11 +1272,20 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
             <button
               type="button"
               onClick={handleDomainSelected}
-              disabled={!effectiveDomain || !effectiveDomain.includes('.')}
+              disabled={submittingDomain || !effectiveDomain || !effectiveDomain.includes('.')}
               className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-brand-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-bold transition shadow-lg shadow-indigo-600/25 flex items-center gap-2 disabled:opacity-45 active:scale-95 shrink-0"
             >
-              <span>Continue</span>
-              <ArrowRight className="w-4 h-4" />
+              {submittingDomain ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Registering…</span>
+                </>
+              ) : (
+                <>
+                  <span>{isNewDomain ? 'Register Domain' : 'Continue'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
           </div>
         )}

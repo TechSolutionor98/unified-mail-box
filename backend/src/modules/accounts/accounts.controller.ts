@@ -241,6 +241,27 @@ export class AccountsController {
     }
   }
 
+  public static async requestDomainOnly(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { domain, notes } = req.body || {};
+      if (!domain) {
+        res.status(400).json({ success: false, error: 'Domain is required' });
+        return;
+      }
+
+      const result = await AccountsService.requestDomainOnly(req.user!.id, String(domain), notes);
+      res.status(result.alreadyAssigned ? 200 : 201).json({
+        success: true,
+        message: result.alreadyAssigned
+          ? `${result.domain} is already registered on your account.`
+          : `Domain registration request sent for ${result.domain}!`,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async getMyRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const result = await AccountsService.getUserRequestsWithStats(req.user!.id);
