@@ -501,40 +501,26 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
               </span>
             </div>
 
-            {/* Step 2: Mailbox (hidden when registering a domain-only request) */}
-            {!(isNewDomain || requestedDomainOnly) && (
-              <>
-                <div className="flex-1 h-[1px] bg-slate-200 dark:bg-slate-800 mx-1" />
-                <div className="flex items-center gap-2">
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${
-                    step === 'CONFIGURE_MAILBOX'
-                      ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30 ring-4 ring-indigo-500/10'
-                      : (step === 'CONNECT_DNS' || step === 'SUCCESS' || step === 'REQUEST_SENT')
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                  }`}>
-                    {(step === 'CONNECT_DNS' || step === 'SUCCESS' || step === 'REQUEST_SENT') ? '✓' : '2'}
-                  </span>
-                  <span className={`font-semibold ${step === 'CONFIGURE_MAILBOX' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
-                    Mailbox
-                  </span>
-                </div>
-              </>
-            )}
-
+            {/* Step 2: always shown, so the stepper is always 2 steps.
+                It used to depend on isNewDomain (which changes while the
+                user types), so it flickered 3 steps -> 2 steps as soon as
+                any domain text was entered. The label follows the wizard
+                step, not the typed text, so it never changes while typing:
+                'Request' on Step 1, 'Mailbox' while configuring a mailbox
+                on an existing domain, 'Done' after provisioning, and
+                'Request sent' once the domain request is sent. */}
             <div className="flex-1 h-[1px] bg-slate-200 dark:bg-slate-800 mx-1" />
 
-            {/* Final Step: Done / Request sent */}
             <div className="flex items-center gap-2">
               <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${
-                step === 'SUCCESS' || step === 'REQUEST_SENT' || step === 'CONNECT_DNS'
+                step !== 'SELECT_DOMAIN'
                   ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30 ring-4 ring-indigo-500/10'
                   : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
               }`}>
-                {isNewDomain || requestedDomainOnly ? '2' : '3'}
+                2
               </span>
-              <span className={`font-semibold ${step === 'SUCCESS' || step === 'REQUEST_SENT' || step === 'CONNECT_DNS' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
-                {step === 'REQUEST_SENT' ? 'Request sent' : isNewDomain || requestedDomainOnly ? 'Request' : 'Done'}
+              <span className={`font-semibold ${step !== 'SELECT_DOMAIN' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
+                {step === 'CONFIGURE_MAILBOX' ? 'Mailbox' : step === 'REQUEST_SENT' ? 'Request sent' : (step === 'CONNECT_DNS' || step === 'SUCCESS') ? 'Done' : 'Request'}
               </span>
             </div>
           </div>
