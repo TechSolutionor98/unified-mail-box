@@ -55,9 +55,12 @@ export default function LoginPage() {
       title="Welcome back"
       subtitle="Sign in to manage your domains, mailboxes and storage."
       topLinks={
-        <Link href="/webmail/login" className="btn-ghost px-3 py-2 text-[13px]">
+        /* Plain <a>: webmail lives on the mail subdomain — a Next Link would
+           try a client-side RSC fetch that the hostname middleware redirects
+           cross-origin (console "Failed to fetch RSC payload"). */
+        <a href="/webmail/login" className="btn-ghost px-3 py-2 text-[13px]">
           <Inbox className="w-4 h-4" /> <span className="hidden sm:inline">Webmail</span>
-        </Link>
+        </a>
       }
       footer={
         <div className="space-y-3 text-slate-500 dark:text-slate-400">
@@ -69,9 +72,10 @@ export default function LoginPage() {
           </p>
           <p className="flex items-center gap-1.5 text-[13px]">
             <Shield className="w-3.5 h-3.5" />
-            <Link href="/admin/login" className="hover:text-slate-800 dark:hover:text-slate-200 hover:underline">
+            {/* Plain <a>: admin login lives on the admin subdomain (see note above). */}
+            <a href="/admin/login" className="hover:text-slate-800 dark:hover:text-slate-200 hover:underline">
               Administrator sign in
-            </Link>
+            </a>
           </p>
         </div>
       }
@@ -105,7 +109,8 @@ export default function LoginPage() {
         </div>
       </form>
 
-      <Link
+      {/* Plain <a>: webmail lives on the mail subdomain (see note above). */}
+      <a
         href="/webmail/login"
         className="mt-5 flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 hover:border-brand-300 dark:hover:border-brand-500/40 transition group"
       >
@@ -119,7 +124,7 @@ export default function LoginPage() {
           </span>
         </span>
         <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-brand-600 group-hover:translate-x-0.5 transition" />
-      </Link>
+      </a>
     </AuthShell>
   );
 }
