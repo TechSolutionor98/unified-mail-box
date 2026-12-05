@@ -18,10 +18,17 @@ import { rateLimit } from './middleware/rate-limit.middleware';
 export const createApp = () => {
   const app = express();
 
+  // CORS allows the main client URL plus any extra live origins
+  // (e.g. the mail + admin subdomains) listed in ALLOWED_ORIGINS.
+  const allowedOrigins = [
+    env.CLIENT_URL,
+    ...env.ALLOWED_ORIGINS.split(',').map((o) => o.trim())
+  ].filter(Boolean);
+
   app.use(helmet());
   app.use(
     cors({
-      origin: env.CLIENT_URL,
+      origin: allowedOrigins,
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Reauth-Token']

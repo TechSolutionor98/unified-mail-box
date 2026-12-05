@@ -18,6 +18,9 @@ const envSchema = z.object({
   SUPER_ADMIN_PASSWORD: z.string().default('SuperAdmin@Secure2026!'),
   SUPER_ADMIN_NAME: z.string().default('System Super Admin'),
   CLIENT_URL: z.string().default('http://localhost:3000'),
+  // Extra browser origins allowed by CORS (comma-separated), e.g. the
+  // live subdomains: https://tpanel.techsolutionor.com,https://mail.techsolutionor.com,https://superadminpanel.techsolutionor.com
+  ALLOWED_ORIGINS: z.string().optional().default(''),
   REDIS_HOST: z.string().default('127.0.0.1'),
   REDIS_PORT: z.coerce.number().default(6379),
   REDIS_PASSWORD: z.string().default(''),
