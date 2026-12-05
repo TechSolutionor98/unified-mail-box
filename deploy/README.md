@@ -7,6 +7,7 @@ One Next.js app serves all three hosts; `frontend/src/middleware.ts` routes by h
 | `tpanel.techsolutionor.com` | Main panel — landing, sign in / register, dashboard |
 | `mail.techsolutionor.com` | Webmail only — mail login + inbox |
 | `superadminpanel.techsolutionor.com` | Admin console only |
+| `mailbackend.techsolutionor.com` | Backend API direct — Express on :7070 (health checks, API clients; the frontend uses same-origin `/api` and does not need it) |
 
 ## 1. DNS — point the subdomains at the VPS
 
@@ -18,6 +19,7 @@ Wherever `techsolutionor.com` DNS is managed (registrar / Hostinger / Cloudflare
   - `tpanel` → `<VPS IP>`
   - `mail` → `<VPS IP>`
   - `superadminpanel` → `<VPS IP>`
+  - `mailbackend` → `<VPS IP>` (backend API direct)
 - DNS takes a few minutes to a few hours to propagate. Check with:
   `nslookup tpanel.techsolutionor.com` (should return the VPS IP).
 
@@ -68,8 +70,9 @@ config file itself is installed once):
 sudo cp deploy/nginx.conf /etc/nginx/sites-available/unified-mail-box
 sudo ln -s /etc/nginx/sites-available/unified-mail-box /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d tpanel.techsolutionor.com -d mail.techsolutionor.com -d superadminpanel.techsolutionor.com
+sudo certbot --nginx -d tpanel.techsolutionor.com -d mail.techsolutionor.com -d superadminpanel.techsolutionor.com -d mailbackend.techsolutionor.com
 ```
+(Adding a subdomain later: `sudo certbot --nginx -d mailbackend.techsolutionor.com` — it installs the cert into the matching server block.)
 
 ## 6. Verify
 
@@ -77,4 +80,5 @@ sudo certbot --nginx -d tpanel.techsolutionor.com -d mail.techsolutionor.com -d 
 - `https://mail.techsolutionor.com` — redirects to mail login
 - `https://superadminpanel.techsolutionor.com` — redirects to admin console
 - Backend: `curl http://127.0.0.1:7070/health`
+- Backend direct: `curl https://mailbackend.techsolutionor.com/health`
 - Logs: `pm2 logs unified-mail-backend` / `pm2 logs unified-mail-frontend`
