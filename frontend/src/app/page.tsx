@@ -87,9 +87,6 @@ export default function HomePage() {
                   Mailbox Dashboard
                 </Link>
                 {(user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') && (
-                  {/* Plain <a>: /admin lives on the admin subdomain — a Next Link would
-                      try a client-side RSC fetch that the hostname middleware redirects
-                      cross-origin (console "Failed to fetch RSC payload"). */}
                   <a
                     href="/admin"
                     className="px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition"
@@ -100,7 +97,7 @@ export default function HomePage() {
               </div>
             ) : (
               <div className="flex items-center gap-2 sm:gap-3">
-                {/* Plain <a>: webmail lives on the mail subdomain (see note above). */}
+                {/* Plain <a>: webmail is on the mail subdomain, so a Next Link RSC fetch would fail. */}
                 <a
                   href="/webmail/login"
                   className="px-3 py-1.5 text-xs text-blue-600 dark:text-blue-400 font-bold transition flex items-center gap-1.5 border border-blue-200 dark:border-blue-500/30 rounded-xl bg-blue-50/50 dark:bg-blue-950/30 hover:bg-blue-100"
@@ -114,7 +111,7 @@ export default function HomePage() {
                 >
                   Client Portal
                 </Link>
-                {/* Plain <a>: admin login lives on the admin subdomain (see note above). */}
+                {/* Plain <a>: admin login is on the admin subdomain, so a Next Link RSC fetch would fail. */}
                 <a
                   href="/admin/login"
                   className="px-3 py-1.5 text-xs text-amber-600 dark:text-amber-400/90 hover:text-amber-500 font-bold transition flex items-center gap-1 hidden sm:flex"
@@ -168,7 +165,7 @@ export default function HomePage() {
           >
             Sign In to Dashboard
           </Link>
-          {/* Plain <a>: webmail lives on the mail subdomain (see note above). */}
+          {/* Plain <a>: webmail is on the mail subdomain, so a Next Link RSC fetch would fail. */}
           <a
             href="/webmail/login"
             className="px-6 py-3 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 rounded-xl text-sm font-bold transition flex items-center gap-2 shadow-sm"
