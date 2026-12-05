@@ -76,5 +76,5 @@ sudo certbot --nginx -d tpanel.techsolutionor.com -d mail.techsolutionor.com -d 
 - `https://tpanel.techsolutionor.com` — landing + login/register
 - `https://mail.techsolutionor.com` — redirects to mail login
 - `https://superadminpanel.techsolutionor.com` — redirects to admin console
-- Backend: `curl http://127.0.0.1:5000/health`
+- Backend: `curl http://127.0.0.1:7070/health`
 - Logs: `pm2 logs unified-mail-backend` / `pm2 logs unified-mail-frontend`
