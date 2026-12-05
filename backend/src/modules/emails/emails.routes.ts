@@ -10,6 +10,7 @@ router.post('/send', EmailsController.send);
 router.post('/draft', EmailsController.saveDraft);
 router.get('/', EmailsController.list);
 router.get('/folder-counts', EmailsController.folderCounts);
+router.get('/check-recipient', EmailsController.checkRecipient);
 router.get('/:id', EmailsController.get);
 router.patch('/:id/folder', EmailsController.moveToFolder);
 router.patch('/:id/star', EmailsController.toggleStar);

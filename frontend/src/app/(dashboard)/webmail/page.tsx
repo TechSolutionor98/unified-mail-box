@@ -35,6 +35,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { DomainDnsModal } from '@/components/DomainDnsModal';
 import { RichTextEditor, htmlToPlainText } from '@/components/RichTextEditor';
+import { RecipientCheck } from '@/components/RecipientCheck';
 
 interface ConnectedAccount {
   id: string;
@@ -794,6 +795,8 @@ export default function DedicatedWebmailPage() {
                   placeholder="recipient@example.com"
                   className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm"
                 />
+                {/* Does this recipient email exist / can it receive mail? */}
+                <RecipientCheck emails={composeTo.split(',').map(s => s.trim()).filter(Boolean)} />
               </div>
 
               <div>

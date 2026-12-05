@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Send, Paperclip, ChevronDown, ChevronUp, AlertCircle, CheckCircle2, RefreshCw, Save } from 'lucide-react';
 import { api } from '@/lib/api';
 import { RichTextEditor, htmlToPlainText, textToHtml } from '@/components/RichTextEditor';
+import { RecipientCheck } from '@/components/RecipientCheck';
 
 interface ConnectedAccount {
   id: string;
@@ -221,23 +222,29 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
             </div>
 
             {/* To Recipient */}
-            <div className="flex items-center gap-3 text-xs">
-              <span className="w-14 font-medium text-slate-400">To:</span>
-              <input
-                type="text"
-                required
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-                placeholder="recipient@example.com"
-                className="flex-1 bg-[#090d16] border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 placeholder-slate-600 transition"
-              />
-              <button
-                type="button"
-                onClick={() => setShowCcBcc(!showCcBcc)}
-                className="text-xs text-slate-400 hover:text-white px-2 py-1 rounded transition"
-              >
-                {showCcBcc ? <ChevronUp className="w-3.5 h-3.5" /> : 'Cc/Bcc'}
-              </button>
+            <div>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="w-14 font-medium text-slate-400">To:</span>
+                <input
+                  type="text"
+                  required
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                  placeholder="recipient@example.com"
+                  className="flex-1 bg-[#090d16] border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 placeholder-slate-600 transition"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCcBcc(!showCcBcc)}
+                  className="text-xs text-slate-400 hover:text-white px-2 py-1 rounded transition"
+                >
+                  {showCcBcc ? <ChevronUp className="w-3.5 h-3.5" /> : 'Cc/Bcc'}
+                </button>
+              </div>
+              {/* Does this recipient email exist / can it receive mail? */}
+              <div className="pl-[4.25rem]">
+                <RecipientCheck emails={parseRecipients(to)} />
+              </div>
             </div>
 
             {/* Optional Cc / Bcc */}

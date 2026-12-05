@@ -1,7 +1,16 @@
+import dns from 'dns';
 import { prisma, FolderType, EmailDirection, EmailStatus } from '../../db';
 import { StorageService } from './storage.service';
 import { sanitizeString, safeSnippet, sanitizeStringArray } from '../../utils/sanitize';
 import type { ListEmailsQuery, DraftEmailInput } from '../../types';
+
+export type RecipientCheckStatus = 'internal' | 'valid' | 'no-mx' | 'invalid' | 'unknown';
+
+export interface RecipientCheckResult {
+  email: string;
+  status: RecipientCheckStatus;
+  message: string;
+}
 
 export class EmailsService {
   /**
@@ -58,6 +67,90 @@ export class EmailsService {
 
     return draft;
   }
+
+  /**
+   * Check whether a recipient email address can receive mail, shown while
+   * typing in the compose To field.
+   *
+   * - 'internal': the address is one of the user's own mailboxes.
+   * - 'valid': the domain has mail servers (MX records) — mail can be delivered.
+   * - 'no-mx': the domain exists but has no mail server — delivery will likely fail.
+   * - 'invalid': bad format, or the domain does not exist at all.
+   * - 'unknown': the DNS check timed out / could not be completed.
+   *
+   * NOTE: this is a domain-level check. Only the receiving server knows
+   * whether one specific mailbox name exists, so 'valid' means the domain
+   * accepts mail, not a guarantee for that exact address.
+   */
+  public static async checkRecipient(userId: string, email: string): Promise<RecipientCheckResult> {
+    const normalized = email.trim().toLowerCase();
+    const invalid = (message: string): RecipientCheckResult => ({ email: normalized, status: 'invalid', message });
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized)) {
+      return invalid('Invalid email address format.');
+    }
+
+    const domain = normalized.split('@')[1];
+
+    // 1. One of the user's own mailboxes?
+    const ownAccount = await prisma.emailAccount.findFirst({
+      where: { userId, email: normalized }
+    });
+    if (ownAccount) {
+      return {
+        email: normalized,
+        status: 'internal',
+        message: 'This is one of your own mailboxes on this platform.'
+      };
+    }
+
+    // 2. Does the domain accept mail? (MX records, 5s timeout)
+    const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error('DNS timeout')), ms))
+      ]);
+
+    let timedOut = false;
+    try {
+      const mx = await withTimeout(dns.promises.resolveMx(domain), 5000);
+      if (mx && mx.length > 0) {
+        return {
+          email: normalized,
+          status: 'valid',
+          message: `Mail server found for ${domain} — this email can receive mail.`
+        };
+      }
+    } catch (err: any) {
+      // No MX records (or lookup failed) — fall through to the A-record check.
+      if (err?.message === 'DNS timeout') timedOut = true;
+    }
+
+    try {
+      const aRecords = await withTimeout(dns.promises.resolve4(domain), 5000);
+      if (aRecords && aRecords.length > 0) {
+        return {
+          email: normalized,
+          status: 'no-mx',
+          message: `${domain} exists but has no mail server (MX record) — delivery will likely fail.`
+        };
+      }
+    } catch (err: any) {
+      if (err?.message === 'DNS timeout') timedOut = true;
+      // Domain does not resolve at all.
+    }
+
+    if (timedOut) {
+      return {
+        email: normalized,
+        status: 'unknown',
+        message: 'Could not verify this email right now (DNS check timed out).'
+      };
+    }
+
+    return invalid(`Domain ${domain} does not exist — this email cannot receive mail.`);
+  }
+
   /**
    * List paginated emails for a user and account folder.
    */

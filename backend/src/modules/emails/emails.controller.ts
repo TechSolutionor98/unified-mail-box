@@ -34,6 +34,20 @@ export class EmailsController {
     }
   }
 
+  public static async checkRecipient(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const email = (req.query.email as string | undefined)?.trim();
+      if (!email) {
+        res.status(400).json({ success: false, error: 'email query parameter is required' });
+        return;
+      }
+      const result = await EmailsService.checkRecipient(req.user!.id, email);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const validated = listEmailsQuerySchema.parse(req.query);
