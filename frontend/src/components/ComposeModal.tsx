@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Send, Paperclip, ChevronDown, ChevronUp, AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { X, Send, Paperclip, ChevronDown, ChevronUp, AlertCircle, CheckCircle2, RefreshCw, Save } from 'lucide-react';
 import { api } from '@/lib/api';
+import { RichTextEditor, htmlToPlainText, textToHtml } from '@/components/RichTextEditor';
 
 interface ConnectedAccount {
   id: string;
@@ -19,6 +20,10 @@ interface ComposeModalProps {
   initialTo?: string;
   initialSubject?: string;
   initialBody?: string;
+  /** True when initialBody is already HTML (e.g. reopening a saved draft). */
+  initialBodyIsHtml?: boolean;
+  /** Id of the draft being edited, if any — deleted once the mail is sent. */
+  draftId?: string | null;
   onEmailSent?: () => void;
 }
 
@@ -30,6 +35,8 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   initialTo = '',
   initialSubject = '',
   initialBody = '',
+  initialBodyIsHtml = false,
+  draftId = null,
   onEmailSent
 }) => {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
@@ -41,8 +48,10 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const [body, setBody] = useState(initialBody);
 
   const [sending, setSending] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [successText, setSuccessText] = useState('Message queued and sent successfully!');
 
   useEffect(() => {
     if (defaultAccountId) {
@@ -55,14 +64,20 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   useEffect(() => {
     setTo(initialTo);
     setSubject(initialSubject);
-    setBody(initialBody);
+    // Body is stored as HTML: plain-text replies/forwards are converted,
+    // a reopened draft is already HTML and is used as-is.
+    setBody(initialBodyIsHtml ? initialBody : textToHtml(initialBody));
     if (initialTo || initialSubject) {
       setError(null);
       setSuccess(false);
     }
-  }, [initialTo, initialSubject, initialBody]);
+  }, [initialTo, initialSubject, initialBody, initialBodyIsHtml]);
 
   if (!isOpen) return null;
+
+  // Parse comma-separated emails
+  const parseRecipients = (value: string) =>
+    value.split(',').map((s) => s.trim()).filter(Boolean);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,14 +89,17 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       setError('Please provide at least one recipient email address.');
       return;
     }
+    if (!htmlToPlainText(body)) {
+      setError('Please write a message before sending.');
+      return;
+    }
 
     setSending(true);
     setError(null);
 
-    // Parse comma-separated emails
-    const toRecipients = to.split(',').map((s) => s.trim()).filter(Boolean);
-    const ccRecipients = cc ? cc.split(',').map((s) => s.trim()).filter(Boolean) : [];
-    const bccRecipients = bcc ? bcc.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    const toRecipients = parseRecipients(to);
+    const ccRecipients = parseRecipients(cc);
+    const bccRecipients = parseRecipients(bcc);
 
     try {
       const res = await api.post('/emails/send', {
@@ -90,11 +108,20 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
         cc: ccRecipients.length > 0 ? ccRecipients : undefined,
         bcc: bccRecipients.length > 0 ? bccRecipients : undefined,
         subject: subject || '(No subject)',
-        bodyText: body,
-        bodyHtml: body.replace(/\n/g, '<br/>')
+        bodyText: htmlToPlainText(body),
+        bodyHtml: body
       });
 
       if (res.data?.success) {
+        // A draft that has now been sent should not stay in Drafts.
+        if (draftId) {
+          try {
+            await api.delete(`/emails/${draftId}`);
+          } catch {
+            // Non-fatal: the mail is sent, the old draft can be deleted manually.
+          }
+        }
+        setSuccessText('Message queued and sent successfully!');
         setSuccess(true);
         setTimeout(() => {
           setSuccess(false);
@@ -106,6 +133,41 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       setError(err.response?.data?.error || 'Failed to send email. Please check server logs.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    if (!selectedAccountId) {
+      setError('Please select an email account to save the draft under.');
+      return;
+    }
+    setSavingDraft(true);
+    setError(null);
+
+    try {
+      const res = await api.post('/emails/draft', {
+        accountId: selectedAccountId,
+        to: parseRecipients(to),
+        cc: parseRecipients(cc),
+        bcc: parseRecipients(bcc),
+        subject: subject || '(No subject)',
+        bodyText: htmlToPlainText(body),
+        bodyHtml: body
+      });
+
+      if (res.data?.success) {
+        setSuccessText('Draft saved — find it in the Drafts folder.');
+        setSuccess(true);
+        setTimeout(() => {
+          setSuccess(false);
+          onEmailSent?.();
+          onClose();
+        }, 1000);
+      }
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to save draft. Please try again.');
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -138,7 +200,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
             {success && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Message queued and sent successfully!</span>
+                <span>{successText}</span>
               </div>
             )}
 
@@ -217,15 +279,14 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
               />
             </div>
 
-            {/* Body */}
+            {/* Body — rich text: bold + links */}
             <div>
-              <textarea
-                rows={11}
-                required
+              <RichTextEditor
                 value={body}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={setBody}
                 placeholder="Write your email here..."
-                className="w-full bg-[#090d16] border border-slate-800 rounded-xl p-4 text-xs text-white leading-relaxed focus:outline-none focus:border-indigo-500 placeholder-slate-600 resize-none font-sans transition"
+                disabled={sending || savingDraft}
+                className="bg-[#090d16] text-white"
               />
             </div>
           </div>
@@ -237,6 +298,25 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleSaveDraft}
+                disabled={savingDraft || sending || success || !selectedAccountId}
+                className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
+              >
+                {savingDraft ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    Save Draft
+                  </>
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={onClose}

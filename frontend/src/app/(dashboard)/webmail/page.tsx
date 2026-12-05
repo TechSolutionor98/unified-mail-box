@@ -26,12 +26,15 @@ import {
   Reply,
   Forward,
   HardDrive,
-  Globe
+  Globe,
+  Pencil,
+  Save
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { DomainDnsModal } from '@/components/DomainDnsModal';
+import { RichTextEditor, htmlToPlainText } from '@/components/RichTextEditor';
 
 interface ConnectedAccount {
   id: string;
@@ -87,7 +90,9 @@ export default function DedicatedWebmailPage() {
   const [composeTo, setComposeTo] = useState('');
   const [composeSubject, setComposeSubject] = useState('');
   const [composeBody, setComposeBody] = useState('');
+  const [composeDraftId, setComposeDraftId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
 
   // Notification Banner & Domain DNS Status
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -264,6 +269,11 @@ export default function DedicatedWebmailPage() {
   const handleSendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeAccount) return;
+    if (!htmlToPlainText(composeBody)) {
+      setNotification({ type: 'error', message: 'Please write a message before sending.' });
+      setTimeout(() => setNotification(null), 5000);
+      return;
+    }
     setSending(true);
 
     try {
@@ -271,14 +281,24 @@ export default function DedicatedWebmailPage() {
         accountId: activeAccount.id,
         to: composeTo.split(',').map(s => s.trim()).filter(Boolean),
         subject: composeSubject,
-        bodyText: composeBody,
-        bodyHtml: `<p>${composeBody.replace(/\n/g, '<br/>')}</p>`
+        bodyText: htmlToPlainText(composeBody),
+        bodyHtml: composeBody
       });
+
+      // A draft that has now been sent should not stay in Drafts.
+      if (composeDraftId) {
+        try {
+          await api.delete(`/emails/${composeDraftId}`);
+        } catch {
+          // Non-fatal: the mail is sent, the old draft can be deleted manually.
+        }
+      }
 
       setIsComposeOpen(false);
       setComposeTo('');
       setComposeSubject('');
       setComposeBody('');
+      setComposeDraftId(null);
       setNotification({ type: 'success', message: 'Email sent successfully!' });
       if (selectedFolder === 'SENT') {
         fetchEmails(activeAccount.id, 'SENT');
@@ -292,6 +312,50 @@ export default function DedicatedWebmailPage() {
       setSending(false);
       setTimeout(() => setNotification(null), 5000);
     }
+  };
+
+  const handleSaveDraft = async () => {
+    if (!activeAccount) return;
+    setSavingDraft(true);
+
+    try {
+      await api.post('/emails/draft', {
+        accountId: activeAccount.id,
+        to: composeTo.split(',').map(s => s.trim()).filter(Boolean),
+        subject: composeSubject,
+        bodyText: htmlToPlainText(composeBody),
+        bodyHtml: composeBody
+      });
+
+      setIsComposeOpen(false);
+      setComposeTo('');
+      setComposeSubject('');
+      setComposeBody('');
+      setComposeDraftId(null);
+      setNotification({ type: 'success', message: 'Draft saved — find it in the Drafts folder.' });
+      fetchFolderCounts(activeAccount.id);
+      if (selectedFolder === 'DRAFTS') {
+        fetchEmails(activeAccount.id, 'DRAFTS');
+      }
+    } catch (err: any) {
+      setNotification({
+        type: 'error',
+        message: err.response?.data?.error || 'Failed to save draft.'
+      });
+    } finally {
+      setSavingDraft(false);
+      setTimeout(() => setNotification(null), 5000);
+    }
+  };
+
+  // Reopen a saved draft in the composer (body is already HTML).
+  const handleEditDraft = (email: EmailItem) => {
+    setComposeTo(Array.isArray(email.to) ? email.to.join(', ') : (email.to || ''));
+    setComposeSubject(email.subject || '');
+    setComposeBody(email.bodyHtml || email.bodyText || '');
+    setComposeDraftId(email.id);
+    setSelectedEmail(null);
+    setIsComposeOpen(true);
   };
 
   const handleWebmailLogout = () => {
@@ -450,7 +514,13 @@ export default function DedicatedWebmailPage() {
           <div className="space-y-4">
             {/* Compose Button */}
             <button
-              onClick={() => setIsComposeOpen(true)}
+              onClick={() => {
+                setComposeTo('');
+                setComposeSubject('');
+                setComposeBody('');
+                setComposeDraftId(null);
+                setIsComposeOpen(true);
+              }}
               className="w-full py-2.5 px-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition active:scale-[0.98]"
             >
               <Plus className="w-4 h-4" />
@@ -616,17 +686,29 @@ export default function DedicatedWebmailPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setComposeTo(selectedEmail.from);
-                      setComposeSubject(`Re: ${selectedEmail.subject}`);
-                      setIsComposeOpen(true);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/20 text-xs font-bold hover:bg-indigo-100 flex items-center gap-1.5"
-                  >
-                    <Reply className="w-3.5 h-3.5" />
-                    <span>Reply</span>
-                  </button>
+                  {selectedEmail.folder === 'DRAFTS' ? (
+                    <button
+                      onClick={() => handleEditDraft(selectedEmail)}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit Draft</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setComposeTo(selectedEmail.from);
+                        setComposeSubject(`Re: ${selectedEmail.subject}`);
+                        setComposeBody('');
+                        setComposeDraftId(null);
+                        setIsComposeOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/20 text-xs font-bold hover:bg-indigo-100 flex items-center gap-1.5"
+                    >
+                      <Reply className="w-3.5 h-3.5" />
+                      <span>Reply</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={() => handleMoveToTrash(selectedEmail.id)}
@@ -732,24 +814,44 @@ export default function DedicatedWebmailPage() {
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Message Body
                 </label>
-                <textarea
-                  rows={8}
-                  required
+                <RichTextEditor
                   value={composeBody}
-                  onChange={e => setComposeBody(e.target.value)}
+                  onChange={setComposeBody}
                   placeholder="Write your email message here..."
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm font-sans"
+                  disabled={sending || savingDraft}
+                  className="bg-slate-50 dark:bg-[#070b14] text-slate-900 dark:text-white"
                 />
               </div>
 
               <div className="flex items-center justify-between pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsComposeOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100"
-                >
-                  Discard
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsComposeOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100"
+                  >
+                    Discard
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveDraft}
+                    disabled={savingDraft || sending}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    {savingDraft ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Saving...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Save Draft</span>
+                      </>
+                    )}
+                  </button>
+                </div>
 
                 <button
                   type="submit"

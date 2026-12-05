@@ -46,7 +46,8 @@ import {
   MoreVertical,
   Settings,
   Smartphone,
-  AtSign
+  AtSign,
+  Pencil
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -204,6 +205,8 @@ export default function InboxPage() {
   const [composeTo, setComposeTo] = useState('');
   const [composeSubject, setComposeSubject] = useState('');
   const [composeBody, setComposeBody] = useState('');
+  const [composeDraftId, setComposeDraftId] = useState<string | null>(null);
+  const [composeBodyIsHtml, setComposeBodyIsHtml] = useState(false);
 
   // Notification Banner
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -570,6 +573,8 @@ export default function InboxPage() {
     setComposeTo(email.from);
     setComposeSubject(email.subject.startsWith('Re:') ? email.subject : `Re: ${email.subject}`);
     setComposeBody(`\n\n--- On ${new Date(email.receivedAt).toLocaleString()}, ${email.from} wrote:\n> ${email.bodyText || ''}`);
+    setComposeDraftId(null);
+    setComposeBodyIsHtml(false);
     setIsComposeOpen(true);
   };
 
@@ -577,6 +582,19 @@ export default function InboxPage() {
     setComposeTo('');
     setComposeSubject(email.subject.startsWith('Fwd:') ? email.subject : `Fwd: ${email.subject}`);
     setComposeBody(`\n\n--- Forwarded Message ---\nFrom: ${email.from}\nDate: ${new Date(email.receivedAt).toLocaleString()}\nSubject: ${email.subject}\n\n${email.bodyText || ''}`);
+    setComposeDraftId(null);
+    setComposeBodyIsHtml(false);
+    setIsComposeOpen(true);
+  };
+
+  // Reopen a saved draft in the composer (body is already HTML).
+  const handleEditDraft = (email: EmailItem) => {
+    setComposeTo(Array.isArray(email.to) ? email.to.join(', ') : (email.to || ''));
+    setComposeSubject(email.subject || '');
+    setComposeBody(email.bodyHtml || email.bodyText || '');
+    setComposeDraftId(email.id);
+    setComposeBodyIsHtml(true);
+    setSelectedEmail(null);
     setIsComposeOpen(true);
   };
 
@@ -2046,6 +2064,8 @@ export default function InboxPage() {
                       setComposeTo('');
                       setComposeSubject('');
                       setComposeBody('');
+                      setComposeDraftId(null);
+                      setComposeBodyIsHtml(false);
                       setIsComposeOpen(true);
                     }}
                     className="w-full py-2.5 px-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-md shadow-indigo-500/25 active:scale-[0.98]"
@@ -2172,18 +2192,29 @@ export default function InboxPage() {
                         >
                           <ArrowLeft className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => handleReply(selectedEmail)}
-                          className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1.5"
-                        >
-                          <CornerUpLeft className="w-3.5 h-3.5 text-indigo-500" /> Reply
-                        </button>
-                        <button
-                          onClick={() => handleForward(selectedEmail)}
-                          className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1.5"
-                        >
-                          <CornerUpRight className="w-3.5 h-3.5 text-indigo-500" /> Forward
-                        </button>
+                        {selectedEmail.folder === 'DRAFTS' ? (
+                          <button
+                            onClick={() => handleEditDraft(selectedEmail)}
+                            className="px-2.5 py-1 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg flex items-center gap-1.5"
+                          >
+                            <Pencil className="w-3.5 h-3.5" /> Edit Draft
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => handleReply(selectedEmail)}
+                              className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1.5"
+                            >
+                              <CornerUpLeft className="w-3.5 h-3.5 text-indigo-500" /> Reply
+                            </button>
+                            <button
+                              onClick={() => handleForward(selectedEmail)}
+                              className="px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg flex items-center gap-1.5"
+                            >
+                              <CornerUpRight className="w-3.5 h-3.5 text-indigo-500" /> Forward
+                            </button>
+                          </>
+                        )}
                         <button
                           onClick={() => handleDeleteEmail(selectedEmail.id)}
                           className="p-1.5 text-slate-500 hover:text-red-600 rounded-lg"
@@ -2336,12 +2367,18 @@ export default function InboxPage() {
 
       <ComposeModal
         isOpen={isComposeOpen}
-        onClose={() => setIsComposeOpen(false)}
+        onClose={() => {
+          setIsComposeOpen(false);
+          setComposeDraftId(null);
+          setComposeBodyIsHtml(false);
+        }}
         accounts={accounts.filter((a) => a.status === 'ACTIVE') as any}
         defaultAccountId={activeAccount?.status === 'ACTIVE' ? selectedAccountId : undefined}
         initialTo={composeTo}
         initialSubject={composeSubject}
         initialBody={composeBody}
+        initialBodyIsHtml={composeBodyIsHtml}
+        draftId={composeDraftId}
         onEmailSent={() => {
           if (selectedAccountId) {
             fetchFolderCounts(selectedAccountId);

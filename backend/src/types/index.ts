@@ -120,6 +120,23 @@ export const sendEmailSchema = z.object({
 });
 export type SendEmailInput = z.infer<typeof sendEmailSchema>;
 
+// Drafts may be saved before the recipient is typed or finished, so
+// recipient values are plain strings here (not validated as emails),
+// unlike sendEmailSchema.
+export const draftEmailSchema = z.object({
+  accountId: z.string().uuid('Invalid account ID'),
+  to: z.union([z.string(), z.array(z.string())]).optional().transform((val) =>
+    (Array.isArray(val) ? val : val ? [val] : []).map((s) => s.trim()).filter(Boolean)),
+  cc: z.union([z.string(), z.array(z.string())]).optional().transform((val) =>
+    (Array.isArray(val) ? val : val ? [val] : []).map((s) => s.trim()).filter(Boolean)),
+  bcc: z.union([z.string(), z.array(z.string())]).optional().transform((val) =>
+    (Array.isArray(val) ? val : val ? [val] : []).map((s) => s.trim()).filter(Boolean)),
+  subject: z.string().default('(No Subject)'),
+  bodyText: z.string().optional().default(''),
+  bodyHtml: z.string().optional().default('')
+});
+export type DraftEmailInput = z.infer<typeof draftEmailSchema>;
+
 export const listEmailsQuerySchema = z.object({
   accountId: z.string().uuid(),
   folder: z.enum(['INBOX', 'SENT', 'DRAFTS', 'TRASH', 'ARCHIVE', 'SPAM']).default('INBOX'),

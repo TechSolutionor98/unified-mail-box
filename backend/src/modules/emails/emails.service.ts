@@ -1,8 +1,63 @@
-import { prisma, FolderType } from '../../db';
+import { prisma, FolderType, EmailDirection, EmailStatus } from '../../db';
 import { StorageService } from './storage.service';
-import type { ListEmailsQuery } from '../../types';
+import { sanitizeString, safeSnippet, sanitizeStringArray } from '../../utils/sanitize';
+import type { ListEmailsQuery, DraftEmailInput } from '../../types';
 
 export class EmailsService {
+  /**
+   * Save a compose draft without sending it. The row lives in the DRAFTS
+   * folder so it shows up under Drafts and can be reopened for editing.
+   * NOTE: status QUEUED here only means "not sent yet" — no send job is
+   * enqueued for a draft, so it is never transmitted on its own.
+   */
+  public static async saveDraft(userId: string, input: DraftEmailInput) {
+    const account = await prisma.emailAccount.findFirst({
+      where: { id: input.accountId, userId }
+    });
+
+    if (!account) {
+      const err = new Error('Email account not found or access denied');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+
+    const domain = account.email.split('@')[1] || 'emailhub.local';
+    const messageId = `<draft.${Date.now()}.${Math.random().toString(36).substring(2, 10)}@${domain}>`;
+    const fromString = sanitizeString(account.displayName
+      ? `"${account.displayName}" <${account.email}>`
+      : account.email);
+    const subjectClean = sanitizeString(input.subject || '(No Subject)');
+    const bodyTextClean = sanitizeString(input.bodyText || '');
+    const bodyHtmlClean = sanitizeString(input.bodyHtml || input.bodyText || '');
+    const snippetClean = safeSnippet(bodyTextClean || subjectClean, 150);
+    const estimatedSizeBytes =
+      Buffer.byteLength(bodyHtmlClean || bodyTextClean || '', 'utf8') +
+      Buffer.byteLength(subjectClean, 'utf8') + 1024;
+
+    const draft = await prisma.email.create({
+      data: {
+        accountId: account.id,
+        messageId,
+        from: fromString,
+        to: sanitizeStringArray(input.to || []),
+        cc: sanitizeStringArray(input.cc || []),
+        bcc: sanitizeStringArray(input.bcc || []),
+        subject: subjectClean,
+        bodyText: bodyTextClean,
+        bodyHtml: bodyHtmlClean,
+        snippet: snippetClean,
+        direction: EmailDirection.OUTBOUND,
+        status: EmailStatus.QUEUED,
+        folder: FolderType.DRAFTS,
+        isRead: true,
+        sizeBytes: estimatedSizeBytes
+      }
+    });
+
+    await StorageService.incrementAccountStorage(account.id, estimatedSizeBytes);
+
+    return draft;
+  }
   /**
    * List paginated emails for a user and account folder.
    */

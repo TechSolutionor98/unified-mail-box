@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import { sendEmailSchema, listEmailsQuerySchema } from '../../types';
+import { sendEmailSchema, listEmailsQuerySchema, draftEmailSchema } from '../../types';
 import { EmailSenderService } from './email-sender.service';
 import { EmailsService } from './emails.service';
 import { SyncService } from './sync.service';
@@ -14,6 +14,20 @@ export class EmailsController {
         success: true,
         message: 'Email queued for transmission',
         data: email
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async saveDraft(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const validated = draftEmailSchema.parse(req.body);
+      const draft = await EmailsService.saveDraft(req.user!.id, validated);
+      res.status(201).json({
+        success: true,
+        message: 'Draft saved',
+        data: draft
       });
     } catch (error) {
       next(error);
