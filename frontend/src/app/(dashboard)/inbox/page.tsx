@@ -583,8 +583,30 @@ export default function InboxPage() {
     }
   };
 
+  // Show just the display name in the list ("Hostinger"), not the raw
+  // "Hostinger" <team@email.hostinger.com> address string.
+  const formatSender = (from: string) => {
+    if (!from) return '';
+    const quoted = from.match(/"([^"]+)"\s*</);
+    if (quoted) return quoted[1].trim();
+    const named = from.match(/^([^<]+)</);
+    if (named) return named[1].trim().replace(/"/g, '');
+    const bracketed = from.match(/<([^>]+)>/);
+    if (bracketed) return bracketed[1].split('@')[0];
+    if (from.includes('@')) return from.split('@')[0];
+    return from;
+  };
+
+  // Bare email address out of a display-name address, for the To field.
+  const extractEmail = (from: string) => {
+    if (!from) return '';
+    const bracketed = from.match(/<([^>]+)>/);
+    if (bracketed) return bracketed[1].trim();
+    return from.trim();
+  };
+
   const handleReply = (email: EmailItem) => {
-    setComposeTo(email.from);
+    setComposeTo(extractEmail(email.from));
     setComposeSubject(email.subject.startsWith('Re:') ? email.subject : `Re: ${email.subject}`);
     setComposeBody(`\n\n--- On ${new Date(email.receivedAt).toLocaleString()}, ${email.from} wrote:\n> ${email.bodyText || ''}`);
     setComposeDraftId(null);
@@ -2161,21 +2183,22 @@ export default function InboxPage() {
                       No emails found in {selectedFolder}.
                     </div>
                   ) : (
-                    emails.map((item) => (
+                    emails.map((item, index) => (
                       <div
                         key={item.id}
                         onClick={() => handleSelectEmail(item)}
-                        className={`p-3.5 cursor-pointer transition ${
+                        className={`animate-list-in p-3.5 cursor-pointer transition ${
                           selectedEmail?.id === item.id
                             ? 'bg-indigo-50/80 dark:bg-indigo-600/15 border-l-4 border-l-indigo-600'
                             : !item.isRead
                             ? 'bg-white dark:bg-[#0c121e] font-bold'
                             : 'hover:bg-slate-100/60 dark:hover:bg-slate-800/40 text-slate-600 dark:text-slate-400'
                         }`}
+                        style={{ animationDelay: `${Math.min(index * 30, 300)}ms` }}
                       >
                         <div className="flex items-start justify-between gap-2 mb-1">
                           <span className="text-xs truncate font-bold text-slate-900 dark:text-white">
-                            {item.from.replace(/<.*?>/, '').replace(/"/g, '') || item.from}
+                            {formatSender(item.from)}
                           </span>
                           <span className="text-[10px] text-slate-400 font-mono">
                             {new Date(item.receivedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}

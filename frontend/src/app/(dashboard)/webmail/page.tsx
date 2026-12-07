@@ -329,8 +329,30 @@ export default function DedicatedWebmailPage() {
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   };
 
+  // Show just the display name in the list ("Hostinger"), not the raw
+  // "Hostinger" <team@email.hostinger.com> address string.
+  const formatSender = (from: string) => {
+    if (!from) return '';
+    const quoted = from.match(/"([^"]+)"\s*</);
+    if (quoted) return quoted[1].trim();
+    const named = from.match(/^([^<]+)</);
+    if (named) return named[1].trim().replace(/"/g, '');
+    const bracketed = from.match(/<([^>]+)>/);
+    if (bracketed) return bracketed[1].split('@')[0];
+    if (from.includes('@')) return from.split('@')[0];
+    return from;
+  };
+
+  // Bare email address out of a display-name address, for the To field.
+  const extractEmail = (from: string) => {
+    if (!from) return '';
+    const bracketed = from.match(/<([^>]+)>/);
+    if (bracketed) return bracketed[1].trim();
+    return from.trim();
+  };
+
   const handleReply = (email: EmailItem) => {
-    setComposeTo(email.from);
+    setComposeTo(extractEmail(email.from));
     setComposeSubject(email.subject.startsWith('Re:') ? email.subject : `Re: ${email.subject}`);
     setComposeBody('');
     setComposeDraftId(null);
@@ -742,7 +764,7 @@ export default function DedicatedWebmailPage() {
                 No messages found in {selectedFolder.toLowerCase()}.
               </div>
             ) : (
-              emails.map(email => {
+              emails.map((email, index) => {
                 const isSelected = selectedEmail?.id === email.id;
                 const isChecked = selectedIds.has(email.id);
                 return (
@@ -755,13 +777,14 @@ export default function DedicatedWebmailPage() {
                         handleToggleRead(email.id, false);
                       }
                     }}
-                    className={`flex items-center gap-2 px-3 py-2.5 cursor-pointer transition border-b border-slate-100 dark:border-slate-800/60 ${
+                    className={`animate-list-in flex items-center gap-2 px-3 py-2.5 cursor-pointer transition border-b border-slate-100 dark:border-slate-800/60 ${
                       isSelected
                         ? 'bg-indigo-50 dark:bg-indigo-600/15'
                         : !email.isRead
                         ? 'bg-white dark:bg-[#0e1524]'
                         : 'hover:bg-slate-100/60 dark:hover:bg-slate-900/40'
                     }`}
+                    style={{ animationDelay: `${Math.min(index * 30, 300)}ms` }}
                   >
                     <input
                       type="checkbox"
@@ -789,7 +812,7 @@ export default function DedicatedWebmailPage() {
                       <Star className={`w-4 h-4 ${email.isStarred ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}`} />
                     </button>
                     <span className={`w-28 sm:w-44 lg:w-56 shrink-0 truncate text-xs ${!email.isRead ? 'font-extrabold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>
-                      {email.from}
+                      {formatSender(email.from)}
                     </span>
                     <span className={`flex-1 min-w-0 truncate text-xs ${!email.isRead ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}`}>
                       {email.subject || '(No Subject)'}
@@ -807,7 +830,7 @@ export default function DedicatedWebmailPage() {
         {/* EMAIL READING PANE */}
         <main className={`flex-1 flex-col bg-white dark:bg-[#0c121e] overflow-hidden ${selectedEmail ? 'flex' : 'hidden'}`}>
           {selectedEmail && (
-            <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <div key={selectedEmail.id} className="animate-list-in flex-1 flex flex-col h-full overflow-hidden">
               {/* Reader Header Actions */}
               <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-[#070b14] shrink-0">
                 <div className="flex items-center gap-1">
