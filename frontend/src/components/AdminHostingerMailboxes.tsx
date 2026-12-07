@@ -78,8 +78,8 @@ const statusBadge = (status: string) =>
   status === 'active'
     ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/30'
     : status === 'pending_setup'
-    ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
-    : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/30';
+      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30'
+      : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/30';
 
 const userLabel = (u: SimpleUser) => (u.name ? `${u.name} (${u.email})` : u.email);
 
@@ -220,9 +220,9 @@ export const AdminHostingerMailboxes: React.FC = () => {
           <span className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
             <Mail className="w-4 h-4 text-indigo-500" /> {overview?.totals.mailboxes ?? 0} mailboxes
           </span>
-          {(overview?.totals.unlinkedMailboxes ?? 0) > 0 && (
+          {/* {(overview?.totals.unlinkedMailboxes ?? 0) > 0 && (
             <span className="text-amber-600 dark:text-amber-400 font-bold">{overview?.totals.unlinkedMailboxes} not linked to any user</span>
-          )}
+          )} */}
         </div>
         <div className="flex items-center gap-2">
           <div className="relative flex-1 sm:w-64">
@@ -247,11 +247,10 @@ export const AdminHostingerMailboxes: React.FC = () => {
 
       {feedback && (
         <div
-          className={`p-3 rounded-xl text-xs flex items-start gap-2 border ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
-              : 'bg-red-50 text-red-800 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/30'
-          }`}
+          className={`p-3 rounded-xl text-xs flex items-start gap-2 border ${feedback.type === 'success'
+            ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
+            : 'bg-red-50 text-red-800 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/30'
+            }`}
         >
           {feedback.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
           <span className="flex-1">{feedback.message}</span>
