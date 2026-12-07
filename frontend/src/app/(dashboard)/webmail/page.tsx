@@ -685,7 +685,7 @@ export default function DedicatedWebmailPage() {
         </aside>
 
         {/* EMAIL LIST COLUMN */}
-        <section className={`border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 bg-slate-50/50 dark:bg-[#0b101b] ${selectedEmail ? 'hidden md:flex md:w-80 lg:w-96' : 'w-full md:w-80 lg:w-96'}`}>
+        <section className={`border-r border-slate-200 dark:border-slate-800 flex flex-col bg-slate-50/50 dark:bg-[#0b101b] ${selectedEmail ? 'hidden' : 'w-full flex-1'}`}>
           {/* Search Box */}
           <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e]">
             <div className="relative">
@@ -788,7 +788,7 @@ export default function DedicatedWebmailPage() {
                     >
                       <Star className={`w-4 h-4 ${email.isStarred ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}`} />
                     </button>
-                    <span className={`w-24 lg:w-32 shrink-0 truncate text-xs ${!email.isRead ? 'font-extrabold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>
+                    <span className={`w-28 sm:w-44 lg:w-56 shrink-0 truncate text-xs ${!email.isRead ? 'font-extrabold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>
                       {email.from}
                     </span>
                     <span className={`flex-1 min-w-0 truncate text-xs ${!email.isRead ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}`}>
@@ -805,13 +805,8 @@ export default function DedicatedWebmailPage() {
         </section>
 
         {/* EMAIL READING PANE */}
-        <main className={`flex-1 flex flex-col bg-white dark:bg-[#0c121e] overflow-hidden ${!selectedEmail ? 'hidden md:flex items-center justify-center' : ''}`}>
-          {!selectedEmail ? (
-            <div className="text-center p-8 text-slate-400 space-y-2">
-              <Mail className="w-12 h-12 mx-auto stroke-[1.2] text-slate-300 dark:text-slate-600" />
-              <p className="text-sm font-semibold">Select an email to read its contents</p>
-            </div>
-          ) : (
+        <main className={`flex-1 flex-col bg-white dark:bg-[#0c121e] overflow-hidden ${selectedEmail ? 'flex' : 'hidden'}`}>
+          {selectedEmail && (
             <div className="flex-1 flex flex-col h-full overflow-hidden">
               {/* Reader Header Actions */}
               <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-[#070b14] shrink-0">
