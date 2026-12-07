@@ -115,6 +115,51 @@
   animation: ui-enter 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Hero entrance: text rises in one line at a time under the 3D background. */
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-hero-rise {
+  animation: hero-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Scroll reveal: fades content up once when it enters the viewport. */
+.reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Page entrance: gentle fade for app and auth pages. Opacity only, and
+   the animation does not persist after it ends, so fixed modals and
+   dropdowns inside the page are never affected. */
+@keyframes page-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-page-fade {
+  animation: page-fade 0.45s ease-out backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

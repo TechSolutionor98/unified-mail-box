@@ -6,6 +6,7 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "postinstall": "prisma generate",
     "worker": "tsx watch src/worker/worker.ts",
     "build": "tsc",
     "start": "node dist/server.js",

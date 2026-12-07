@@ -483,7 +483,7 @@ export default function DedicatedWebmailPage() {
   const usagePercent = quotaGB > 0 ? Math.min(100, Math.round((usedGB / quotaGB) * 100)) : 0;
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-50 dark:bg-[#070a13] text-slate-900 dark:text-white overflow-hidden transition-colors duration-200">
+    <div className="animate-page-fade h-screen w-screen flex flex-col bg-slate-50 dark:bg-[#070a13] text-slate-900 dark:text-white overflow-hidden transition-colors duration-200">
       {/* 1. TOP NAV BAR */}
       <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0c121e]/95 backdrop-blur px-4 sm:px-6 flex items-center justify-between shrink-0 z-30">
         <div className="flex items-center gap-3">

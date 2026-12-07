@@ -763,7 +763,7 @@ export default function InboxPage() {
   const primaryDomain = selectedDomainView || userDomains[0] || '';
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-slate-50 dark:bg-[#070a13] text-slate-800 dark:text-slate-100 overflow-hidden font-sans select-none transition-colors duration-200">
+    <div className="animate-page-fade flex flex-col h-screen w-screen bg-slate-50 dark:bg-[#070a13] text-slate-800 dark:text-slate-100 overflow-hidden font-sans select-none transition-colors duration-200">
       {/* GLOBAL NAVBAR */}
       <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0a0e17]/95 backdrop-blur-md px-4 sm:px-8 flex items-center justify-between shrink-0 z-30 shadow-sm">
         <div className="flex items-center gap-3">

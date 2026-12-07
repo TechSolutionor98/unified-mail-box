@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
+import ThreeHero from '@/components/ThreeHero';
+import Reveal from '@/components/Reveal';
 
 export default function HomePage() {
   const { user } = useAuth();
@@ -37,6 +39,9 @@ export default function HomePage() {
     <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-[#070a13] text-slate-900 dark:text-slate-100 ambient-mesh relative overflow-hidden transition-colors duration-200">
       {/* Top Floating Glow Halo */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-gradient-to-b from-indigo-500/15 via-purple-500/5 to-transparent rounded-full blur-3xl pointer-events-none" />
+
+      {/* Three.js animated hero background: floating envelopes, rings, particles */}
+      <ThreeHero />
 
       {/* Navigation Header */}
       <header className="border-b border-slate-200 dark:border-white/[0.06] bg-white/80 dark:bg-[#070a13]/80 backdrop-blur-xl sticky top-0 z-50 shadow-sm">
@@ -133,26 +138,26 @@ export default function HomePage() {
       {/* Hero Section */}
       <main className="flex-1 max-w-7xl mx-auto px-6 pt-16 pb-24 flex flex-col items-center justify-center text-center relative z-10">
         {/* Pill Tag */}
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/25 text-indigo-700 dark:text-indigo-300 text-xs font-bold mb-6 shadow-sm">
+        <div className="animate-hero-rise inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/25 text-indigo-700 dark:text-indigo-300 text-xs font-bold mb-6 shadow-sm" style={{ animationDelay: '0.05s' }}>
           <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
           <span>Enterprise Domain Email &amp; Storage Allotment Portal</span>
         </div>
 
         {/* Hero Title */}
-        <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight max-w-4xl text-slate-950 dark:text-white leading-[1.1]">
+        <h1 className="animate-hero-rise text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight max-w-4xl text-slate-950 dark:text-white leading-[1.1]" style={{ animationDelay: '0.15s' }}>
           One unified portal for all your{' '}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 dark:from-indigo-400 dark:via-sky-300 dark:to-indigo-300">
             domain emails &amp; storage
           </span>
         </h1>
 
-        <p className="mt-6 text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed font-medium">
+        <p className="animate-hero-rise mt-6 text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed font-medium" style={{ animationDelay: '0.25s' }}>
           Request custom business emails with 1 GB default storage, allocate quotas across your mailboxes,
           let administrators configure DNS routing automatically, and access webmail anytime without server connection errors.
         </p>
 
         {/* CTA Cluster */}
-        <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
+        <div className="animate-hero-rise mt-9 flex flex-wrap items-center justify-center gap-3.5" style={{ animationDelay: '0.35s' }}>
           <Link
             href="/register"
             className="px-7 py-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white rounded-xl text-sm font-bold transition flex items-center gap-2 shadow-xl shadow-indigo-600/30 active:scale-95"
@@ -176,7 +181,8 @@ export default function HomePage() {
         </div>
 
         {/* LIVE UI MOCKUP PREVIEW CARD (REDESIGNED FOR MAILBOX & STORAGE DASHBOARD) */}
-        <div className="mt-16 w-full max-w-5xl rounded-3xl p-1 bg-gradient-to-b from-indigo-500/30 via-slate-300/40 dark:via-slate-800/40 to-slate-200 dark:to-slate-900/60 shadow-2xl">
+        <Reveal className="mt-16 w-full max-w-5xl" delay={100}>
+          <div className="rounded-3xl p-1 bg-gradient-to-b from-indigo-500/30 via-slate-300/40 dark:via-slate-800/40 to-slate-200 dark:to-slate-900/60 shadow-2xl">
           <div className="rounded-[22px] bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-white/[0.08] overflow-hidden text-left flex flex-col shadow-inner">
             {/* Mock Window Top Bar */}
             <div className="h-11 bg-slate-100 dark:bg-[#090d16] px-4 flex items-center justify-between border-b border-slate-200 dark:border-white/[0.06]">
@@ -370,11 +376,13 @@ export default function HomePage() {
               <span className="hidden sm:inline">Zero Server Timeout Errors &bull; Asynchronous DNS Routing Gateway</span>
             </div>
           </div>
-        </div>
+          </div>
+        </Reveal>
 
         {/* Feature Cards Grid */}
         <div className="mt-20 grid grid-cols-1 md:grid-cols-3 gap-5 text-left w-full max-w-5xl">
-          <div className="p-6 rounded-2xl bg-white dark:bg-[#0e1524]/80 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/40 transition duration-200 shadow-sm group">
+          <Reveal delay={0} className="h-full">
+          <div className="p-6 h-full rounded-2xl bg-white dark:bg-[#0e1524]/80 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/40 transition duration-200 shadow-sm group">
             <div className="w-11 h-11 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
               <HardDrive className="w-5 h-5" />
             </div>
@@ -383,8 +391,10 @@ export default function HomePage() {
               Every email mailbox receives 1 GB default storage upon creation. Administrators can allot up to 100 GB per client account, and users can reallocate quotas per mailbox anytime.
             </p>
           </div>
+          </Reveal>
 
-          <div className="p-6 rounded-2xl bg-white dark:bg-[#0e1524]/80 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition duration-200 shadow-sm group">
+          <Reveal delay={100} className="h-full">
+          <div className="p-6 h-full rounded-2xl bg-white dark:bg-[#0e1524]/80 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition duration-200 shadow-sm group">
             <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
               <Server className="w-5 h-5" />
             </div>
@@ -393,8 +403,10 @@ export default function HomePage() {
               No technical setup errors for users. Simply submit your email request and mailbox password. Administrators configure MX, SPF, and DKIM routing directly in the Super Admin Console.
             </p>
           </div>
+          </Reveal>
 
-          <div className="p-6 rounded-2xl bg-white dark:bg-[#0e1524]/80 border border-slate-200 dark:border-slate-800 hover:border-amber-500/40 transition duration-200 shadow-sm group">
+          <Reveal delay={200} className="h-full">
+          <div className="p-6 h-full rounded-2xl bg-white dark:bg-[#0e1524]/80 border border-slate-200 dark:border-slate-800 hover:border-amber-500/40 transition duration-200 shadow-sm group">
             <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
               <Shield className="w-5 h-5" />
             </div>
@@ -403,13 +415,16 @@ export default function HomePage() {
               Every password and credential is cryptographically encrypted at rest with AES-256-GCM. Isolated administrative portal (`/admin/login`) with role-based access control and live audit tracking.
             </p>
           </div>
+          </Reveal>
         </div>
       </main>
 
       {/* Footer */}
+      <Reveal>
       <footer className="border-t border-slate-200 dark:border-white/[0.06] py-6 text-center text-xs text-slate-500 relative z-10">
         Unified Mail Enterprise Hub &copy; 2026. High-Craft Architecture.
       </footer>
+      </Reveal>
     </div>
   );
 }

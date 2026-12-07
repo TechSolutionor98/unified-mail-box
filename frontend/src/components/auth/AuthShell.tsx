@@ -43,7 +43,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({ variant, icon: Icon, eyebr
   const copy = PANEL_COPY[variant];
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] bg-slate-50 dark:bg-[#070a13]">
+    <div className="animate-page-fade min-h-screen grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] bg-slate-50 dark:bg-[#070a13]">
       {/* Brand panel (large screens) */}
       <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[#0b1020] text-white p-12">
         <div className="absolute inset-0 bg-grid opacity-60 pointer-events-none" />
