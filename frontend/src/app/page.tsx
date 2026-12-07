@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
+import ThreeHero from '@/components/ThreeHero';
 
 export default function HomePage() {
   const { user } = useAuth();
@@ -37,6 +38,9 @@ export default function HomePage() {
     <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-[#070a13] text-slate-900 dark:text-slate-100 ambient-mesh relative overflow-hidden transition-colors duration-200">
       {/* Top Floating Glow Halo */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-gradient-to-b from-indigo-500/15 via-purple-500/5 to-transparent rounded-full blur-3xl pointer-events-none" />
+
+      {/* Three.js animated hero background: floating envelopes, rings, particles */}
+      <ThreeHero />
 
       {/* Navigation Header */}
       <header className="border-b border-slate-200 dark:border-white/[0.06] bg-white/80 dark:bg-[#070a13]/80 backdrop-blur-xl sticky top-0 z-50 shadow-sm">
@@ -133,26 +137,26 @@ export default function HomePage() {
       {/* Hero Section */}
       <main className="flex-1 max-w-7xl mx-auto px-6 pt-16 pb-24 flex flex-col items-center justify-center text-center relative z-10">
         {/* Pill Tag */}
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/25 text-indigo-700 dark:text-indigo-300 text-xs font-bold mb-6 shadow-sm">
+        <div className="animate-hero-rise inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/25 text-indigo-700 dark:text-indigo-300 text-xs font-bold mb-6 shadow-sm" style={{ animationDelay: '0.05s' }}>
           <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
           <span>Enterprise Domain Email &amp; Storage Allotment Portal</span>
         </div>
 
         {/* Hero Title */}
-        <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight max-w-4xl text-slate-950 dark:text-white leading-[1.1]">
+        <h1 className="animate-hero-rise text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight max-w-4xl text-slate-950 dark:text-white leading-[1.1]" style={{ animationDelay: '0.15s' }}>
           One unified portal for all your{' '}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 dark:from-indigo-400 dark:via-sky-300 dark:to-indigo-300">
             domain emails &amp; storage
           </span>
         </h1>
 
-        <p className="mt-6 text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed font-medium">
+        <p className="animate-hero-rise mt-6 text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed font-medium" style={{ animationDelay: '0.25s' }}>
           Request custom business emails with 1 GB default storage, allocate quotas across your mailboxes,
           let administrators configure DNS routing automatically, and access webmail anytime without server connection errors.
         </p>
 
         {/* CTA Cluster */}
-        <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
+        <div className="animate-hero-rise mt-9 flex flex-wrap items-center justify-center gap-3.5" style={{ animationDelay: '0.35s' }}>
           <Link
             href="/register"
             className="px-7 py-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white rounded-xl text-sm font-bold transition flex items-center gap-2 shadow-xl shadow-indigo-600/30 active:scale-95"
