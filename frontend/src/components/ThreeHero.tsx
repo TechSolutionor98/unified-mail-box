@@ -11,12 +11,13 @@ import * as THREE from 'three';
  * Sits behind the hero content (absolute, pointer-events none) and
  * fades out towards the bottom of the hero.
  *
- * Performance guards: pixel ratio capped at 2, fewer objects on small
- * screens, animation pauses when the tab is hidden or the hero is
- * scrolled out of view, a single static frame when the user prefers
- * reduced motion, and full cleanup (renderer, geometries, materials)
- * on unmount. No react-three-fiber: plain `three` keeps the bundle
- * to one dependency.
+ * Performance guards: pixel ratio capped at 1.75, delta-time motion
+ * (clamped) so the animation stays smooth at any frame rate with no
+ * jumps after a stall, fewer objects on small screens, animation pauses
+ * when the tab is hidden or the hero is scrolled out of view, a single
+ * static frame when the user prefers reduced motion, and full cleanup
+ * (renderer, geometries, materials) on unmount. No react-three-fiber:
+ * plain `three` keeps the bundle to one dependency.
  */
 export default function ThreeHero() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -30,8 +31,8 @@ export default function ThreeHero() {
     const particleCount = isMobile ? 120 : 240;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
@@ -145,19 +146,23 @@ export default function ThreeHero() {
     let inView = true;
 
     const renderFrame = () => {
-      const t = clock.getElapsedTime();
+      // Delta time (clamped) keeps motion smooth at any frame rate and
+      // prevents a jump after the tab was hidden or the frame stalled.
+      const delta = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
       for (const env of envelopes) {
         env.group.position.y = env.baseY + Math.sin(t * 0.5 + env.phase) * 0.25;
-        env.group.rotation.x += env.rotSpeedX * 0.016;
-        env.group.rotation.y += env.rotSpeedY * 0.016;
+        env.group.rotation.x += env.rotSpeedX * delta;
+        env.group.rotation.y += env.rotSpeedY * delta;
       }
       for (const ring of rings) {
-        ring.rotation.x += 0.0015;
-        ring.rotation.y += 0.002;
+        ring.rotation.x += 0.09 * delta;
+        ring.rotation.y += 0.12 * delta;
       }
       particles.rotation.y = t * 0.02;
-      camera.position.x += (mouse.x * 0.6 - camera.position.x) * 0.03;
-      camera.position.y += (-mouse.y * 0.4 - camera.position.y) * 0.03;
+      const damp = 1 - Math.exp(-3 * delta);
+      camera.position.x += (mouse.x * 0.6 - camera.position.x) * damp;
+      camera.position.y += (-mouse.y * 0.4 - camera.position.y) * damp;
       camera.lookAt(0, 0, 0);
       renderer.render(scene, camera);
     };
