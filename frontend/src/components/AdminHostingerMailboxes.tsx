@@ -295,7 +295,7 @@ export const AdminHostingerMailboxes: React.FC = () => {
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${statusBadge(d.orderStatus)}`}>
                       {d.orderStatus.replace('_', ' ')}
                     </span>
-                    {d.planName && <span className="text-[11px] text-slate-500">{d.planName}{d.isTrial ? ' · trial' : ''}</span>}
+                    {/* {d.planName && <span className="text-[11px] text-slate-500">{d.planName}{d.isTrial ? ' · trial' : ''}</span>} */}
                     <span className="text-[11px] text-slate-400">· {d.mailboxes.length} mailbox{d.mailboxes.length === 1 ? '' : 'es'}</span>
                     {d.expiresAt && (
                       <span className="text-[11px] text-slate-400">· expires {new Date(d.expiresAt).toLocaleDateString()}</span>
