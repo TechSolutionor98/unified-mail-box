@@ -28,13 +28,15 @@ import {
   HardDrive,
   Globe,
   Pencil,
-  Save
+  Save,
+  Archive,
+  MoreVertical
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { DomainDnsModal } from '@/components/DomainDnsModal';
-import { RichTextEditor, htmlToPlainText } from '@/components/RichTextEditor';
+import { RichTextEditor, htmlToPlainText, textToHtml } from '@/components/RichTextEditor';
 import { RecipientCheck } from '@/components/RecipientCheck';
 
 interface ConnectedAccount {
@@ -82,6 +84,8 @@ export default function DedicatedWebmailPage() {
   const [emails, setEmails] = useState<EmailItem[]>([]);
   const [totalEmails, setTotalEmails] = useState<number>(0);
   const [selectedEmail, setSelectedEmail] = useState<EmailItem | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [loadingEmails, setLoadingEmails] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -178,17 +182,22 @@ export default function DedicatedWebmailPage() {
 
   // ESC closes the open email (Hostinger-style) — but never while the
   // compose box or DNS modal is open, so a half-written mail is not lost.
+  // If the "more actions" menu is open, ESC closes just the menu first.
   useEffect(() => {
     if (!selectedEmail || isComposeOpen || isDnsModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (showMoreMenu) {
+        setShowMoreMenu(false);
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       setSelectedEmail(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedEmail, isComposeOpen, isDnsModalOpen]);
+  }, [selectedEmail, isComposeOpen, isDnsModalOpen, showMoreMenu]);
 
   const fetchFolderCounts = async (accountId: string) => {
     try {
@@ -266,19 +275,80 @@ export default function DedicatedWebmailPage() {
   };
 
   const handleMoveToTrash = async (emailId: string) => {
+    await handleMoveToFolder(emailId, 'TRASH', 'Message moved to Trash.');
+  };
+
+  const handleMoveToFolder = async (emailId: string, targetFolder: 'TRASH' | 'SPAM' | 'ARCHIVE', message: string) => {
     try {
-      await api.patch(`/emails/${emailId}/folder`, { targetFolder: 'TRASH' });
+      await api.patch(`/emails/${emailId}/folder`, { targetFolder });
       setEmails(prev => prev.filter(e => e.id !== emailId));
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        next.delete(emailId);
+        return next;
+      });
       if (selectedEmail?.id === emailId) {
         setSelectedEmail(null);
       }
       if (activeAccount) fetchFolderCounts(activeAccount.id);
-      setNotification({ type: 'success', message: 'Message moved to Trash.' });
+      setNotification({ type: 'success', message });
     } catch {
       setNotification({ type: 'error', message: 'Failed to move message.' });
     } finally {
       setTimeout(() => setNotification(null), 3000);
     }
+  };
+
+  // Move every checked message to Trash at once.
+  const handleBulkTrash = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    let moved = 0;
+    for (const id of ids) {
+      try {
+        await api.patch(`/emails/${id}/folder`, { targetFolder: 'TRASH' });
+        moved += 1;
+      } catch {}
+    }
+    setEmails(prev => prev.filter(e => !selectedIds.has(e.id)));
+    if (selectedEmail && selectedIds.has(selectedEmail.id)) {
+      setSelectedEmail(null);
+    }
+    setSelectedIds(new Set());
+    if (activeAccount) fetchFolderCounts(activeAccount.id);
+    setNotification({ type: 'success', message: `${moved} message${moved === 1 ? '' : 's'} moved to Trash.` });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  // Hostinger-style list date: time for today's mail, "Nov 30" otherwise.
+  const formatListDate = (iso: string) => {
+    const d = new Date(iso);
+    if (d.toDateString() === new Date().toDateString()) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  };
+
+  const handleReply = (email: EmailItem) => {
+    setComposeTo(email.from);
+    setComposeSubject(email.subject.startsWith('Re:') ? email.subject : `Re: ${email.subject}`);
+    setComposeBody('');
+    setComposeDraftId(null);
+    setIsComposeOpen(true);
+  };
+
+  const handleForward = (email: EmailItem) => {
+    setComposeTo('');
+    setComposeSubject(email.subject.startsWith('Fwd:') ? email.subject : `Fwd: ${email.subject}`);
+    const original = email.bodyHtml || textToHtml(email.bodyText || '');
+    setComposeBody(
+      `<br /><br />---------- Forwarded message ----------<br />` +
+      `From: ${email.from}<br />` +
+      `Date: ${new Date(email.receivedAt).toLocaleString()}<br />` +
+      `Subject: ${email.subject}<br /><br />${original}`
+    );
+    setComposeDraftId(null);
+    setIsComposeOpen(true);
   };
 
   const handleSendEmail = async (e: React.FormEvent) => {
@@ -562,6 +632,8 @@ export default function DedicatedWebmailPage() {
                       onClick={() => {
                         setSelectedFolder(folder.name);
                         setSelectedEmail(null);
+                        setSelectedIds(new Set());
+                        setShowMoreMenu(false);
                       }}
                       className={`flex-1 flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition ${
                         isSelected
@@ -633,6 +705,31 @@ export default function DedicatedWebmailPage() {
             </div>
           </div>
 
+          {/* Bulk selection bar */}
+          {selectedIds.size > 0 && (
+            <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-indigo-50 dark:bg-indigo-600/10 flex items-center justify-between shrink-0">
+              <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                {selectedIds.size} selected
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={handleBulkTrash}
+                  title="Move selected to Trash"
+                  className="p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:text-red-500 hover:bg-white dark:hover:bg-slate-800 transition"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setSelectedIds(new Set())}
+                  title="Clear selection"
+                  className="p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Messages List */}
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60">
             {loadingEmails ? (
@@ -647,39 +744,59 @@ export default function DedicatedWebmailPage() {
             ) : (
               emails.map(email => {
                 const isSelected = selectedEmail?.id === email.id;
+                const isChecked = selectedIds.has(email.id);
                 return (
                   <div
                     key={email.id}
                     onClick={() => {
                       setSelectedEmail(email);
+                      setShowMoreMenu(false);
                       if (!email.isRead) {
                         handleToggleRead(email.id, false);
                       }
                     }}
-                    className={`p-3.5 cursor-pointer transition ${
+                    className={`flex items-center gap-2 px-3 py-2.5 cursor-pointer transition border-b border-slate-100 dark:border-slate-800/60 ${
                       isSelected
-                        ? 'bg-indigo-50 dark:bg-indigo-600/15 border-l-4 border-indigo-600'
+                        ? 'bg-indigo-50 dark:bg-indigo-600/15'
                         : !email.isRead
-                        ? 'bg-white dark:bg-[#0e1524] font-semibold'
-                        : 'hover:bg-slate-100/60 dark:hover:bg-slate-900/40 text-slate-600 dark:text-slate-400'
+                        ? 'bg-white dark:bg-[#0e1524]'
+                        : 'hover:bg-slate-100/60 dark:hover:bg-slate-900/40'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs mb-1">
-                      <span className={`truncate max-w-[170px] ${!email.isRead ? 'font-extrabold text-slate-900 dark:text-white' : ''}`}>
-                        {email.from}
-                      </span>
-                      <span className="text-[10px] text-slate-400 shrink-0 font-mono">
-                        {new Date(email.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-
-                    <p className={`text-xs truncate ${!email.isRead ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onClick={e => e.stopPropagation()}
+                      onChange={() => {
+                        setSelectedIds(prev => {
+                          const next = new Set(prev);
+                          if (next.has(email.id)) next.delete(email.id);
+                          else next.add(email.id);
+                          return next;
+                        });
+                      }}
+                      title="Select message"
+                      className="w-4 h-4 shrink-0 accent-indigo-600 cursor-pointer"
+                    />
+                    <button
+                      onClick={e => {
+                        e.stopPropagation();
+                        handleToggleStar(email.id, email.isStarred);
+                      }}
+                      title={email.isStarred ? 'Unstar' : 'Star'}
+                      className="shrink-0 p-0.5"
+                    >
+                      <Star className={`w-4 h-4 ${email.isStarred ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'}`} />
+                    </button>
+                    <span className={`w-24 lg:w-32 shrink-0 truncate text-xs ${!email.isRead ? 'font-extrabold text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>
+                      {email.from}
+                    </span>
+                    <span className={`flex-1 min-w-0 truncate text-xs ${!email.isRead ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}`}>
                       {email.subject || '(No Subject)'}
-                    </p>
-
-                    <p className="text-[11px] text-slate-400 truncate mt-1">
-                      {email.snippet || email.bodyText || ''}
-                    </p>
+                    </span>
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {formatListDate(email.receivedAt)}
+                    </span>
                   </div>
                 );
               })
@@ -698,27 +815,54 @@ export default function DedicatedWebmailPage() {
             <div className="flex-1 flex flex-col h-full overflow-hidden">
               {/* Reader Header Actions */}
               <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-[#070b14] shrink-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1">
                   <button
-                    onClick={() => setSelectedEmail(null)}
-                    className="md:hidden p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                    onClick={() => { setSelectedEmail(null); setShowMoreMenu(false); }}
+                    className="p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
+                    title="Back to list"
                   >
                     <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
+
+                  <button
+                    onClick={() => handleToggleRead(selectedEmail.id, selectedEmail.isRead)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
+                    title={selectedEmail.isRead ? 'Mark as unread' : 'Mark as read'}
+                  >
+                    <Mail className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    onClick={() => handleMoveToFolder(selectedEmail.id, 'SPAM', 'Message moved to Spam.')}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
+                    title="Report spam"
+                  >
+                    <AlertCircle className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    onClick={() => handleMoveToTrash(selectedEmail.id)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
+                    title="Move to Trash"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    onClick={() => handleMoveToFolder(selectedEmail.id, 'ARCHIVE', 'Message archived.')}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
+                    title="Archive"
+                  >
+                    <Archive className="w-4 h-4" />
                   </button>
 
                   <button
                     onClick={() => handleToggleStar(selectedEmail.id, selectedEmail.isStarred)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 transition"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
                     title={selectedEmail.isStarred ? 'Unstar' : 'Star'}
                   >
                     <Star className={`w-4 h-4 ${selectedEmail.isStarred ? 'fill-amber-400 text-amber-400' : ''}`} />
-                  </button>
-
-                  <button
-                    onClick={() => handleToggleRead(selectedEmail.id, selectedEmail.isRead)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 transition text-xs font-semibold"
-                  >
-                    Mark {selectedEmail.isRead ? 'Unread' : 'Read'}
                   </button>
                 </div>
 
@@ -733,27 +877,13 @@ export default function DedicatedWebmailPage() {
                     </button>
                   ) : (
                     <button
-                      onClick={() => {
-                        setComposeTo(selectedEmail.from);
-                        setComposeSubject(`Re: ${selectedEmail.subject}`);
-                        setComposeBody('');
-                        setComposeDraftId(null);
-                        setIsComposeOpen(true);
-                      }}
+                      onClick={() => handleReply(selectedEmail)}
                       className="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/20 text-xs font-bold hover:bg-indigo-100 flex items-center gap-1.5"
                     >
                       <Reply className="w-3.5 h-3.5" />
                       <span>Reply</span>
                     </button>
                   )}
-
-                  <button
-                    onClick={() => handleMoveToTrash(selectedEmail.id)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 transition"
-                    title="Move to Trash"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
                 </div>
               </div>
 
@@ -763,36 +893,132 @@ export default function DedicatedWebmailPage() {
                   <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
                     {selectedEmail.subject || '(No Subject)'}
                   </h1>
+                  <p className="text-xs text-slate-400 mt-1">1 message</p>
+                </div>
 
-                  <div className="mt-3 flex items-start justify-between text-xs border-b border-slate-100 dark:border-slate-800/80 pb-4">
-                    <div>
-                      <p className="font-bold text-slate-900 dark:text-white">
+                {/* Message Card */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0e1524]">
+                  <div className="rounded-t-2xl px-4 sm:px-5 py-3.5 flex items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800/80">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
                         From: <span className="font-mono font-normal text-indigo-600 dark:text-indigo-400">{selectedEmail.from}</span>
                       </p>
-                      <p className="text-slate-500 dark:text-slate-400 mt-0.5">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                         To: {Array.isArray(selectedEmail.to) ? selectedEmail.to.join(', ') : selectedEmail.to || activeAccount?.email}
                       </p>
                     </div>
 
-                    <div className="text-right text-[11px] text-slate-400 font-mono">
-                      {new Date(selectedEmail.receivedAt).toLocaleString()}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[11px] text-slate-400 mr-1 hidden sm:inline">
+                        {new Date(selectedEmail.receivedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <button
+                        onClick={() => handleToggleStar(selectedEmail.id, selectedEmail.isStarred)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                        title={selectedEmail.isStarred ? 'Unstar' : 'Star'}
+                      >
+                        <Star className={`w-4 h-4 ${selectedEmail.isStarred ? 'fill-amber-400 text-amber-400' : ''}`} />
+                      </button>
+                      <button
+                        onClick={() => handleReply(selectedEmail)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                        title="Reply"
+                      >
+                        <Reply className="w-4 h-4" />
+                      </button>
+                      <div className="relative">
+                        <button
+                          onClick={() => setShowMoreMenu(v => !v)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                          title="More actions"
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </button>
+                        {showMoreMenu && (
+                          <>
+                            <div className="fixed inset-0 z-10" onClick={() => setShowMoreMenu(false)} />
+                            <div className="absolute right-0 top-full mt-1 z-20 w-48 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] shadow-lg p-1">
+                              <button
+                                type="button"
+                                onClick={() => { setShowMoreMenu(false); handleReply(selectedEmail); }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                              >
+                                <Reply className="w-3.5 h-3.5" /> Reply
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setShowMoreMenu(false); handleForward(selectedEmail); }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                              >
+                                <Forward className="w-3.5 h-3.5" /> Forward
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setShowMoreMenu(false); handleToggleRead(selectedEmail.id, selectedEmail.isRead); }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                              >
+                                <Mail className="w-3.5 h-3.5" /> Mark as {selectedEmail.isRead ? 'unread' : 'read'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setShowMoreMenu(false); handleMoveToFolder(selectedEmail.id, 'SPAM', 'Message moved to Spam.'); }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                              >
+                                <AlertCircle className="w-3.5 h-3.5" /> Move to Spam
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setShowMoreMenu(false); handleMoveToFolder(selectedEmail.id, 'ARCHIVE', 'Message archived.'); }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                              >
+                                <Archive className="w-3.5 h-3.5" /> Archive
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setShowMoreMenu(false); handleMoveToTrash(selectedEmail.id); }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Move to Trash
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
                     </div>
+                  </div>
+
+                  {/* Message Content */}
+                  <div className="rounded-b-2xl px-4 sm:px-5 py-5 prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed font-sans">
+                    {selectedEmail.bodyHtml ? (
+                      <div
+                        dangerouslySetInnerHTML={{ __html: selectedEmail.bodyHtml }}
+                        className="overflow-x-auto"
+                      />
+                    ) : (
+                      <pre className="whitespace-pre-wrap font-sans bg-transparent p-0 m-0 border-0">
+                        {selectedEmail.bodyText || selectedEmail.snippet || '(Empty message body)'}
+                      </pre>
+                    )}
                   </div>
                 </div>
 
-                {/* Message Content */}
-                <div className="prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed font-sans">
-                  {selectedEmail.bodyHtml ? (
-                    <div
-                      dangerouslySetInnerHTML={{ __html: selectedEmail.bodyHtml }}
-                      className="overflow-x-auto"
-                    />
-                  ) : (
-                    <pre className="whitespace-pre-wrap font-sans bg-transparent p-0 m-0 border-0">
-                      {selectedEmail.bodyText || selectedEmail.snippet || '(Empty message body)'}
-                    </pre>
-                  )}
-                </div>
+                {/* Bottom Reply / Forward */}
+                {selectedEmail.folder !== 'DRAFTS' && (
+                  <div className="flex items-center gap-2 pb-1">
+                    <button
+                      onClick={() => handleReply(selectedEmail)}
+                      className="px-4 py-2 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0e1524] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 transition"
+                    >
+                      <Reply className="w-4 h-4" /> Reply
+                    </button>
+                    <button
+                      onClick={() => handleForward(selectedEmail)}
+                      className="px-4 py-2 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0e1524] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 transition"
+                    >
+                      <Forward className="w-4 h-4" /> Forward
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
