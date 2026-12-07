@@ -14,12 +14,12 @@ import {
   LogOut,
   Sun,
   Moon,
-  Plus,
   Mail,
   User,
   Clock,
   CheckCircle2,
   AlertTriangle,
+  AlertCircle,
   ArrowLeft,
   X,
   Paperclip,
@@ -67,7 +67,7 @@ interface EmailItem {
   _count?: { attachments: number };
 }
 
-type FolderName = 'INBOX' | 'SENT' | 'DRAFTS' | 'ARCHIVE' | 'TRASH';
+type FolderName = 'INBOX' | 'SENT' | 'DRAFTS' | 'ARCHIVE' | 'TRASH' | 'SPAM';
 
 export default function DedicatedWebmailPage() {
   const router = useRouter();
@@ -513,7 +513,7 @@ export default function DedicatedWebmailPage() {
         {/* SIDEBAR */}
         <aside className="w-56 sm:w-64 bg-white dark:bg-[#0c121e] border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between shrink-0 p-3 sm:p-4">
           <div className="space-y-4">
-            {/* Compose Button */}
+            {/* New message Button */}
             <button
               onClick={() => {
                 setComposeTo('');
@@ -522,57 +522,79 @@ export default function DedicatedWebmailPage() {
                 setComposeDraftId(null);
                 setIsComposeOpen(true);
               }}
-              className="w-full py-2.5 px-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 transition active:scale-[0.98]"
+              className="w-full py-2.5 px-4 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-violet-600/30 flex items-center justify-center gap-2 transition active:scale-[0.98]"
             >
-              <Plus className="w-4 h-4" />
-              <span>Compose Email</span>
+              <Pencil className="w-4 h-4" />
+              <span>New message</span>
             </button>
 
             {/* Folder Navigation */}
             <nav className="space-y-1">
               {[
                 { name: 'INBOX' as FolderName, label: 'Inbox', icon: Inbox },
-                { name: 'SENT' as FolderName, label: 'Sent', icon: Send },
                 { name: 'DRAFTS' as FolderName, label: 'Drafts', icon: FileText },
-                { name: 'ARCHIVE' as FolderName, label: 'Archive', icon: Star },
-                { name: 'TRASH' as FolderName, label: 'Trash', icon: Trash2 }
+                { name: 'SENT' as FolderName, label: 'Sent', icon: Send },
+                { name: 'SPAM' as FolderName, label: 'Spam', icon: AlertCircle },
+                { name: 'TRASH' as FolderName, label: 'Trash', icon: Trash2 },
+                { name: 'ARCHIVE' as FolderName, label: 'Archive', icon: Star }
               ].map(folder => {
                 const Icon = folder.icon;
                 const isSelected = selectedFolder === folder.name;
                 const unread = folderCounts[folder.name]?.unread || 0;
 
                 return (
-                  <button
-                    key={folder.name}
-                    onClick={() => {
-                      setSelectedFolder(folder.name);
-                      setSelectedEmail(null);
-                    }}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition ${
-                      isSelected
-                        ? 'bg-indigo-50 dark:bg-indigo-600/15 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Icon className="w-4 h-4" />
-                      <span>{folder.label}</span>
-                    </div>
-                    {unread > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
-                        {unread}
-                      </span>
+                  <div key={folder.name} className="flex items-center gap-1">
+                    <button
+                      onClick={() => {
+                        setSelectedFolder(folder.name);
+                        setSelectedEmail(null);
+                      }}
+                      className={`flex-1 flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition ${
+                        isSelected
+                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Icon className="w-4 h-4" />
+                        <span>{folder.label}</span>
+                      </div>
+                      {unread > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
+                          {unread}
+                        </span>
+                      )}
+                    </button>
+                    {folder.name === 'INBOX' && (
+                      <button
+                        onClick={handleSync}
+                        disabled={syncing}
+                        title="Refresh inbox"
+                        className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-indigo-500' : ''}`} />
+                      </button>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </nav>
           </div>
 
-          {/* Footer note */}
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-400">
-            <p className="font-semibold text-slate-600 dark:text-slate-300">Unified Webmail</p>
-            <p className="text-[10px]">End-to-End Encrypted Vault</p>
+          {/* Storage usage */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-baseline justify-between gap-2 px-1">
+              <p className="text-xs font-bold text-slate-900 dark:text-white">Storage</p>
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {formatStorage(activeAccount?.storageUsedBytes)} of {toGB(activeAccount?.storageQuotaBytes)} GB
+              </p>
+            </div>
+            <div className="mt-2 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+              <div
+                style={{ width: `${Math.max(4, usagePercent)}%` }}
+                className={`h-full ${usagePercent > 85 ? 'bg-amber-500' : 'bg-indigo-500'}`}
+              />
+            </div>
           </div>
         </aside>
 
