@@ -176,6 +176,20 @@ export default function DedicatedWebmailPage() {
     }
   }, [activeAccount, selectedFolder]);
 
+  // ESC closes the open email (Hostinger-style) — but never while the
+  // compose box or DNS modal is open, so a half-written mail is not lost.
+  useEffect(() => {
+    if (!selectedEmail || isComposeOpen || isDnsModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      setSelectedEmail(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedEmail, isComposeOpen, isDnsModalOpen]);
+
   const fetchFolderCounts = async (accountId: string) => {
     try {
       const res = await api.get('/emails/folder-counts', { params: { accountId } });
