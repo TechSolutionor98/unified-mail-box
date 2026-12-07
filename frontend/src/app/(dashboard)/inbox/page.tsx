@@ -296,6 +296,20 @@ export default function InboxPage() {
     }
   }, [viewMode, selectedAccountId, selectedFolder, activeAccount?.status, activeAccount?.email]);
 
+  // ESC closes the open email (Hostinger-style) — but never while the
+  // compose box is open, so a half-written mail is not lost.
+  useEffect(() => {
+    if (!selectedEmail || isComposeOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      setSelectedEmail(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedEmail, isComposeOpen]);
+
   useEffect(() => {
     if (selectedDomainView) {
       fetchDomainDnsStatusSummary(selectedDomainView);
