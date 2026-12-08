@@ -223,9 +223,6 @@ router.post('/domain-requests/:id/approve', ...adminOnly, async (req, res, next)
     const parts = [`${r.domain} approved for ${r.userEmail}`];
     if (r.createdMailboxes) parts.push(`${r.createdMailboxes} mailbox(es) created on Hostinger`);
     if (r.linkedMailboxes) parts.push(`${r.linkedMailboxes} existing mailbox(es) linked`);
-    if (!r.onHostinger && r.stillPending) {
-      parts.push(`${r.domain} is not active on Hostinger yet — the requested mailbox(es) will be created automatically once you add it in hPanel`);
-    }
     res.status(200).json({ success: true, message: parts.join(' · '), data: r });
   } catch (error) {
     next(error);

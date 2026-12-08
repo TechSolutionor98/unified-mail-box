@@ -238,13 +238,15 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   };
 
   const approve = async (r: DomainRequestRow) => {
-    if (
-      !r.hostinger.onHostinger &&
-      !window.confirm(
-        `${r.domain} was not found on Hostinger at the last sync.\n\nApprove anyway? The domain will be assigned now, and the requested mailbox(es) will be created automatically once you add the domain in hPanel.`
-      )
-    )
+    // Enforced order: DNS sent to the client first, domain on Hostinger second, then approve.
+    if (!r.dnsSent) {
+      setFeedback({ type: 'error', message: `Send the DNS records to the client first — use "Send DNS to Client" for ${r.domain}, then approve.` });
       return;
+    }
+    if (!r.hostinger.onHostinger) {
+      setFeedback({ type: 'error', message: `${r.domain} is not on Hostinger yet. Add it in Hostinger hPanel, press "Sync Domains", then approve.` });
+      return;
+    }
     setBusyId(r.id);
     setFeedback(null);
     try {
@@ -281,6 +283,14 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
     setTimeout(() => setCopied(null), 1500);
   };
 
+  // What is still missing before this request can be approved.
+  const approveBlockers = (r: DomainRequestRow): string[] => {
+    const missing: string[] = [];
+    if (!r.dnsSent) missing.push('send DNS to the client');
+    if (!r.hostinger.onHostinger) missing.push('add the domain in Hostinger hPanel + Sync Domains');
+    return missing;
+  };
+
   const syncedAt = rows.find((r) => r.hostinger.syncedAt)?.hostinger.syncedAt || null;
 
   return (
@@ -290,7 +300,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
         <div>
           <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">New Domain Requests</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Users who want business email on a new domain. Add the domain in Hostinger hPanel, press <strong>Sync Domains</strong>, then <strong>Approve</strong>.
+            Users who want business email on a new domain. Send <strong>DNS to the client</strong> first, add the domain in Hostinger hPanel, press <strong>Sync Domains</strong>, then <strong>Approve</strong>.
           </p>
           {syncedAt && <p className="text-[11px] text-slate-400 mt-1">Hostinger status as of {new Date(syncedAt).toLocaleString()}</p>}
         </div>
@@ -596,9 +606,9 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                     <button
                       type="button"
                       onClick={() => approve(r)}
-                      disabled={busyId === r.id}
+                      disabled={busyId === r.id || approveBlockers(r).length > 0}
                       className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-                      title="Restore and assign this domain back to the user"
+                      title={approveBlockers(r).length > 0 ? `Locked — first ${approveBlockers(r).join(' and ')}.` : 'Restore and assign this domain back to the user'}
                     >
                       {busyId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                       Restore &amp; Assign
@@ -621,13 +631,21 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                       <button
                         type="button"
                         onClick={() => approve(r)}
-                        disabled={busyId === r.id}
+                        disabled={busyId === r.id || approveBlockers(r).length > 0}
                         className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                        title={approveBlockers(r).length > 0 ? `Locked — first ${approveBlockers(r).join(' and ')}.` : 'Approve and assign this domain'}
                       >
                         {busyId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                         Approve &amp; Assign
                       </button>
                     </>
+                  )}
+
+                  {(r.status === 'PENDING' || r.status === 'DELETED') && approveBlockers(r).length > 0 && (
+                    <p className="w-full text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1 justify-end">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      Approve is locked — first {approveBlockers(r).join(' and ')}.
+                    </p>
                   )}
                 </div>
               </div>

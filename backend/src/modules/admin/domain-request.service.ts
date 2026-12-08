@@ -16,8 +16,9 @@ const httpError = (message: string, statusCode: number) => {
 
 /**
  * Requests from users who want business email on a domain that is not assigned to them yet.
- * Flow: user requests → admin adds the domain in Hostinger hPanel → admin approves
- * → domain is assigned to the user and the requested mailboxes are created on Hostinger.
+ * Enforced order: admin sends the DNS records to the client first,
+ * then adds the domain in Hostinger hPanel (and presses Sync Domains),
+ * and only then approves. Approval is blocked until both are done.
  */
 export class DomainRequestService {
   /** Creates (or re-opens) the user's request for this domain and alerts the admin via notification + email. */
@@ -157,7 +158,10 @@ export class DomainRequestService {
 
   /**
    * Approves: assigns the domain to the user (linking its existing Hostinger mailboxes)
-   * and creates the user's requested mailboxes on Hostinger if the domain is there now.
+   * and creates the user's requested mailboxes on Hostinger.
+   * Enforced order — approval is blocked until both are true:
+   *   1. the DNS records were sent to the client (Send DNS to Client), and
+   *   2. the domain is live on Hostinger (checked live, not from the sync cache).
    */
   public static async approve(adminId: string, requestId: string, adminNote?: string) {
     const req = await prisma.domainRequest.findUnique({ where: { id: requestId }, include: { user: { select: { email: true } } } });
@@ -176,6 +180,17 @@ export class DomainRequestService {
       } catch {
         onHostinger = false;
       }
+    }
+
+    // Gate 1 — DNS must be sent to the client first.
+    const dnsOverride = await prisma.systemSetting.findUnique({ where: { key: `domain_dns_override:${req.domain}` } });
+    if (!dnsOverride) {
+      throw httpError('Send the DNS records to the client first (Send DNS to Client), then approve.', 409);
+    }
+
+    // Gate 2 — the domain must be on Hostinger before it can be approved.
+    if (!onHostinger) {
+      throw httpError(`${req.domain} is not on Hostinger yet. Add it in Hostinger hPanel, press Sync Domains, then approve.`, 409);
     }
 
     let linkedMailboxes = 0;
