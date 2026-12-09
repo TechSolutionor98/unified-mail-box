@@ -4,7 +4,7 @@ import { prisma } from '../../db';
 const USER_NOTIFICATIONS_PREFIX = 'user_notifications:';
 const MAX_USER_NOTIFICATIONS = 50;
 
-export type UserNotificationType = 'DNS_RECORDS_SENT' | 'DOMAIN_APPROVED' | 'DOMAIN_REJECTED';
+export type UserNotificationType = 'DNS_RECORDS_SENT' | 'DOMAIN_APPROVED' | 'DOMAIN_REJECTED' | 'DOMAIN_TRANSFER_COMPLETED';
 
 export interface UserNotificationItem {
   id: string;

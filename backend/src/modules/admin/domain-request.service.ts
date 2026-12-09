@@ -1,4 +1,5 @@
 import { prisma, AccountStatus } from '../../db';
+import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
 import { HostingerService } from '../hostinger/hostinger.service';
 import { AdminHostingerService } from './admin-hostinger.service';
@@ -26,12 +27,20 @@ export class DomainRequestService {
     userId: string,
     domain: string,
     userNote?: string | null,
-    requestedEmail?: string | null
+    requestedEmail?: string | null,
+    requestType?: string | null,
+    authCode?: string | null
   ) {
     const clean = domain.trim().toLowerCase();
+    const isTransfer = String(requestType || '').toUpperCase() === 'TRANSFER';
+    const encryptedCode = (authCode || '').trim() ? defaultVault.encrypt((authCode || '').trim()) : null;
     const existing = await prisma.domainRequest.findUnique({ where: { userId_domain: { userId, domain: clean } } });
 
     if (existing && existing.status === 'PENDING') {
+      // Re-submitting a pending transfer with a (corrected) code replaces the stored code.
+      if (isTransfer && encryptedCode) {
+        await prisma.domainRequest.update({ where: { id: existing.id }, data: { authCode: encryptedCode } });
+      }
       if (requestedEmail) {
         try {
           await AdminNotificationService.notifyNewDomainRequest({
@@ -53,12 +62,16 @@ export class DomainRequestService {
       await prisma.systemSetting.deleteMany({ where: { key: `domain_dns_override:${clean}` } }).catch(() => {});
     }
 
+    const transferFields = isTransfer
+      ? { requestType: 'TRANSFER', authCode: encryptedCode, transferStatus: 'NOT_STARTED', transferStartedAt: null }
+      : { requestType: 'NEW', authCode: null, transferStatus: null, transferStartedAt: null };
+
     const row = existing
       ? await prisma.domainRequest.update({
           where: { id: existing.id },
-          data: { status: 'PENDING', userNote: userNote || existing.userNote, adminNote: null, resolvedAt: null, resolvedById: null }
+          data: { status: 'PENDING', userNote: userNote || existing.userNote, adminNote: null, resolvedAt: null, resolvedById: null, ...transferFields }
         })
-      : await prisma.domainRequest.create({ data: { userId, domain: clean, userNote: userNote || null } });
+      : await prisma.domainRequest.create({ data: { userId, domain: clean, userNote: userNote || null, ...transferFields } });
 
     await AuditService.log({
       actorId: userId,
@@ -66,7 +79,7 @@ export class DomainRequestService {
       targetUserId: userId,
       targetType: 'DOMAIN_REQUEST',
       targetId: row.id,
-      metadata: { domain: clean, requestedEmail: requestedEmail || null }
+      metadata: { domain: clean, requestedEmail: requestedEmail || null, requestType: isTransfer ? 'TRANSFER' : 'NEW' }
     });
 
     try {
@@ -121,6 +134,10 @@ export class DomainRequestService {
         id: r.id,
         domain: r.domain,
         status: r.status as DomainRequestStatus,
+        requestType: (r as any).requestType || 'NEW',
+        // The EPP code is never sent back — the admin only needs to know the transfer state.
+        transferStatus: (r as any).transferStatus || null,
+        transferStartedAt: (r as any).transferStartedAt || null,
         userNote: r.userNote,
         adminNote: r.adminNote,
         createdAt: r.createdAt,
@@ -268,6 +285,73 @@ export class DomainRequestService {
     if (!req) throw httpError('Domain request not found', 404);
     const result = await HostingerService.checkAddToHostingerStatus(req.domain);
     return { domain: req.domain, ...result };
+  }
+
+  /**
+   * Starts the domain transfer for a TRANSFER request (the "Start Transfer"
+   * button). The client must already have unlocked the domain at its current
+   * registrar and given the EPP code. No DNS gate here — the transfer comes
+   * FIRST in the order (Transfer → DNS → Add to Hostinger → Approve).
+   */
+  public static async startTransfer(adminId: string, requestId: string, useFreeTransfer = false) {
+    const req = await prisma.domainRequest.findUnique({ where: { id: requestId }, include: { user: { select: { email: true } } } });
+    if (!req) throw httpError('Domain request not found', 404);
+    if (req.status !== 'PENDING' && req.status !== 'DELETED') {
+      throw httpError(`This request is already ${req.status.toLowerCase()}.`, 409);
+    }
+    if ((req as any).requestType !== 'TRANSFER') {
+      throw httpError('This is not a transfer request — only transfer requests can be started here.', 409);
+    }
+    if ((req as any).transferStatus === 'IN_PROGRESS') {
+      throw httpError(`The transfer for ${req.domain} is already running. Check its status instead of starting it again.`, 409);
+    }
+    if ((req as any).transferStatus === 'COMPLETED') {
+      throw httpError(`${req.domain} has already been transferred to Hostinger.`, 409);
+    }
+    let authCode: string | null = null;
+    if ((req as any).authCode) {
+      try {
+        authCode = defaultVault.decrypt<string>((req as any).authCode);
+      } catch {
+        throw httpError('The stored authorization code could not be read. Ask the client to submit the transfer request again with the code.', 500);
+      }
+    }
+    const result = await HostingerService.startDomainTransfer(req.domain, authCode, useFreeTransfer);
+    await prisma.domainRequest.update({
+      where: { id: req.id },
+      data: { transferStatus: 'IN_PROGRESS', transferStartedAt: new Date() }
+    });
+    await AuditService.log({
+      actorId: adminId,
+      action: 'ADMIN_DOMAIN_TRANSFER_STARTED',
+      targetUserId: req.userId,
+      targetType: 'DOMAIN_REQUEST',
+      targetId: req.id,
+      metadata: { domain: req.domain, freeTransfer: useFreeTransfer }
+    });
+    return { domain: req.domain, userEmail: req.user.email, ...result };
+  }
+
+  /** Checks the transfer status on Hostinger and records it; notifies the user when it completes. */
+  public static async transferStatus(requestId: string) {
+    const req = await prisma.domainRequest.findUnique({ where: { id: requestId } });
+    if (!req) throw httpError('Domain request not found', 404);
+    if ((req as any).requestType !== 'TRANSFER') {
+      throw httpError('This is not a transfer request.', 409);
+    }
+    const result = await HostingerService.getDomainTransferStatus(req.domain);
+    if (result.status === 'completed' && (req as any).transferStatus !== 'COMPLETED') {
+      await prisma.domainRequest.update({ where: { id: req.id }, data: { transferStatus: 'COMPLETED' } });
+      await UserNotificationService.pushForUser(req.userId, {
+        type: 'DOMAIN_TRANSFER_COMPLETED',
+        title: `Domain Transfer Completed: ${req.domain}`,
+        message: `Your domain ${req.domain} has been transferred to our Hostinger account. We will now set up your mailboxes.`,
+        domain: req.domain
+      }).catch((err: any) => console.warn('[UserNotification] Transfer-completed warning:', err?.message));
+    } else if (result.status === 'failed' && (req as any).transferStatus !== 'FAILED') {
+      await prisma.domainRequest.update({ where: { id: req.id }, data: { transferStatus: 'FAILED' } });
+    }
+    return { domain: req.domain, transferStatus: result.status === 'completed' ? 'COMPLETED' : result.status === 'failed' ? 'FAILED' : (req as any).transferStatus || 'NOT_STARTED', ...result };
   }
 
   /** Rejects the request and marks the user's pending mailboxes on that domain as rejected. */

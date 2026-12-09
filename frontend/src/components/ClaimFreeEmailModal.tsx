@@ -121,6 +121,10 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [customDomainInput, setCustomDomainInput] = useState<string>('');
   const [isEnteringCustomDomain, setIsEnteringCustomDomain] = useState<boolean>(false);
 
+  // Domain transfer: move this domain's registration to our Hostinger account.
+  const [isTransfer, setIsTransfer] = useState<boolean>(false);
+  const [authCode, setAuthCode] = useState<string>('');
+
   // Mailbox Credentials State
   const [username, setUsername] = useState<string>('info');
   const [password, setPassword] = useState<string>('');
@@ -149,6 +153,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
       setError(null);
       setRequestedDomainOnly('');
       setSubmittingDomain(false);
+      setIsTransfer(false);
+      setAuthCode('');
       if (preselectedDomain) {
         setSelectedDomain(preselectedDomain);
         setCustomDomainInput('');
@@ -301,7 +307,9 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     if (isNewDomain) {
       setSubmittingDomain(true);
       try {
-        const res = await api.post('/accounts/domain-request', { domain: effectiveDomain });
+        const res = await api.post('/accounts/domain-request', isTransfer
+          ? { domain: effectiveDomain, requestType: 'TRANSFER', authCode: authCode.trim() || undefined }
+          : { domain: effectiveDomain });
         if (res.data?.data?.alreadyAssigned) {
           if (!password) generateStrongPassword();
           setStep('CONFIGURE_MAILBOX');
@@ -431,6 +439,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     setPassword('');
     setCustomDomainInput('');
     setIsEnteringCustomDomain(false);
+    setIsTransfer(false);
+    setAuthCode('');
     setError(null);
     setClaimedEmail('');
     setClaimedPassword('');
@@ -569,11 +579,51 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                 <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-indigo-100 dark:border-indigo-500/20 text-[11px] text-slate-600 dark:text-slate-300 flex items-start gap-2">
                   <Info className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
                   <p className="leading-relaxed">
-                    {isNewDomain || !customDomainInput.trim()
+                    {isTransfer
+                      ? <>Transfer <strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput || 'your domain'}</strong> to our Hostinger account. Unlock it at your current registrar first, then paste the authorization code below. Transfers usually take a few days.</>
+                      : isNewDomain || !customDomainInput.trim()
                       ? <>Register <strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput || 'your domain'}</strong> alone without creating any mailbox yet. Once our team activates it, you can add mailboxes anytime.</>
                       : <><strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput}</strong> is active on your account — continue to create your new mailbox.</>}
                   </p>
                 </div>
+
+                {(isNewDomain || !customDomainInput.trim()) && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsTransfer(false)}
+                      className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition ${!isTransfer ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#070b14] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}
+                    >
+                      New domain
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsTransfer(true)}
+                      className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition ${isTransfer ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#070b14] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}
+                    >
+                      Transfer my domain
+                    </button>
+                  </div>
+                )}
+
+                {isTransfer && (isNewDomain || !customDomainInput.trim()) && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                      Authorization (EPP) code
+                    </label>
+                    <input
+                      type="text"
+                      value={authCode}
+                      onChange={(e) => setAuthCode(e.target.value.trim())}
+                      placeholder="Paste the code from your current registrar"
+                      autoComplete="off"
+                      className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                    />
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Get it from your current registrar (GoDaddy, Namecheap…). Leave it empty only if your domain ending doesn&apos;t use a code.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Clean Capability Grid */}
@@ -1080,10 +1130,15 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
               {requestedDomainOnly && !claimedEmail ? (
                 <>
                   <div className="space-y-1.5">
-                    <h4 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">Domain request sent!</h4>
+                    <h4 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">{isTransfer ? 'Transfer request sent!' : 'Domain request sent!'}</h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
-                      Our team has received your registration request for <strong className="font-mono text-slate-800 dark:text-slate-200">{requestedDomainOnly}</strong>.
-                      Once approved and added to our mail server, you can add mailboxes anytime from your dashboard.
+                      {isTransfer ? (
+                        <>Our team has received your transfer request for <strong className="font-mono text-slate-800 dark:text-slate-200">{requestedDomainOnly}</strong>.
+                        The transfer usually takes a few days. Once it completes, your mailboxes can be set up from your dashboard.</>
+                      ) : (
+                        <>Our team has received your registration request for <strong className="font-mono text-slate-800 dark:text-slate-200">{requestedDomainOnly}</strong>.
+                        Once approved and added to our mail server, you can add mailboxes anytime from your dashboard.</>
+                      )}
                     </p>
                   </div>
 

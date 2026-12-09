@@ -243,18 +243,20 @@ export class AccountsController {
 
   public static async requestDomainOnly(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { domain, notes } = req.body || {};
+      const { domain, notes, requestType, authCode } = req.body || {};
       if (!domain) {
         res.status(400).json({ success: false, error: 'Domain is required' });
         return;
       }
 
-      const result = await AccountsService.requestDomainOnly(req.user!.id, String(domain), notes);
+      const result = await AccountsService.requestDomainOnly(req.user!.id, String(domain), notes, requestType, authCode);
       res.status(result.alreadyAssigned ? 200 : 201).json({
         success: true,
         message: result.alreadyAssigned
           ? `${result.domain} is already registered on your account.`
-          : `Domain registration request sent for ${result.domain}!`,
+          : requestType === 'TRANSFER'
+            ? `Domain transfer request sent for ${result.domain}!`
+            : `Domain registration request sent for ${result.domain}!`,
         data: result
       });
     } catch (error) {
@@ -308,6 +310,8 @@ export class AccountsController {
           id: r.id,
           domain: r.domain,
           status: r.status,
+          requestType: (r as any).requestType || 'NEW',
+          transferStatus: (r as any).transferStatus || null,
           adminNote: r.adminNote,
           updatedAt: r.updatedAt,
           dnsReady: Boolean(dnsVal && ((Array.isArray(dnsVal.records) && dnsVal.records.length > 0) || dnsVal.verificationTxt)),

@@ -369,6 +369,98 @@ export class HostingerService {
   }
 
   /**
+   * Starts moving a domain's registration to our Hostinger account
+   * (the "Transfer Domain" flow): POST /api/domains/v1/transfers.
+   * The domain must be unlocked at its current registrar and the owner must
+   * have the EPP/authorization code (authCode, only for TLDs that use one).
+   * Two ways to pay for it — chosen by the admin:
+   *   - useFreeTransfer = false: runs on a transfer service ALREADY purchased
+   *     in hPanel (the API cannot buy the service itself).
+   *   - useFreeTransfer = true: consumes the plan's free transfer
+   *     (POST /api/domains/v1/transfers/claim) — note this removes the plan's
+   *     free-domain offer, so the admin must pick deliberately.
+   * The transfer itself takes days (depends on the old registrar); track it
+   * with getDomainTransferStatus. Throws the API's message on failure
+   * (locked domain, bad code, no service purchased, …).
+   */
+  public static async startDomainTransfer(domain: string, authCode?: string | null, useFreeTransfer = false): Promise<{
+    started: boolean;
+    freeTransfer: boolean;
+    message: string;
+  }> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const cleanDomain = domain.trim().toLowerCase();
+    const path = useFreeTransfer ? '/domains/v1/transfers/claim' : '/domains/v1/transfers';
+    const body: Record<string, any> = { domain: cleanDomain, should_keep_ns: true };
+    const code = (authCode || '').trim();
+    if (code) body.auth_code = code;
+    try {
+      await axios.post(`${config.apiUrl}${path}`, body, {
+        headers: {
+          Authorization: `Bearer ${config.apiToken.trim()}`,
+          'Content-Type': 'application/json'
+        },
+        timeout: 15000
+      });
+    } catch (err: any) {
+      const apiMsg = err?.response?.data?.message || err?.response?.data?.error;
+      const detail = typeof apiMsg === 'string' && apiMsg.trim() ? `: ${apiMsg.trim()}` : '';
+      throw httpError(
+        `Hostinger could not start the transfer for ${cleanDomain}${detail} — check that the domain is unlocked at its current registrar, the authorization code is right, and a transfer service has been purchased (or use the plan's free transfer).`,
+        err?.response?.status === 422 ? 422 : 400
+      );
+    }
+    return {
+      started: true,
+      freeTransfer: useFreeTransfer,
+      message: useFreeTransfer
+        ? `Transfer for ${cleanDomain} started using the plan's free transfer. It can take a few days — check the status from the request.`
+        : `Transfer for ${cleanDomain} started on the purchased transfer service. It can take a few days — check the status from the request.`
+    };
+  }
+
+  /**
+   * Tracks a domain transfer: GET /api/domains/v1/transfers/{domain}.
+   * Maps Hostinger's raw status to pending / completed / failed.
+   * A 404 means no transfer is known for this domain (not started, or aged out).
+   */
+  public static async getDomainTransferStatus(domain: string): Promise<{
+    status: 'pending' | 'completed' | 'failed' | 'unknown';
+    rawStatus?: string;
+    message: string;
+  }> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const cleanDomain = domain.trim().toLowerCase();
+    let res;
+    try {
+      res = await axios.get(`${config.apiUrl}/domains/v1/transfers/${encodeURIComponent(cleanDomain)}`, {
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+        timeout: 15000
+      });
+    } catch (err: any) {
+      if (err?.response?.status === 404) {
+        return { status: 'unknown', message: `Hostinger has no transfer on record for ${cleanDomain} — it may not have started yet. Check hPanel if you already started it.` };
+      }
+      throw err;
+    }
+    const data: any = res.data?.data || res.data || {};
+    const raw = String(data.status || '').toLowerCase();
+    if (raw === 'transferred') {
+      return { status: 'completed', rawStatus: raw, message: `${cleanDomain} has been transferred to Hostinger.` };
+    }
+    if (raw === 'failed' || raw === 'error' || raw === 'cancelled' || raw === 'rejected') {
+      return { status: 'failed', rawStatus: raw, message: `The transfer for ${cleanDomain} ${raw}. Check the domain in hPanel for the reason.` };
+    }
+    return { status: 'pending', rawStatus: raw || undefined, message: `The transfer for ${cleanDomain} is still running${raw ? ` (status: ${raw})` : ''} — it can take a few days.` };
+  }
+
+  /**
    * Creates a real mailbox on Hostinger's mail server.
    *
    * Only works when the email's domain already has a Hostinger mail order (domain added in hPanel).

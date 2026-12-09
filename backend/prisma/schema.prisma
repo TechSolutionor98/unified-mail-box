@@ -111,6 +111,14 @@ model DomainRequest {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   domain       String    @db.VarChar(253)
   status       String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  // NEW = domain the user already owns elsewhere (mail only); TRANSFER = move the
+  // domain's registration to our Hostinger account via the Domains API.
+  requestType  String    @default("NEW")
+  // EPP/authorization code for a transfer, encrypted with the vault — never sent back to any client.
+  authCode     String?   @db.Text
+  // Transfer progress: NOT_STARTED, IN_PROGRESS, COMPLETED, FAILED (only for TRANSFER requests).
+  transferStatus    String?
+  transferStartedAt DateTime?
   userNote     String?   @db.Text
   adminNote    String?   @db.Text
   resolvedById String?

@@ -794,8 +794,10 @@ export class AccountsService {
 
   /**
    * Registers/requests a new business domain for the user without creating any mailbox yet.
+   * requestType 'TRANSFER' = move the domain's registration to our Hostinger account;
+   * the EPP/authorization code is stored encrypted and never returned.
    */
-  public static async requestDomainOnly(userId: string, domainInput: string, notes?: string) {
+  public static async requestDomainOnly(userId: string, domainInput: string, notes?: string, requestType?: string, authCode?: string) {
     const domain = normalizeDomain(domainInput);
     if (PUBLIC_EMAIL_DOMAINS.has(domain)) {
       const error: any = new Error(`${domain} is a public email provider. Please use your own business domain.`);
@@ -808,7 +810,7 @@ export class AccountsService {
       return { alreadyAssigned: true, domain, domainRequest: null };
     }
 
-    const domainRequest = await DomainRequestService.upsertPending(userId, domain, notes || null, null);
+    const domainRequest = await DomainRequestService.upsertPending(userId, domain, notes || null, null, requestType, authCode);
     return {
       alreadyAssigned: false,
       domain,

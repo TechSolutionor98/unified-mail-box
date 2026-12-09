@@ -17,7 +17,8 @@ import {
   Send,
   Plus,
   Trash2,
-  Server
+  Server,
+  ArrowLeftRight
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -37,6 +38,10 @@ interface DomainRequestRow {
   id: string;
   domain: string;
   status: RequestStatus;
+  /** NEW = mail only; TRANSFER = move the registration to our Hostinger account. */
+  requestType: 'NEW' | 'TRANSFER';
+  transferStatus?: string | null;
+  transferStartedAt?: string | null;
   userNote: string | null;
   adminNote: string | null;
   createdAt: string;
@@ -88,6 +93,9 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   // "Add to Hostinger" progress: which request is being added + what step it is on.
   const [addingState, setAddingState] = useState<{ id: string; note: string } | null>(null);
   const addPollRef = useRef<{ cancelled: boolean }>({ cancelled: false });
+  // Domain transfer: per-row "use the plan's free transfer" choice + status-check busy state.
+  const [freeTransferById, setFreeTransferById] = useState<Record<string, boolean>>({});
+  const [checkingTransferId, setCheckingTransferId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<DomainRequestRow | null>(null);
@@ -311,6 +319,44 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
     }
   };
 
+  /**
+   * "Start Transfer" — starts moving the domain to Hostinger via the API.
+   * Transfers take days, so there is no polling here: the admin checks the
+   * status with "Check status" later. No DNS gate — transfer comes first
+   * (Transfer → DNS → Add to Hostinger → Approve).
+   */
+  const startTransfer = async (r: DomainRequestRow) => {
+    setBusyId(r.id);
+    setFeedback(null);
+    try {
+      const res = await api.post(`/admin/domain-requests/${r.id}/start-transfer`, { useFreeTransfer: freeTransferById[r.id] === true });
+      setFeedback({ type: 'success', message: res.data?.message || `Transfer started for ${r.domain}.` });
+      await load();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.response?.data?.error || 'Failed to start the transfer.' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const checkTransferStatus = async (r: DomainRequestRow) => {
+    setCheckingTransferId(r.id);
+    setFeedback(null);
+    try {
+      const res = await api.get(`/admin/domain-requests/${r.id}/transfer-status`);
+      const data = res.data?.data;
+      setFeedback({
+        type: data?.transferStatus === 'FAILED' ? 'error' : 'success',
+        message: data?.message || `Transfer status for ${r.domain}: ${data?.transferStatus || 'unknown'}.`
+      });
+      await load();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.response?.data?.error || 'Could not check the transfer status.' });
+    } finally {
+      setCheckingTransferId(null);
+    }
+  };
+
   const approve = async (r: DomainRequestRow) => {
     // Enforced order: DNS sent to the client first, domain on Hostinger second, then approve.
     if (!r.dnsSent) {
@@ -360,6 +406,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   // What is still missing before this request can be approved.
   const approveBlockers = (r: DomainRequestRow): string[] => {
     const missing: string[] = [];
+    if (r.requestType === 'TRANSFER' && r.transferStatus !== 'COMPLETED') missing.push('transfer the domain first');
     if (!r.dnsSent) missing.push('send DNS to the client');
     if (!r.hostinger.onHostinger) missing.push('add the domain to Hostinger (button below) or in hPanel + Sync Domains');
     return missing;
@@ -374,7 +421,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
         <div>
           <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">New Domain Requests</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Users who want business email on a new domain. Send <strong>DNS to the client</strong> first, add the domain to Hostinger with the <strong>Add to Hostinger</strong> button (or in hPanel), press <strong>Sync Domains</strong>, then <strong>Approve</strong>.
+            Users who want business email on a new domain. For a <strong>transfer</strong> request, start the transfer first (the client must unlock the domain and give the authorization code). Then send <strong>DNS to the client</strong>, add the domain to Hostinger with the <strong>Add to Hostinger</strong> button (or in hPanel), press <strong>Sync Domains</strong>, then <strong>Approve</strong>.
           </p>
           {syncedAt && <p className="text-[11px] text-slate-400 mt-1">Hostinger status as of {new Date(syncedAt).toLocaleString()}</p>}
         </div>
@@ -595,6 +642,9 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                       {copied === `d-${r.id}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                     </button>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${statusChip(r.status)}`}>{r.status}</span>
+                    {r.requestType === 'TRANSFER' && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/30">Transfer</span>
+                    )}
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                         r.hostinger.onHostinger
@@ -663,6 +713,20 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                       </span>
                     </div>
                   )}
+                  {r.requestType === 'TRANSFER' && (
+                    <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-lg bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/25 text-[11px] text-violet-700 dark:text-violet-300 font-semibold">
+                      <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {r.transferStatus === 'COMPLETED'
+                          ? 'Transfer completed — domain is on Hostinger. Send DNS, then Add to Hostinger.'
+                          : r.transferStatus === 'IN_PROGRESS'
+                            ? `Transfer in progress${r.transferStartedAt ? ` (started ${new Date(r.transferStartedAt).toLocaleString()})` : ''} — it can take a few days. Check the status to update it.`
+                            : r.transferStatus === 'FAILED'
+                              ? 'Transfer failed — check the domain in hPanel, then start it again.'
+                              : 'Transfer requested — the client unlocked the domain and gave the authorization code. Start the transfer to begin.'}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -675,6 +739,46 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                     <Globe className="w-3.5 h-3.5" />
                     <span>{r.dnsSent ? 'Update / Resend DNS' : 'Send DNS to Client'}</span>
                   </button>
+
+                  {r.requestType === 'TRANSFER' && (r.status === 'PENDING' || r.status === 'DELETED') && r.transferStatus !== 'COMPLETED' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label
+                        className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                        title="Use the plan's free transfer — claiming it removes the plan's free-domain offer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={freeTransferById[r.id] === true}
+                          onChange={(e) => setFreeTransferById((prev) => ({ ...prev, [r.id]: e.target.checked }))}
+                          className="rounded border-slate-300 text-violet-600 focus:ring-violet-500 cursor-pointer w-3.5 h-3.5"
+                        />
+                        Free transfer from plan
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => startTransfer(r)}
+                        disabled={busyId === r.id || r.transferStatus === 'IN_PROGRESS'}
+                        className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                        title="Start moving this domain to Hostinger via the API — the client must have unlocked it and given the authorization code"
+                      >
+                        {busyId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowLeftRight className="w-3.5 h-3.5" />}
+                        {r.transferStatus === 'IN_PROGRESS' ? 'Transfer running…' : 'Start Transfer'}
+                      </button>
+                    </div>
+                  )}
+
+                  {r.requestType === 'TRANSFER' && r.transferStatus === 'IN_PROGRESS' && (
+                    <button
+                      type="button"
+                      onClick={() => checkTransferStatus(r)}
+                      disabled={checkingTransferId === r.id}
+                      className="px-3 py-2 rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50/70 dark:bg-violet-500/10 hover:bg-violet-100 dark:hover:bg-violet-500/20 text-violet-700 dark:text-violet-300 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      title="Ask Hostinger for the current transfer status"
+                    >
+                      {checkingTransferId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                      Check status
+                    </button>
+                  )}
 
                   {(r.status === 'PENDING' || r.status === 'DELETED') && r.dnsSent && !r.hostinger.onHostinger && (
                     <button
