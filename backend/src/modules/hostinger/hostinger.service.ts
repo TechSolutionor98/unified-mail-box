@@ -572,8 +572,14 @@ export class HostingerService {
     } catch (err: any) {
       const parts = this.extractApiMessages(err);
       const detail = parts.length ? `: ${parts.join(' | ')}` : '';
+      // 2037 = the plan has no free transfer to claim. The generic "or use
+      // the plan's free transfer" hint would be wrong here — the free
+      // transfer is exactly what is missing.
+      const hint = /free domain transfer is not found|2037/i.test(parts.join(' '))
+        ? `the plan's free transfer is not available on this account — uncheck 'Free transfer from plan' and try again on a purchased transfer service, or check hPanel whether the plan still has its free transfer (claiming the free domain removes it)`
+        : `check that the domain is unlocked at its current registrar, the authorization code is right, and a transfer service has been purchased (or use the plan's free transfer)`;
       throw httpError(
-        `Hostinger could not start the transfer for ${cleanDomain}${detail} — check that the domain is unlocked at its current registrar, the authorization code is right, and a transfer service has been purchased (or use the plan's free transfer).`,
+        `Hostinger could not start the transfer for ${cleanDomain}${detail} — ${hint}.`,
         err?.response?.status === 422 ? 422 : 400
       );
     }
