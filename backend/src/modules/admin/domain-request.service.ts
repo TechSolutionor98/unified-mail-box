@@ -326,63 +326,6 @@ export class DomainRequestService {
     return { domain: req.domain, ...result };
   }
 
-  /**
-   * Starts the domain transfer for a TRANSFER request (the "Start Transfer"
-   * button). The client must already have unlocked the domain at its current
-   * registrar and given the EPP code. No DNS gate here — the transfer comes
-   * FIRST in the order (Transfer → DNS → Add to Hostinger → Approve).
-   */
-  public static async startTransfer(adminId: string, requestId: string, useFreeTransfer = false) {
-    const req = await prisma.domainRequest.findUnique({ where: { id: requestId }, include: { user: { select: { email: true } } } });
-    if (!req) throw httpError('Domain request not found', 404);
-    if (req.status !== 'PENDING' && req.status !== 'DELETED') {
-      throw httpError(`This request is already ${req.status.toLowerCase()}.`, 409);
-    }
-    if ((req as any).requestType !== 'TRANSFER') {
-      throw httpError('This is not a transfer request — only transfer requests can be started here.', 409);
-    }
-    if ((req as any).transferStatus === 'IN_PROGRESS') {
-      throw httpError(`The transfer for ${req.domain} is already running. Check its status instead of starting it again.`, 409);
-    }
-    if ((req as any).transferStatus === 'COMPLETED') {
-      throw httpError(`${req.domain} has already been transferred to Hostinger.`, 409);
-    }
-    let authCode: string | null = null;
-    if ((req as any).authCode) {
-      try {
-        authCode = defaultVault.decrypt<string>((req as any).authCode);
-      } catch {
-        throw httpError('The stored authorization code could not be read. Ask the client to submit the transfer request again with the code.', 500);
-      }
-    }
-    let contacts: TransferContactDetails | null = null;
-    if ((req as any).contactDetails) {
-      try {
-        // The vault's decrypt already JSON-parses the plaintext, so a stored
-        // JSON object comes back as an object, not a string — parse only if
-        // it is still a string.
-        const raw = defaultVault.decrypt<any>((req as any).contactDetails);
-        contacts = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      } catch {
-        throw httpError('The stored transfer contact details could not be read. Ask the client to submit the transfer request again.', 500);
-      }
-    }
-    const result = await HostingerService.startDomainTransfer(req.domain, authCode, useFreeTransfer, contacts);
-    await prisma.domainRequest.update({
-      where: { id: req.id },
-      data: { transferStatus: 'IN_PROGRESS', transferStartedAt: new Date() }
-    });
-    await AuditService.log({
-      actorId: adminId,
-      action: 'ADMIN_DOMAIN_TRANSFER_STARTED',
-      targetUserId: req.userId,
-      targetType: 'DOMAIN_REQUEST',
-      targetId: req.id,
-      metadata: { domain: req.domain, freeTransfer: useFreeTransfer }
-    });
-    return { domain: req.domain, userEmail: req.user.email, ...result };
-  }
-
   /** Checks the transfer status on Hostinger and records it; notifies the user when it completes. */
   public static async transferStatus(requestId: string) {
     const req = await prisma.domainRequest.findUnique({ where: { id: requestId } });

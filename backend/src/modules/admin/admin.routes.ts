@@ -247,15 +247,6 @@ router.get('/domain-requests/:id/hostinger-setup-status', ...adminOnly, async (r
   }
 });
 
-router.post('/domain-requests/:id/start-transfer', ...adminOnly, async (req, res, next) => {
-  try {
-    const r = await DomainRequestService.startTransfer(req.user!.id, req.params.id, req.body?.useFreeTransfer === true);
-    res.status(200).json({ success: true, message: r.message, data: r });
-  } catch (error) {
-    next(error);
-  }
-});
-
 router.get('/domain-requests/:id/transfer-status', ...adminOnly, async (req, res, next) => {
   try {
     const r = await DomainRequestService.transferStatus(req.params.id);
