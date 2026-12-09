@@ -338,7 +338,11 @@ export class DomainRequestService {
     let contacts: TransferContactDetails | null = null;
     if ((req as any).contactDetails) {
       try {
-        contacts = JSON.parse(defaultVault.decrypt<string>((req as any).contactDetails));
+        // The vault's decrypt already JSON-parses the plaintext, so a stored
+        // JSON object comes back as an object, not a string — parse only if
+        // it is still a string.
+        const raw = defaultVault.decrypt<any>((req as any).contactDetails);
+        contacts = typeof raw === 'string' ? JSON.parse(raw) : raw;
       } catch {
         throw httpError('The stored transfer contact details could not be read. Ask the client to submit the transfer request again.', 500);
       }
