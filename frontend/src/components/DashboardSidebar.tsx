@@ -41,7 +41,7 @@ export function DashboardSidebar({
   mailboxCount = 0
 }: DashboardSidebarProps) {
   const pathname = usePathname();
-  const [hostingExpanded, setHostingExpanded] = useState(true);
+  const [hostingExpanded, setHostingExpanded] = useState(false);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
@@ -69,9 +69,9 @@ export function DashboardSidebar({
       >
         <div className="p-4 space-y-1.5 overflow-y-auto">
           <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-100 dark:border-slate-800 md:hidden">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-              Navigation
-            </span>
+            <p className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            Workspace
+          </p>
             <button
               type="button"
               onClick={onCloseMobile}
@@ -82,9 +82,7 @@ export function DashboardSidebar({
             </button>
           </div>
 
-          <p className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-            Workspace
-          </p>
+          
 
           <Link
             href="/dashboard"

@@ -34,15 +34,14 @@ export default function HostingPlansPage() {
   const [isClaimOpen, setIsClaimOpen] = useState(false);
 
   const fetchPlansData = async () => {
-    const [accRes, quotaRes, domRes, reqRes] = await Promise.all([
-      api.get('/accounts'),
-      api.get('/accounts/quota'),
+    const [accRes, domRes, reqRes] = await Promise.all([
+      api.get('/accounts/my-requests'),
       api.get('/accounts/my-domains').catch(() => ({ data: { data: [] } })),
       api.get('/accounts/my-domain-requests').catch(() => ({ data: { data: [] } }))
     ]);
 
-    setAccounts(Array.isArray(accRes.data?.data) ? accRes.data.data : []);
-    setQuota(quotaRes.data?.data || null);
+    setAccounts(Array.isArray(accRes.data?.data?.accounts) ? accRes.data.data.accounts : []);
+    setQuota(accRes.data?.data?.userQuota || null);
     setAssignedDomains(
       Array.isArray(domRes.data?.data)
         ? domRes.data.data.map((d: { domain: string }) => d.domain.toLowerCase())
