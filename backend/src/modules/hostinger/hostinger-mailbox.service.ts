@@ -2,6 +2,7 @@ import { prisma, type EmailAccount } from '../../db';
 import { defaultVault } from '../../crypto/vault';
 import { env } from '../../config/env';
 import { AuditService } from '../audit/audit.service';
+import { ConnectionTester } from '../accounts/connection-tester';
 import { HostingerService } from './hostinger.service';
 import {
   HostingerApiError,
@@ -270,6 +271,56 @@ export class HostingerMailboxService {
 
     await this.audit(userId, account, 'HOSTINGER_MAILBOX_PASSWORD_CHANGED');
     return { success: true, message: `Password updated for ${account.email}.` };
+  }
+
+  /**
+   * Saves the mailbox's CURRENT password so its mail can sync — verifies it
+   * against IMAP first and stores the encrypted credentials. Unlike
+   * changePassword, this does NOT change anything on Hostinger. It is the
+   * missing step for mailboxes the admin linked via domain assignment: the
+   * app links the mailbox but never knew its password, so sync cannot run
+   * until the user enters it once here (or logs into webmail with it).
+   */
+  public static async savePassword(userId: string, accountId: string, password: string) {
+    const clean = String(password || '').trim();
+    if (!clean) throw httpError('Mailbox password is required.', 400);
+    const account = await prisma.emailAccount.findFirst({ where: { id: accountId, userId } });
+    if (!account) throw httpError('Email account not found', 404);
+
+    const sc = (account.serverConfig as Record<string, any> | null) || {};
+    const probe = await ConnectionTester.testImap({
+      host: String(sc.imapHost || 'imap.hostinger.com'),
+      port: Number(sc.imapPort || 993),
+      secure: sc.imapSecure !== undefined ? Boolean(sc.imapSecure) : true,
+      user: account.email,
+      pass: clean
+    });
+    if (!probe.success) {
+      throw httpError(
+        'Could not sign in to this mailbox with that password. Check the password, or ask the admin to set a new one from Manage → Password.',
+        401
+      );
+    }
+
+    const creds = {
+      imapHost: String(sc.imapHost || 'imap.hostinger.com'),
+      imapPort: Number(sc.imapPort || 993),
+      imapSecure: sc.imapSecure !== undefined ? Boolean(sc.imapSecure) : true,
+      imapUser: account.email,
+      imapPassword: clean,
+      smtpHost: String(sc.smtpHost || 'smtp.hostinger.com'),
+      smtpPort: Number(sc.smtpPort || 465),
+      smtpSecure: sc.smtpSecure !== undefined ? Boolean(sc.smtpSecure) : true,
+      smtpUser: account.email,
+      smtpPassword: clean
+    };
+    await prisma.emailAccount.update({
+      where: { id: account.id },
+      data: { encryptedCredentials: defaultVault.encrypt(creds), errorMessage: null }
+    });
+
+    await this.audit(userId, account, 'HOSTINGER_MAILBOX_PASSWORD_SAVED');
+    return { success: true, message: `Password saved for ${account.email}. Mail will now sync.` };
   }
 
   /** Permanently deletes the mailbox (and all its mail) from Hostinger. */

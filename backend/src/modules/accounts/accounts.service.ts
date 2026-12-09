@@ -1212,6 +1212,8 @@ export class AccountsService {
    */
   private static sanitizeAccount(account: any) {
     const { encryptedCredentials, initialPassword, ...safeAccount } = account;
-    return safeAccount;
+    // Boolean only — never the secret itself. The UI needs it to prompt for a
+    // mailbox password when an admin-linked mailbox has none saved yet.
+    return { ...safeAccount, hasCredentials: Boolean(encryptedCredentials) };
   }
 }

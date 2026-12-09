@@ -74,6 +74,8 @@ interface ConnectedAccount {
   adminNotes?: string | null;
   serverConfig?: { provider?: string; isLiveHostinger?: boolean; hostingerMailboxId?: string; hostingerOrderId?: string } | null;
   emailCount: number;
+  /** False when the mailbox was linked by the admin and no password is saved yet — sync cannot run until one is entered. */
+  hasCredentials?: boolean;
 }
 
 interface UserQuotaInfo {
@@ -163,6 +165,9 @@ export default function InboxPage() {
   const [syncType, setSyncType] = useState<'recent' | 'all'>('recent');
   const [searchQuery, setSearchQuery] = useState('');
   const [mailboxSearch, setMailboxSearch] = useState('');
+  // Mailbox password prompt — for admin-linked mailboxes with no saved password yet.
+  const [mailboxPassword, setMailboxPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
 
   // UI State
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
@@ -532,6 +537,27 @@ export default function InboxPage() {
       });
     } finally {
       setSyncing(false);
+    }
+  };
+
+  /**
+   * Saves this mailbox's CURRENT password (verified against IMAP, not changed
+   * on Hostinger) so its mail can sync. Needed once for mailboxes the admin
+   * linked via domain assignment — the app never knew their password.
+   */
+  const saveMailboxPassword = async () => {
+    if (!selectedAccountId || !mailboxPassword.trim()) return;
+    setSavingPassword(true);
+    try {
+      await api.post(`/accounts/${selectedAccountId}/save-password`, { password: mailboxPassword });
+      setMailboxPassword('');
+      setNotification({ type: 'success', message: 'Password saved — syncing your mailbox now.' });
+      await fetchAccounts();
+      await handleSyncMailbox();
+    } catch (err: any) {
+      setNotification({ type: 'error', message: err.response?.data?.error || 'Could not save the mailbox password.' });
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -2232,6 +2258,38 @@ export default function InboxPage() {
                     />
                   </div>
                 </form>
+
+                {/* Mailbox password needed — this mailbox was linked by the admin and no password is saved yet, so no mail can sync */}
+                {viewMode === 'webmail' && activeAccount && activeAccount.hasCredentials === false && (
+                  <div className="p-3 border-b border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 shrink-0">
+                    <p className="text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      Enter your mailbox password to receive mail for {activeAccount.email}
+                    </p>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
+                      This mailbox was assigned by the admin — its password is not saved here yet. Enter your Hostinger mailbox password once; it will only be saved, not changed.
+                    </p>
+                    <div className="flex gap-2 mt-2">
+                      <input
+                        type="password"
+                        value={mailboxPassword}
+                        onChange={(e) => setMailboxPassword(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') saveMailboxPassword(); }}
+                        placeholder="Mailbox password"
+                        className="flex-1 min-w-0 bg-white dark:bg-[#070b14] border border-amber-300 dark:border-amber-500/40 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={saveMailboxPassword}
+                        disabled={savingPassword || !mailboxPassword.trim()}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold disabled:opacity-50 flex items-center gap-1 shrink-0"
+                      >
+                        {savingPassword ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
+                        Save &amp; Sync
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Emails */}
                 <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60">

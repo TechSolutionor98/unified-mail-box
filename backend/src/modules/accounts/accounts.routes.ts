@@ -24,6 +24,7 @@ router.patch('/:id/quota', authenticate, AccountsController.updateQuota);
 router.get('/:id/connection-info', authenticate, HostingerMailboxController.connectionInfo);
 router.get('/:id/hostinger', authenticate, HostingerMailboxController.overview);
 router.patch('/:id/password', authenticate, HostingerMailboxController.changePassword);
+router.post('/:id/save-password', authenticate, HostingerMailboxController.savePassword);
 router.post('/:id/aliases', authenticate, HostingerMailboxController.createAlias);
 router.delete('/:id/aliases/:aliasId', authenticate, HostingerMailboxController.deleteAlias);
 router.post('/:id/forwarders', authenticate, HostingerMailboxController.createForwarder);

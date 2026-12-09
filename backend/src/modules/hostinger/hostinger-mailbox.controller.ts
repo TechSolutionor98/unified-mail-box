@@ -25,6 +25,11 @@ export class HostingerMailboxController {
     res.status(200).json(result);
   });
 
+  public static savePassword = wrap(async (req, res) => {
+    const result = await HostingerMailboxService.savePassword(uid(req), req.params.id, req.body?.password);
+    res.status(200).json(result);
+  });
+
   public static createAlias = wrap(async (req, res) => {
     const alias = await HostingerMailboxService.createAlias(uid(req), req.params.id, req.body?.localPart);
     res.status(201).json({ success: true, message: `Alias ${alias.address} created`, data: alias });
