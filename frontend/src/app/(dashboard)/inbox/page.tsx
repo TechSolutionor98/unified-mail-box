@@ -60,6 +60,7 @@ import { DomainDnsModal } from '@/components/DomainDnsModal';
 import { MailboxSettingsModal } from '@/components/MailboxSettingsModal';
 import { DomainSettingsModal } from '@/components/DomainSettingsModal';
 import { ConnectAppsModal } from '@/components/ConnectAppsModal';
+import { DashboardSidebar } from '@/components/DashboardSidebar';
 
 interface ConnectedAccount {
   id: string;
@@ -134,6 +135,7 @@ export default function InboxPage() {
 
   // View Mode: 'manager' (Default Mailbox & Storage Hub) | 'webmail' (Full Webmail Inbox)
   const [viewMode, setViewMode] = useState<'manager' | 'webmail'>('manager');
+  const [isManagerSidebarOpen, setIsManagerSidebarOpen] = useState(false);
 
   // Domain View: null = Show All Domains list (Hostinger style) | string = Show specific domain's mailboxes
   const [selectedDomainView, setSelectedDomainView] = useState<string | null>(null);
@@ -782,6 +784,22 @@ export default function InboxPage() {
     });
   }, [userDomains]);
 
+  // Preselect domain from ?domain= query param or fall back to the first domain
+  useEffect(() => {
+    if (userDomains.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const requestedDomain = params.get('domain')?.toLowerCase();
+    if (requestedDomain && userDomains.some((d) => d.toLowerCase() === requestedDomain)) {
+      if (selectedDomainView?.toLowerCase() !== requestedDomain) {
+        setSelectedDomainView(requestedDomain);
+      }
+      return;
+    }
+    if (!selectedDomainView) {
+      setSelectedDomainView(userDomains[0]);
+    }
+  }, [selectedDomainView, userDomains]);
+
   const primaryDomain = selectedDomainView || userDomains[0] || '';
 
   return (
@@ -789,6 +807,16 @@ export default function InboxPage() {
       {/* GLOBAL NAVBAR */}
       <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0a0e17]/95 backdrop-blur-md px-4 sm:px-8 flex items-center justify-between shrink-0 z-30 shadow-sm">
         <div className="flex items-center gap-3">
+          {viewMode === 'manager' && (
+            <button
+              type="button"
+              onClick={() => setIsManagerSidebarOpen(true)}
+              aria-label="Open navigation menu"
+              className="md:hidden p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          )}
           <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25">
             <Mail className="w-5 h-5" />
           </div>
@@ -954,14 +982,6 @@ export default function InboxPage() {
             </div>
             <span className="font-bold text-slate-800 dark:text-slate-200">{user?.email}</span>
           </div>
-
-          <button
-            onClick={() => logout()}
-            title="Sign Out"
-            className="px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-500/20 bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-bold transition flex items-center gap-1.5"
-          >
-            <LogOut className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Logout</span>
-          </button>
         </div>
       </header>
 
@@ -997,18 +1017,28 @@ export default function InboxPage() {
           /* ========================================================================= */
           /* 1. HOSTINGER EMAIL ACCOUNTS & STORAGE MANAGEMENT DASHBOARD               */
           /* ========================================================================= */
-          <div className="flex-1 overflow-y-auto p-4 sm:p-8 max-w-7xl mx-auto w-full space-y-6">
-            {/* Hostinger Breadcrumbs */}
+          <div className="flex-1 flex overflow-hidden">
+            <DashboardSidebar
+              onLogout={() => logout()}
+              isMobileOpen={isManagerSidebarOpen}
+              onCloseMobile={() => setIsManagerSidebarOpen(false)}
+              userEmail={user?.email}
+              domainCount={userDomains.length}
+              mailboxCount={accounts.length}
+            />
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-8">
+              <div className="max-w-7xl mx-auto w-full space-y-6">
+            {/* Breadcrumbs */}
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
               {selectedDomainView ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDomainView(null)}
+                  <Link
+                    href="/domains"
                     className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 hover:underline font-bold"
                   >
                     <Globe className="w-3.5 h-3.5" /> All Domains
-                  </button>
+                  </Link>
                   <span>&gt;</span>
                   <span className="text-slate-800 dark:text-slate-200 font-extrabold font-mono">{selectedDomainView}</span>
                   <span>&gt;</span>
@@ -1017,10 +1047,10 @@ export default function InboxPage() {
               ) : (
                 <>
                   <span className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-bold">
-                    <Globe className="w-3.5 h-3.5" /> Emails
+                    <Mail className="w-3.5 h-3.5" /> Emails
                   </span>
                   <span>&gt;</span>
-                  <span className="text-slate-800 dark:text-slate-200 font-bold">Domains Overview</span>
+                  <span className="text-slate-800 dark:text-slate-200 font-bold">cPanel Email Accounts</span>
                 </>
               )}
             </div>
@@ -1074,13 +1104,12 @@ export default function InboxPage() {
 
               <div className="space-y-2 z-10">
                 {selectedDomainView && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDomainView(null)}
+                  <Link
+                    href="/domains"
                     className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center gap-1.5 w-fit mb-2"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5" /> Back to All Domains
-                  </button>
+                    <ArrowLeft className="w-3.5 h-3.5" /> All Domains
+                  </Link>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5">
@@ -1335,7 +1364,9 @@ export default function InboxPage() {
                       return (
                         <div
                           key={domain}
-                          onClick={() => setSelectedDomainView(domain)}
+                          onClick={() => {
+                            setSelectedDomainView(domain);
+                          }}
                           className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 hover:border-indigo-500/50 hover:shadow-lg transition-all duration-200 cursor-pointer group flex flex-col md:flex-row items-start md:items-center justify-between gap-5"
                         >
                           <div className="flex items-center gap-4 min-w-0">
@@ -1426,7 +1457,9 @@ export default function InboxPage() {
 
                             <button
                               type="button"
-                              onClick={() => setSelectedDomainView(domain)}
+                              onClick={() => {
+                                setSelectedDomainView(domain);
+                              }}
                               className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center gap-1.5 active:scale-95"
                             >
                               <span>Mailboxes</span>
@@ -1486,32 +1519,58 @@ export default function InboxPage() {
                 )}
               </div>
             ) : (
-              /* 2. MAILBOXES FOR SELECTED DOMAIN */
+              /* 2. MAILBOXES FOR SELECTED DOMAIN (cPanel Email Accounts style) */
               <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
-                      <button
-                        onClick={() => setSelectedDomainView(null)}
+                      <Link
+                        href="/domains"
                         className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
                       >
                         <ArrowLeft className="w-3 h-3" /> All Domains
-                      </button>
+                      </Link>
                       <span className="text-slate-400 text-xs">/</span>
                       <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
                         {selectedDomainView}
                       </span>
                     </div>
                     <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                      Mailboxes for {selectedDomainView} ({domainFilteredMailboxes.length})
+                      Email Accounts &mdash; {selectedDomainView} ({domainFilteredMailboxes.length})
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       Manage mailboxes, storage allocation, and open webmail for @{selectedDomainView}.
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <div className="relative flex-1 sm:w-64">
+                  {/* Top-right controls including in-page Domain Switcher box (per sample cPanel guide) */}
+                  <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                    {userDomains.length > 0 && (
+                      <div className="flex items-center gap-2 bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-xl px-3 py-1.5 shadow-sm">
+                        <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Domain:
+                        </span>
+                        <select
+                          aria-label="Switch domain"
+                          value={selectedDomainView || ''}
+                          onChange={(e) => setSelectedDomainView(e.target.value)}
+                          className="bg-transparent text-xs font-extrabold font-mono text-slate-900 dark:text-white focus:outline-none cursor-pointer pr-1"
+                        >
+                          {userDomains.map((dom) => (
+                            <option
+                              key={dom}
+                              value={dom}
+                              className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            >
+                              {dom}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="relative flex-1 sm:w-56">
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
@@ -1616,7 +1675,7 @@ export default function InboxPage() {
                             openWebmailForAccount(acc);
                           }
                         }}
-                        className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border transition-all duration-200 shadow-sm cursor-pointer group hover:border-indigo-500/50 hover:shadow-lg ${
+                        className={`p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#0c121e] border transition-all duration-200 shadow-sm cursor-pointer group hover:border-indigo-500/50 hover:shadow-lg ${
                           acc.status === 'PENDING_SETUP'
                             ? 'border-amber-200 dark:border-amber-500/25'
                             : acc.status === 'REJECTED'
@@ -1624,29 +1683,30 @@ export default function InboxPage() {
                             : 'border-slate-200 dark:border-slate-800/80 hover:bg-slate-50/50 dark:hover:bg-[#0e1626]/50'
                         }`}
                       >
-                        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
+                        <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">
                           {/* Left: Email Details & Status */}
-                          <div className="flex items-start gap-3.5 flex-1 min-w-0">
-                            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-md font-extrabold text-sm uppercase mt-0.5">
+                          <div className="flex items-center gap-3 flex-1 min-w-0">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-md font-extrabold text-xs uppercase">
                               {acc.email.substring(0, 2).toUpperCase()}
                             </div>
 
-                            <div className="space-y-1 min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white font-mono truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
-                                  {acc.email}
-                                </h3>
-                              </div>
+                            <div className="space-y-0.5 min-w-0 flex-1">
+                              <h3
+                                title={acc.email}
+                                className="font-extrabold text-sm text-slate-900 dark:text-white font-mono truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition"
+                              >
+                                {acc.email}
+                              </h3>
 
-                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                                 {acc.displayName || acc.email} &bull; {acc.emailCount || 0} messages synced
                               </p>
                             </div>
                           </div>
 
                           {/* Center: Storage Used */}
-                          <div className="w-full lg:w-72 p-3.5 rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800/80 space-y-2">
-                            <div className="flex items-center justify-between text-xs">
+                          <div className="w-full xl:w-56 shrink-0 p-2.5 rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800/80 space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px]">
                               <span className="font-bold text-slate-700 dark:text-slate-300">
                                 Storage Used:
                               </span>
@@ -1655,7 +1715,7 @@ export default function InboxPage() {
                               </span>
                             </div>
 
-                            <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
+                            <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
                               <div
                                 style={{ width: `${Math.max(accUsedGB > 0 ? 3 : 0, usagePercent)}%` }}
                                 className={`h-full ${isStorageFull ? 'bg-red-500' : 'bg-gradient-to-r from-indigo-500 to-sky-500'}`}
@@ -1663,13 +1723,13 @@ export default function InboxPage() {
                             </div>
 
                             <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                              <span>Account Limit: <strong className="text-slate-700 dark:text-slate-300">{totalCapacityGB} GB</strong></span>
+                              <span>Limit: <strong className="text-slate-700 dark:text-slate-300">{totalCapacityGB} GB</strong></span>
                               <span>Label: {formatStorage(acc.storageQuotaBytes)}</span>
                             </div>
                           </div>
 
                           {/* Right: Actions */}
-                          <div className="flex items-center gap-2 w-full lg:w-auto justify-end" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0 justify-end" onClick={(e) => e.stopPropagation()}>
                             {/* Adjust Storage Button */}
                             <button
                               type="button"
@@ -1694,7 +1754,7 @@ export default function InboxPage() {
                                   }
                                 }
                               }}
-                              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5"
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5 whitespace-nowrap"
                             >
                               <Sliders className="w-3.5 h-3.5 text-indigo-500" />
                               <span>{isEditing ? 'Cancel' : 'Adjust Storage'}</span>
@@ -1710,7 +1770,7 @@ export default function InboxPage() {
                                   setManageTab('password');
                                   setManageAccount(acc);
                                 }}
-                                className="px-3 py-2 rounded-xl border border-purple-200 dark:border-purple-500/30 bg-purple-50/50 dark:bg-purple-500/10 hover:bg-purple-100 dark:hover:bg-purple-500/20 text-xs font-bold text-purple-700 dark:text-purple-300 transition flex items-center gap-1.5"
+                                className="px-2.5 py-1.5 rounded-lg border border-purple-200 dark:border-purple-500/30 bg-purple-50/50 dark:bg-purple-500/10 hover:bg-purple-100 dark:hover:bg-purple-500/20 text-[11px] font-bold text-purple-700 dark:text-purple-300 transition flex items-center gap-1.5 whitespace-nowrap"
                                 title="Password, aliases, forwarders, auto-reply"
                               >
                                 <KeyRound className="w-3.5 h-3.5 text-purple-500" />
@@ -1726,7 +1786,7 @@ export default function InboxPage() {
                                   e.stopPropagation();
                                   openWebmailForAccount(acc);
                                 }}
-                                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center gap-1.5 active:scale-95"
+                                className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-[11px] font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center gap-1.5 whitespace-nowrap active:scale-95"
                               >
                                 <span>Webmail</span>
                                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1994,6 +2054,8 @@ export default function InboxPage() {
               )}
             </div>
             )}
+              </div>
+            </div>
           </div>
         ) : (
           /* ========================================================================= */
