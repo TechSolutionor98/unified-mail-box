@@ -572,12 +572,19 @@ export class HostingerService {
     } catch (err: any) {
       const parts = this.extractApiMessages(err);
       const detail = parts.length ? `: ${parts.join(' | ')}` : '';
-      // 2037 = the plan has no free transfer to claim. The generic "or use
-      // the plan's free transfer" hint would be wrong here — the free
-      // transfer is exactly what is missing.
-      const hint = /free domain transfer is not found|2037/i.test(parts.join(' '))
-        ? `the plan's free transfer is not available on this account — uncheck 'Free transfer from plan' and try again on a purchased transfer service, or check hPanel whether the plan still has its free transfer (claiming the free domain removes it)`
-        : `check that the domain is unlocked at its current registrar, the authorization code is right, and a transfer service has been purchased (or use the plan's free transfer)`;
+      // 2037 has two faces: on the free-transfer claim it means the plan has
+      // no free transfer; on the paid route it means no transfer service was
+      // ever purchased. Each needs different guidance — the old hint told an
+      // already-unticked admin to untick again.
+      const joined = parts.join(' ');
+      let hint: string;
+      if (/free domain transfer is not found/i.test(joined)) {
+        hint = `the plan's free transfer is not available on this account — uncheck 'Free transfer from plan' and try again on a purchased transfer service, or check hPanel whether the plan still has its free transfer (claiming the free domain removes it)`;
+      } else if (/2037/i.test(joined)) {
+        hint = `no transfer service is available on this account — buy a domain transfer service in hPanel first (or check whether the plan still has its free transfer and tick 'Free transfer from plan')`;
+      } else {
+        hint = `check that the domain is unlocked at its current registrar, the authorization code is right, and a transfer service has been purchased (or use the plan's free transfer)`;
+      }
       throw httpError(
         `Hostinger could not start the transfer for ${cleanDomain}${detail} — ${hint}.`,
         err?.response?.status === 422 ? 422 : 400
