@@ -234,6 +234,42 @@ export class DomainRequestService {
     return { domain: req.domain, userEmail: req.user.email, onHostinger, createdMailboxes, linkedMailboxes, stillPending };
   }
 
+  /**
+   * Adds the requested domain to Hostinger via the API (website setup on the
+   * configured hosting order) — the "Add to Hostinger" button.
+   * Same DNS gate as approve: the DNS records must have been sent to the
+   * client first, so the enforced order (DNS → Hostinger → Approve) stays intact.
+   */
+  public static async addToHostinger(adminId: string, requestId: string) {
+    const req = await prisma.domainRequest.findUnique({ where: { id: requestId }, include: { user: { select: { email: true } } } });
+    if (!req) throw httpError('Domain request not found', 404);
+    if (req.status !== 'PENDING' && req.status !== 'DELETED') {
+      throw httpError(`This request is already ${req.status.toLowerCase()}.`, 409);
+    }
+    const dnsOverride = await prisma.systemSetting.findUnique({ where: { key: `domain_dns_override:${req.domain}` } });
+    if (!dnsOverride) {
+      throw httpError('Send the DNS records to the client first (Send DNS to Client), then add the domain to Hostinger.', 409);
+    }
+    const result = await HostingerService.addDomainToHostinger(req.domain);
+    await AuditService.log({
+      actorId: adminId,
+      action: 'ADMIN_DOMAIN_ADD_TO_HOSTINGER',
+      targetUserId: req.userId,
+      targetType: 'DOMAIN_REQUEST',
+      targetId: req.id,
+      metadata: { domain: req.domain, started: result.started, alreadyOnHostinger: result.alreadyOnHostinger, alreadyInProgress: result.alreadyInProgress }
+    });
+    return { domain: req.domain, userEmail: req.user.email, ...result };
+  }
+
+  /** Polls the Hostinger website setup for a domain request and whether its mail order is visible yet. */
+  public static async hostingerSetupStatus(requestId: string) {
+    const req = await prisma.domainRequest.findUnique({ where: { id: requestId } });
+    if (!req) throw httpError('Domain request not found', 404);
+    const result = await HostingerService.checkAddToHostingerStatus(req.domain);
+    return { domain: req.domain, ...result };
+  }
+
   /** Rejects the request and marks the user's pending mailboxes on that domain as rejected. */
   public static async reject(adminId: string, requestId: string, reason?: string) {
     const req = await prisma.domainRequest.findUnique({ where: { id: requestId } });

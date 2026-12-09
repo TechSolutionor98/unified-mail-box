@@ -8,6 +8,8 @@ import { HostingerMailClient } from './hostinger-mail.client';
 export interface HostingerConfig {
   apiToken: string;
   apiUrl: string;
+  /** Web/Cloud hosting order new domains are added to via the "Add to Hostinger" button. Empty = not configured (button refuses to run). */
+  hostingOrderId: string;
   autoProvision: boolean;
   nameservers: string[];
   imapHost: string;
@@ -25,6 +27,7 @@ export interface HostingerConfig {
 const DEFAULT_HOSTINGER_CONFIG: HostingerConfig = {
   apiToken: process.env.HOSTINGER_API_TOKEN || '',
   apiUrl: process.env.HOSTINGER_API_URL || 'https://developers.hostinger.com/api',
+  hostingOrderId: process.env.HOSTINGER_HOSTING_ORDER_ID || '',
   autoProvision: true,
   nameservers: ['ns1.dns-parking.com', 'ns2.dns-parking.com'],
   imapHost: 'imap.hostinger.com',
@@ -43,6 +46,12 @@ const DEFAULT_HOSTINGER_CONFIG: HostingerConfig = {
 };
 
 const SYSTEM_SETTING_KEY = 'hostinger_integration_config';
+
+const httpError = (message: string, statusCode: number) => {
+  const err: any = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+};
 
 export class HostingerService {
   /**
@@ -190,6 +199,173 @@ export class HostingerService {
     const token = (config.apiToken || '').trim();
     if (token.length <= 10) return null;
     return new HostingerMailClient(token);
+  }
+
+  /**
+   * The configured Web/Cloud hosting order ID, or null when it is missing/invalid.
+   * The "Add to Hostinger" button refuses to run without it — a guessed order
+   * would add the client's domain to the wrong hosting plan.
+   */
+  private static getHostingOrderId(config: HostingerConfig): number | null {
+    const n = Number(String(config.hostingOrderId || '').trim());
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+
+  /**
+   * Adds a domain to the hosting plan as an (empty) website via the Hostinger
+   * Hosting API: POST /api/hosting/v1/orders/{order_id}/onboardings.
+   * This is the API equivalent of adding an addon domain in hPanel.
+   * The setup runs asynchronously — poll getWebsiteSetupStatus(domain) until
+   * it is `completed`. Returns { alreadyInProgress: true } when a setup for
+   * the same domain is already running (HTTP 409).
+   */
+  public static async startWebsiteOnboarding(domain: string): Promise<{ setupId?: string; alreadyInProgress?: boolean }> {
+    const config = await this.getConfig();
+    const orderId = this.getHostingOrderId(config);
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    if (!orderId) {
+      throw httpError('Hosting order ID is not configured. Set it in Admin → Hostinger Integration → Hosting order ID.', 409);
+    }
+    const cleanDomain = domain.trim().toLowerCase();
+    try {
+      const res = await axios.post(
+        `${config.apiUrl}/hosting/v1/orders/${orderId}/onboardings`,
+        { domain: cleanDomain },
+        {
+          headers: {
+            Authorization: `Bearer ${config.apiToken.trim()}`,
+            'Content-Type': 'application/json'
+          },
+          timeout: 15000
+        }
+      );
+      const setup = res.data?.data || res.data || {};
+      return { setupId: setup.id ? String(setup.id) : undefined };
+    } catch (err: any) {
+      if (err?.response?.status === 409) return { alreadyInProgress: true };
+      throw err;
+    }
+  }
+
+  /**
+   * Polls the website setup for a domain: GET /api/hosting/v1/onboardings?domain=…
+   * Statuses: `completed` (ready), `failed`, anything else counts as still pending.
+   */
+  public static async getWebsiteSetupStatus(domain: string): Promise<{ status: 'pending' | 'completed' | 'failed'; setupId?: string; rawStatus?: string }> {
+    const config = await this.getConfig();
+    const orderId = this.getHostingOrderId(config);
+    if (!config.apiToken || config.apiToken.trim().length <= 10 || !orderId) {
+      throw httpError('Hostinger API token or hosting order ID is not configured.', 409);
+    }
+    const cleanDomain = domain.trim().toLowerCase();
+    const res = await axios.get(`${config.apiUrl}/hosting/v1/onboardings`, {
+      params: { domain: cleanDomain },
+      headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+      timeout: 15000
+    });
+    const setups: any[] = Array.isArray(res.data?.data)
+      ? res.data.data
+      : Array.isArray(res.data)
+        ? res.data
+        : [];
+    const match = setups.find((s: any) => String(s.domain || '').toLowerCase() === cleanDomain) || setups[0];
+    if (!match) return { status: 'pending' };
+    const raw = String(match.status || '').toLowerCase();
+    if (raw === 'completed') return { status: 'completed', setupId: match.id ? String(match.id) : undefined, rawStatus: raw };
+    if (raw === 'failed' || raw === 'error') return { status: 'failed', setupId: match.id ? String(match.id) : undefined, rawStatus: raw };
+    return { status: 'pending', setupId: match.id ? String(match.id) : undefined, rawStatus: raw };
+  }
+
+  /**
+   * Starts adding a domain to Hostinger (the "Add to Hostinger" button).
+   * If the domain already has an active mail order, there is nothing to add.
+   * NOTE: whether the website setup also creates a mail order is what the
+   * first live test must prove — checkAddToHostingerStatus reports it honestly.
+   */
+  public static async addDomainToHostinger(domain: string): Promise<{
+    started: boolean;
+    alreadyOnHostinger: boolean;
+    alreadyInProgress: boolean;
+    mailOrderFound: boolean;
+    message: string;
+  }> {
+    const cleanDomain = domain.trim().toLowerCase();
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    if (!this.getHostingOrderId(config)) {
+      throw httpError('Hosting order ID is not configured. Set it in Admin → Hostinger Integration → Hosting order ID.', 409);
+    }
+    const mailClient = await this.getMailClient();
+    if (mailClient) {
+      try {
+        const order = await mailClient.findOrderForDomain(cleanDomain);
+        if (order && order.status === 'active') {
+          return {
+            started: false,
+            alreadyOnHostinger: true,
+            alreadyInProgress: false,
+            mailOrderFound: true,
+            message: `${cleanDomain} is already on Hostinger. Press Sync Domains, then approve.`
+          };
+        }
+      } catch { /* fall through to onboarding */ }
+    }
+    const res = await this.startWebsiteOnboarding(cleanDomain);
+    return {
+      started: true,
+      alreadyOnHostinger: false,
+      alreadyInProgress: Boolean(res.alreadyInProgress),
+      mailOrderFound: false,
+      message: res.alreadyInProgress
+        ? `A Hostinger setup for ${cleanDomain} is already running. Wait for it to finish, then press Sync Domains.`
+        : `Adding ${cleanDomain} to Hostinger… setup started, this usually takes a minute or two.`
+    };
+  }
+
+  /**
+   * Checks the website setup for a domain and, once it is completed, whether
+   * a mail order for the domain is now visible in the Mail API. That second
+   * check is what decides whether Approve can be unlocked.
+   */
+  public static async checkAddToHostingerStatus(domain: string): Promise<{
+    setupStatus: 'pending' | 'completed' | 'failed';
+    mailOrderFound: boolean;
+    mailOrderId?: string;
+    message: string;
+  }> {
+    const cleanDomain = domain.trim().toLowerCase();
+    const setup = await this.getWebsiteSetupStatus(cleanDomain);
+    let mailOrderFound = false;
+    let mailOrderId: string | undefined;
+    if (setup.status === 'completed') {
+      const mailClient = await this.getMailClient();
+      if (mailClient) {
+        try {
+          const order = await mailClient.findOrderForDomain(cleanDomain);
+          if (order) {
+            mailOrderFound = true;
+            mailOrderId = String(order.id);
+          }
+        } catch { /* mail order not visible yet */ }
+      }
+    }
+    return {
+      setupStatus: setup.status,
+      mailOrderFound,
+      mailOrderId,
+      message:
+        setup.status === 'completed'
+          ? mailOrderFound
+            ? `${cleanDomain} is now on Hostinger with a mail order.`
+            : `${cleanDomain} was added as a website, but no mail order is visible yet. Press Sync Domains and check again — if it still does not appear, add the domain in hPanel.`
+          : setup.status === 'failed'
+            ? `Hostinger setup for ${cleanDomain} failed. Check the domain in hPanel.`
+            : `Hostinger setup for ${cleanDomain} is still running…`
+    };
   }
 
   /**
@@ -446,11 +622,12 @@ export class HostingerService {
         };
       }
     } else {
-      if (config.apiToken && config.apiToken.trim().length > 10) {
+      const hostingOrderId = this.getHostingOrderId(config);
+      if (config.apiToken && config.apiToken.trim().length > 10 && hostingOrderId) {
         try {
           const verifyRes = await axios.post(
             'https://developers.hostinger.com/api/hosting/v1/domains/verify-ownership',
-            { domain: cleanDomain, order_id: 201569423 },
+            { domain: cleanDomain, order_id: hostingOrderId },
             {
               headers: {
                 Authorization: `Bearer ${config.apiToken.trim()}`,
@@ -516,11 +693,7 @@ export class HostingerService {
 
         // Try onboarding domain as website if not already present
         try {
-          await axios.post(
-            'https://developers.hostinger.com/api/hosting/v1/websites',
-            { order_id: 201569423, domain: cleanDomain },
-            { headers, timeout: 8000 }
-          );
+          await this.startWebsiteOnboarding(cleanDomain);
           onboarded = true;
         } catch (webErr: any) {
           if (webErr.response?.status === 409 || webErr.response?.data?.message?.includes('already')) {
@@ -856,11 +1029,12 @@ export class HostingerService {
       ((Array.isArray(adminProvidedDns.records) && adminProvidedDns.records.length > 0) ||
         adminProvidedDns.verificationTxt)
     );
-    if (!hasAdminProvided && config.apiToken && config.apiToken.trim().length > 10) {
+    const hostingOrderId = this.getHostingOrderId(config);
+    if (!hasAdminProvided && config.apiToken && config.apiToken.trim().length > 10 && hostingOrderId) {
       try {
         const verifyRes = await axios.post(
           'https://developers.hostinger.com/api/hosting/v1/domains/verify-ownership',
-          { domain: cleanDomain, order_id: 201569423 },
+          { domain: cleanDomain, order_id: hostingOrderId },
           {
             headers: {
               Authorization: `Bearer ${config.apiToken.trim()}`,

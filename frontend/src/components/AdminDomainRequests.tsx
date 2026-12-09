@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   RefreshCw,
   Globe,
@@ -16,7 +16,8 @@ import {
   Bell,
   Send,
   Plus,
-  Trash2
+  Trash2,
+  Server
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -84,6 +85,9 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  // "Add to Hostinger" progress: which request is being added + what step it is on.
+  const [addingState, setAddingState] = useState<{ id: string; note: string } | null>(null);
+  const addPollRef = useRef<{ cancelled: boolean }>({ cancelled: false });
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<DomainRequestRow | null>(null);
@@ -209,6 +213,9 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter]);
 
+  // Stop any running "Add to Hostinger" poll if this panel unmounts.
+  useEffect(() => () => { addPollRef.current.cancelled = true; }, []);
+
   const load = async () => {
     setLoading(true);
     try {
@@ -237,6 +244,73 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
     }
   };
 
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /**
+   * "Add to Hostinger" — adds the domain to the hosting plan via the Hostinger
+   * API (no hPanel visit), then polls the setup until it completes and checks
+   * whether a mail order for the domain is visible. Only runs after DNS was
+   * sent to the client, keeping the enforced order (DNS → Hostinger → Approve).
+   */
+  const addToHostinger = async (r: DomainRequestRow) => {
+    if (!r.dnsSent) {
+      setFeedback({ type: 'error', message: `Send the DNS records to the client first — use "Send DNS to Client" for ${r.domain}, then add it to Hostinger.` });
+      return;
+    }
+    setAddingState({ id: r.id, note: `Adding ${r.domain} to Hostinger…` });
+    setFeedback(null);
+    try {
+      const res = await api.post(`/admin/domain-requests/${r.id}/add-to-hostinger`);
+      const data = res.data?.data;
+      if (data?.alreadyOnHostinger) {
+        await syncDomains();
+        setFeedback({ type: 'success', message: res.data?.message || `${r.domain} is already on Hostinger.` });
+        setAddingState(null);
+        return;
+      }
+      // Setup runs async on Hostinger — poll every 15s, up to ~5 minutes.
+      const poll = { cancelled: false };
+      addPollRef.current = poll;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        if (poll.cancelled) return;
+        await sleep(15000);
+        if (poll.cancelled) return;
+        let statusRes;
+        try {
+          statusRes = await api.get(`/admin/domain-requests/${r.id}/hostinger-setup-status`);
+        } catch (e: any) {
+          setFeedback({ type: 'error', message: e?.response?.data?.error || 'Could not check the Hostinger setup status.' });
+          setAddingState(null);
+          return;
+        }
+        const st = statusRes.data?.data;
+        if (st?.setupStatus === 'completed') {
+          if (st.mailOrderFound) {
+            setAddingState({ id: r.id, note: 'Finishing up — syncing domains…' });
+            await syncDomains();
+            setFeedback({ type: 'success', message: `${r.domain} is now on Hostinger with a mail order — you can Approve it now.` });
+          } else {
+            setFeedback({ type: 'error', message: st.message || `${r.domain} was added as a website, but no mail order is visible yet. Press Sync Domains and check again.` });
+            await load();
+          }
+          setAddingState(null);
+          return;
+        }
+        if (st?.setupStatus === 'failed') {
+          setFeedback({ type: 'error', message: st.message || `Hostinger setup for ${r.domain} failed.` });
+          setAddingState(null);
+          return;
+        }
+        setAddingState({ id: r.id, note: `Hostinger setup running… (${attempt + 1}/20 checks)` });
+      }
+      setFeedback({ type: 'error', message: `Setup for ${r.domain} is still running after ~5 minutes. Press Sync Domains to check again later.` });
+      setAddingState(null);
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.response?.data?.error || 'Failed to add the domain to Hostinger' });
+      setAddingState(null);
+    }
+  };
+
   const approve = async (r: DomainRequestRow) => {
     // Enforced order: DNS sent to the client first, domain on Hostinger second, then approve.
     if (!r.dnsSent) {
@@ -244,7 +318,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
       return;
     }
     if (!r.hostinger.onHostinger) {
-      setFeedback({ type: 'error', message: `${r.domain} is not on Hostinger yet. Add it in Hostinger hPanel, press "Sync Domains", then approve.` });
+      setFeedback({ type: 'error', message: `${r.domain} is not on Hostinger yet. Use "Add to Hostinger" (or add it in hPanel), press "Sync Domains", then approve.` });
       return;
     }
     setBusyId(r.id);
@@ -287,7 +361,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   const approveBlockers = (r: DomainRequestRow): string[] => {
     const missing: string[] = [];
     if (!r.dnsSent) missing.push('send DNS to the client');
-    if (!r.hostinger.onHostinger) missing.push('add the domain in Hostinger hPanel + Sync Domains');
+    if (!r.hostinger.onHostinger) missing.push('add the domain to Hostinger (button below) or in hPanel + Sync Domains');
     return missing;
   };
 
@@ -300,7 +374,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
         <div>
           <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">New Domain Requests</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Users who want business email on a new domain. Send <strong>DNS to the client</strong> first, add the domain in Hostinger hPanel, press <strong>Sync Domains</strong>, then <strong>Approve</strong>.
+            Users who want business email on a new domain. Send <strong>DNS to the client</strong> first, add the domain to Hostinger with the <strong>Add to Hostinger</strong> button (or in hPanel), press <strong>Sync Domains</strong>, then <strong>Approve</strong>.
           </p>
           {syncedAt && <p className="text-[11px] text-slate-400 mt-1">Hostinger status as of {new Date(syncedAt).toLocaleString()}</p>}
         </div>
@@ -602,6 +676,19 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                     <span>{r.dnsSent ? 'Update / Resend DNS' : 'Send DNS to Client'}</span>
                   </button>
 
+                  {(r.status === 'PENDING' || r.status === 'DELETED') && r.dnsSent && !r.hostinger.onHostinger && (
+                    <button
+                      type="button"
+                      onClick={() => addToHostinger(r)}
+                      disabled={addingState?.id === r.id || busyId === r.id}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      title="Add this domain to Hostinger via the API — no hPanel visit needed"
+                    >
+                      {addingState?.id === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Server className="w-3.5 h-3.5" />}
+                      {addingState?.id === r.id ? 'Adding…' : 'Add to Hostinger'}
+                    </button>
+                  )}
+
                   {r.status === 'DELETED' && (
                     <button
                       type="button"
@@ -645,6 +732,13 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                     <p className="w-full text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1 justify-end">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       Approve is locked — first {approveBlockers(r).join(' and ')}.
+                    </p>
+                  )}
+
+                  {addingState?.id === r.id && (
+                    <p className="w-full text-[11px] text-amber-700 dark:text-amber-400 flex items-center gap-1 justify-end">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      {addingState.note}
                     </p>
                   )}
                 </div>

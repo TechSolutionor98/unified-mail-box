@@ -65,6 +65,7 @@ export default function AdminPage() {
   // Hostinger Cloud Integration State
   const [hostingerConfig, setHostingerConfig] = useState<any>(null);
   const [hostingerApiTokenInput, setHostingerApiTokenInput] = useState('');
+  const [hostingerOrderIdInput, setHostingerOrderIdInput] = useState('');
   const [hostingerAutoProvision, setHostingerAutoProvision] = useState(true);
   const [hostingerAutoPrune, setHostingerAutoPrune] = useState(true);
   const [loadingHostinger, setLoadingHostinger] = useState(false);
@@ -146,6 +147,7 @@ export default function AdminPage() {
         setHostingerConfig(res.data.data);
         setHostingerAutoProvision(res.data.data.autoProvision ?? true);
         setHostingerAutoPrune(res.data.data.autoPruneHostinger ?? true);
+        setHostingerOrderIdInput(res.data.data.hostingOrderId ? String(res.data.data.hostingOrderId) : '');
         // The backend never returns the raw token; leave the input empty so the saved token is kept.
         setHostingerApiTokenInput('');
       }
@@ -162,6 +164,7 @@ export default function AdminPage() {
       const newToken = hostingerApiTokenInput.trim();
       const res = await api.put('/hostinger/config', {
         ...(newToken ? { apiToken: newToken } : {}),
+        hostingOrderId: hostingerOrderIdInput.trim(),
         autoProvision: hostingerAutoProvision,
         autoPruneHostinger: hostingerAutoPrune
       });
@@ -958,6 +961,28 @@ export default function AdminPage() {
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
                       If no token is supplied, the system operates in <strong>Automated Built-in Hostinger Provisioning Mode</strong>, auto-configuring DNS and enabling instant Webmail access.
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        Hosting order ID
+                      </label>
+                      <span className="text-[11px] text-slate-400">
+                        Used by “Add to Hostinger” — the plan new domains are added to
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={hostingerOrderIdInput}
+                      onChange={(e) => setHostingerOrderIdInput(e.target.value.replace(/[^0-9]/g, ''))}
+                      placeholder="e.g. 201569423"
+                      className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 font-mono shadow-sm"
+                    />
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                      Find it in hPanel → your hosting plan (order details). Without it, “Add to Hostinger” will refuse to run instead of using a guessed order.
                     </p>
                   </div>
 

@@ -32,6 +32,7 @@ const envSchema = z.object({
   MICROSOFT_REDIRECT_URI: z.string().optional().default(''),
   HOSTINGER_API_TOKEN: z.string().optional().default(''),
   HOSTINGER_API_URL: z.string().optional().default('https://api.hostinger.com/v1'),
+  HOSTINGER_HOSTING_ORDER_ID: z.string().optional().default(''),
   ADMIN_NOTIFICATION_EMAIL: z.string().optional().default(''),
   SMTP_HOST: z.string().optional().default(''),
   SMTP_PORT: z.coerce.number().optional().default(465),

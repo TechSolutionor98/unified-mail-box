@@ -229,6 +229,24 @@ router.post('/domain-requests/:id/approve', ...adminOnly, async (req, res, next)
   }
 });
 
+router.post('/domain-requests/:id/add-to-hostinger', ...adminOnly, async (req, res, next) => {
+  try {
+    const r = await DomainRequestService.addToHostinger(req.user!.id, req.params.id);
+    res.status(200).json({ success: true, message: r.message, data: r });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/domain-requests/:id/hostinger-setup-status', ...adminOnly, async (req, res, next) => {
+  try {
+    const r = await DomainRequestService.hostingerSetupStatus(req.params.id);
+    res.status(200).json({ success: true, data: r });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post('/domain-requests/:id/reject', ...adminOnly, async (req, res, next) => {
   try {
     await DomainRequestService.reject(req.user!.id, req.params.id, req.body?.reason);
