@@ -381,8 +381,13 @@ export class DomainRequestService {
       }).catch((err: any) => console.warn('[UserNotification] Transfer-completed warning:', err?.message));
     } else if (result.status === 'failed' && (req as any).transferStatus !== 'FAILED') {
       await prisma.domainRequest.update({ where: { id: req.id }, data: { transferStatus: 'FAILED' } });
+    } else if (result.status === 'pending' && (req as any).transferStatus !== 'IN_PROGRESS') {
+      // A transfer started manually (e.g. in hPanel) is picked up here, so the
+      // admin can track it from this panel without starting it via the API.
+      await prisma.domainRequest.update({ where: { id: req.id }, data: { transferStatus: 'IN_PROGRESS', transferStartedAt: (req as any).transferStartedAt || new Date() } });
     }
-    return { domain: req.domain, transferStatus: result.status === 'completed' ? 'COMPLETED' : result.status === 'failed' ? 'FAILED' : (req as any).transferStatus || 'NOT_STARTED', ...result };
+    const nextStatus = result.status === 'completed' ? 'COMPLETED' : result.status === 'failed' ? 'FAILED' : result.status === 'pending' ? 'IN_PROGRESS' : (req as any).transferStatus || 'NOT_STARTED';
+    return { domain: req.domain, transferStatus: nextStatus, ...result };
   }
 
   /** Rejects the request and marks the user's pending mailboxes on that domain as rejected. */

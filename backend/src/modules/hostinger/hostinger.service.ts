@@ -24,14 +24,6 @@ export interface HostingerConfig {
   pruneThresholdPercent: number;
 }
 
-/** A domain-transfer service from the Hostinger billing catalog, with its purchasable prices. */
-export interface CatalogTransferItem {
-  id: string;
-  name: string;
-  category: string;
-  prices: Array<{ id: string; name: string; currency: string; priceCents: number; period?: number; periodUnit?: string }>;
-}
-
 /** WHOIS contact details for a domain transfer, as the client types them in the transfer popup. */
 export interface TransferContactDetails {
   firstName: string;
@@ -643,94 +635,6 @@ export class HostingerService {
       return { status: 'failed', rawStatus: raw, message: `The transfer for ${cleanDomain} ${raw}. Check the domain in hPanel for the reason.` };
     }
     return { status: 'pending', rawStatus: raw || undefined, message: `The transfer for ${cleanDomain} is still running${raw ? ` (status: ${raw})` : ''} — it can take a few days.` };
-  }
-
-  /**
-   * Lists the domain-transfer services the Hostinger billing catalog offers:
-   * GET /api/billing/v1/catalog (DOMAIN category first, whole catalog as a
-   * fallback), keeping items whose name/category mentions a transfer.
-   * Read-only — buying is a separate, admin-confirmed step.
-   */
-  public static async listTransferServiceItems(): Promise<CatalogTransferItem[]> {
-    const config = await this.getConfig();
-    if (!config.apiToken || config.apiToken.trim().length <= 10) {
-      throw httpError('Hostinger API token is not configured.', 409);
-    }
-    const fetchItems = async (params: Record<string, string>) => {
-      const res = await axios.get(`${config.apiUrl}/billing/v1/catalog`, {
-        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
-        params,
-        timeout: 15000
-      });
-      const list: any = res.data?.data || res.data || [];
-      return Array.isArray(list) ? list : [];
-    };
-    let items = await fetchItems({ category: 'DOMAIN' });
-    if (items.length === 0) items = await fetchItems({});
-    const matches = items.filter((it: any) => /transfer/i.test(`${it.name || ''} ${it.category || ''}`));
-    return matches
-      .map((it: any) => ({
-        id: String(it.id || ''),
-        name: String(it.name || 'Domain transfer'),
-        category: String(it.category || ''),
-        prices: (Array.isArray(it.prices) ? it.prices : [])
-          .map((p: any) => ({
-            id: String(p.id || ''),
-            name: String(p.name || ''),
-            currency: String(p.currency || 'USD'),
-            priceCents: typeof p.price === 'number' ? p.price : (typeof p.first_period_price === 'number' ? p.first_period_price : 0),
-            period: typeof p.period === 'number' ? p.period : undefined,
-            periodUnit: typeof p.period_unit === 'string' ? p.period_unit : undefined
-          }))
-          .filter((p: { id: string }) => p.id)
-      }))
-      .filter((it: { id: string; prices: unknown[] }) => it.id && it.prices.length > 0);
-  }
-
-  /**
-   * Buys one transfer service from the Hostinger catalog: POST /api/billing/v1/orders.
-   * Charges the account's default payment method when none is given — callers
-   * must confirm the price with the admin first. A 202 / pending status means
-   * the payment is still processing; the transfer can only start once the
-   * service is on the account.
-   */
-  public static async buyTransferService(priceItemId: string): Promise<{
-    orderId?: number;
-    status: string;
-    totalCents?: number;
-    currency?: string;
-    message: string;
-  }> {
-    const config = await this.getConfig();
-    if (!config.apiToken || config.apiToken.trim().length <= 10) {
-      throw httpError('Hostinger API token is not configured.', 409);
-    }
-    const cleanId = priceItemId.trim();
-    if (!cleanId) throw httpError('A catalog price item is required to buy the transfer service.', 400);
-    let res;
-    try {
-      res = await axios.post(`${config.apiUrl}/billing/v1/orders`, { items: [{ item_id: cleanId, quantity: 1 }] }, {
-        headers: { Authorization: `Bearer ${config.apiToken.trim()}`, 'Content-Type': 'application/json' },
-        timeout: 20000
-      });
-    } catch (err: any) {
-      const parts = this.extractApiMessages(err);
-      throw httpError(
-        `Hostinger could not buy the transfer service${parts.length ? `: ${parts.join(' | ')}` : ''} — check the default payment method in hPanel.`,
-        400
-      );
-    }
-    const data: any = res.data?.data || res.data || {};
-    const status = String(data.status || (res.status === 202 ? 'processing' : 'completed')).toLowerCase();
-    return {
-      orderId: Number(data.id) || undefined,
-      status,
-      totalCents: typeof data.total === 'number' ? data.total : undefined,
-      currency: typeof data.currency === 'string' ? data.currency : undefined,
-      message: status === 'completed'
-        ? 'Transfer service purchased — you can now start the transfer.'
-        : `Transfer service order placed (${status}) — the payment is still processing. Wait a minute, then start the transfer.`
-    };
   }
 
   /**

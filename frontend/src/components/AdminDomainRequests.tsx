@@ -18,8 +18,7 @@ import {
   Plus,
   Trash2,
   Server,
-  ArrowLeftRight,
-  ShoppingCart
+  ArrowLeftRight
 } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -97,13 +96,6 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   // Domain transfer: per-row "use the plan's free transfer" choice + status-check busy state.
   const [freeTransferById, setFreeTransferById] = useState<Record<string, boolean>>({});
   const [checkingTransferId, setCheckingTransferId] = useState<string | null>(null);
-  // Buy a transfer service from the Hostinger catalog (paid, via the API).
-  const [serviceItems, setServiceItems] = useState<Array<{ id: string; name: string; category: string; prices: Array<{ id: string; name: string; currency: string; priceCents: number }> }> | null>(null);
-  const [serviceForId, setServiceForId] = useState<string | null>(null);
-  const [serviceLoading, setServiceLoading] = useState(false);
-  const [serviceBuying, setServiceBuying] = useState(false);
-  const [serviceConfirm, setServiceConfirm] = useState<{ rowId: string; priceItemId: string; label: string } | null>(null);
-  const [serviceNoteById, setServiceNoteById] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<DomainRequestRow | null>(null);
@@ -362,48 +354,6 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
       setFeedback({ type: 'error', message: err?.response?.data?.error || 'Could not check the transfer status.' });
     } finally {
       setCheckingTransferId(null);
-    }
-  };
-
-  const fmtPrice = (cents: number, currency: string) => `${currency} ${(cents / 100).toFixed(2)}`;
-
-  /**
-   * "Buy service" — lists the transfer services in Hostinger's billing
-   * catalog so the admin can buy one from this panel. Read-only: nothing
-   * is charged until the admin confirms a price below.
-   */
-  const loadTransferService = async (r: DomainRequestRow) => {
-    setServiceForId(r.id);
-    setServiceConfirm(null);
-    setServiceLoading(true);
-    setFeedback(null);
-    try {
-      const res = await api.get('/admin/hostinger/transfer-service');
-      setServiceItems(res.data?.data?.items || []);
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.response?.data?.error || 'Could not load the transfer service from the Hostinger catalog.' });
-      setServiceForId(null);
-    } finally {
-      setServiceLoading(false);
-    }
-  };
-
-  /** Confirmed purchase — charges the account's default Hostinger payment method. */
-  const buyTransferService = async (r: DomainRequestRow) => {
-    if (!serviceConfirm || serviceConfirm.rowId !== r.id) return;
-    setServiceBuying(true);
-    setFeedback(null);
-    try {
-      const res = await api.post('/admin/hostinger/transfer-service/buy', { priceItemId: serviceConfirm.priceItemId });
-      const msg = res.data?.message || 'Transfer service ordered.';
-      setFeedback({ type: 'success', message: msg });
-      setServiceNoteById((prev) => ({ ...prev, [r.id]: msg }));
-      setServiceForId(null);
-      setServiceConfirm(null);
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.response?.data?.error || 'Could not buy the transfer service.' });
-    } finally {
-      setServiceBuying(false);
     }
   };
 
@@ -813,73 +763,20 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                         {busyId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ArrowLeftRight className="w-3.5 h-3.5" />}
                         {r.transferStatus === 'IN_PROGRESS' ? 'Transfer running…' : 'Start Transfer'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => loadTransferService(r)}
-                        disabled={busyId === r.id || (serviceLoading && serviceForId === r.id)}
-                        className="px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-                        title="Buy a domain transfer service from Hostinger's catalog — charged to the default payment method only after you confirm the price"
-                      >
-                        {serviceLoading && serviceForId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShoppingCart className="w-3.5 h-3.5" />}
-                        Buy service
-                      </button>
                     </div>
                   )}
 
-                  {r.requestType === 'TRANSFER' && r.transferStatus === 'IN_PROGRESS' && (
+                  {r.requestType === 'TRANSFER' && (r.status === 'PENDING' || r.status === 'DELETED') && r.transferStatus !== 'COMPLETED' && (
                     <button
                       type="button"
                       onClick={() => checkTransferStatus(r)}
                       disabled={checkingTransferId === r.id}
                       className="px-3 py-2 rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50/70 dark:bg-violet-500/10 hover:bg-violet-100 dark:hover:bg-violet-500/20 text-violet-700 dark:text-violet-300 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-                      title="Ask Hostinger for the current transfer status"
+                      title="Ask Hostinger for the current transfer status — also picks up a transfer started manually in hPanel"
                     >
                       {checkingTransferId === r.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                       Check status
                     </button>
-                  )}
-
-                  {r.requestType === 'TRANSFER' && serviceForId === r.id && (
-                    <div className="basis-full rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/5 p-3 space-y-2">
-                      {serviceLoading ? (
-                        <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold">Checking the Hostinger catalog…</p>
-                      ) : !serviceItems || serviceItems.length === 0 ? (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold">No transfer service found in the Hostinger catalog — buy it in hPanel instead.</p>
-                          <button type="button" onClick={() => setServiceForId(null)} className="text-[11px] font-bold text-slate-500 dark:text-slate-400 underline">Close</button>
-                        </div>
-                      ) : (
-                        <>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold">Transfer service from Hostinger&apos;s catalog — buying charges the default payment method:</p>
-                          {serviceItems.map((item) => (
-                            <div key={item.id} className="space-y-1.5">
-                              {item.prices.map((p) => (
-                                <div key={p.id} className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">{item.name}{p.name && p.name !== item.name ? ` — ${p.name}` : ''}</span>
-                                  <span className="flex items-center gap-2">
-                                    <span className="text-xs font-bold text-amber-700 dark:text-amber-300">{fmtPrice(p.priceCents, p.currency)}</span>
-                                    <button type="button" onClick={() => setServiceConfirm({ rowId: r.id, priceItemId: p.id, label: `${item.name} — ${fmtPrice(p.priceCents, p.currency)}` })} className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold">Buy</button>
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          ))}
-                          {serviceConfirm && serviceConfirm.rowId === r.id && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200 dark:border-amber-500/30">
-                              <p className="text-xs text-slate-700 dark:text-slate-200 font-semibold">Buy {serviceConfirm.label}? This charges the default Hostinger payment method.</p>
-                              <span className="flex items-center gap-2">
-                                <button type="button" onClick={() => buyTransferService(r)} disabled={serviceBuying} className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold disabled:opacity-50">{serviceBuying ? 'Buying…' : 'Confirm purchase'}</button>
-                                <button type="button" onClick={() => setServiceConfirm(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-bold text-slate-600 dark:text-slate-300">Cancel</button>
-                              </span>
-                            </div>
-                          )}
-                          <button type="button" onClick={() => { setServiceForId(null); setServiceConfirm(null); }} className="text-[11px] font-bold text-slate-500 dark:text-slate-400 underline">Close</button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                  {r.requestType === 'TRANSFER' && serviceNoteById[r.id] && (
-                    <p className="basis-full text-[11px] text-amber-700 dark:text-amber-300 font-semibold">{serviceNoteById[r.id]}</p>
                   )}
 
                   {(r.status === 'PENDING' || r.status === 'DELETED') && r.dnsSent && !r.hostinger.onHostinger && (
