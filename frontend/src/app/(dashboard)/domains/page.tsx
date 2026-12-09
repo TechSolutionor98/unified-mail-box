@@ -44,12 +44,12 @@ export default function DomainsPage() {
     setLoading(true);
     try {
       const [accRes, domRes, reqRes] = await Promise.all([
-        api.get('/accounts'),
+        api.get('/accounts/my-requests'),
         api.get('/accounts/my-domains').catch(() => ({ data: { data: [] } })),
         api.get('/accounts/my-domain-requests').catch(() => ({ data: { data: [] } }))
       ]);
 
-      setAccounts(Array.isArray(accRes.data?.data) ? accRes.data.data : []);
+      setAccounts(Array.isArray(accRes.data?.data?.accounts) ? accRes.data.data.accounts : []);
       setAssignedDomains(
         Array.isArray(domRes.data?.data)
           ? domRes.data.data.map((d: { domain: string }) => d.domain.toLowerCase())

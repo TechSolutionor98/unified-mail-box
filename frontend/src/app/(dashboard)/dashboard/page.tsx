@@ -106,16 +106,17 @@ export default function DashboardPage() {
   const fetchOverview = async () => {
     setLoading(true);
     try {
-      const [accRes, quotaRes, domRes, reqRes] = await Promise.all([
-        api.get('/accounts'),
-        api.get('/accounts/quota'),
+      const [accRes, domRes, reqRes] = await Promise.all([
+        api.get('/accounts/my-requests'),
         api.get('/accounts/my-domains').catch(() => ({ data: { data: [] } })),
         api.get('/accounts/my-domain-requests').catch(() => ({ data: { data: [] } }))
       ]);
 
-      const accList: AccountSummary[] = Array.isArray(accRes.data?.data) ? accRes.data.data : [];
+      const accList: AccountSummary[] = Array.isArray(accRes.data?.data?.accounts)
+        ? accRes.data.data.accounts
+        : [];
       setAccounts(accList);
-      setQuota(quotaRes.data?.data || null);
+      setQuota(accRes.data?.data?.userQuota || null);
 
       const assigned = Array.isArray(domRes.data?.data)
         ? domRes.data.data.map((d: { domain: string }) => d.domain.toLowerCase())
