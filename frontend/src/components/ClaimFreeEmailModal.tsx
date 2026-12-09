@@ -37,6 +37,9 @@ interface ClaimFreeEmailModalProps {
   onOpenWebmailForAccount?: (accountEmail: string) => void;
   onOpenDnsForDomain?: (domain: string) => void;
   preselectedDomain?: string;
+  // New domain vs Transfer mode is chosen on the Domains page
+  // (the toggle used to live inside this modal). Defaults to New domain.
+  initialRequestType?: 'NEW' | 'TRANSFER';
 }
 
 type WizardStep = 'SELECT_DOMAIN' | 'CONFIGURE_MAILBOX' | 'PROVISIONING' | 'CONNECT_DNS' | 'SUCCESS' | 'REQUEST_SENT';
@@ -108,7 +111,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   remainingFreeGB = 9,
   onOpenWebmailForAccount,
   onOpenDnsForDomain,
-  preselectedDomain
+  preselectedDomain,
+  initialRequestType = 'NEW'
 }) => {
   const [step, setStep] = useState<WizardStep>('SELECT_DOMAIN');
 
@@ -122,7 +126,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   const [isEnteringCustomDomain, setIsEnteringCustomDomain] = useState<boolean>(false);
 
   // Domain transfer: move this domain's registration to our Hostinger account.
-  const [isTransfer, setIsTransfer] = useState<boolean>(false);
+  // The mode is chosen on the Domains page and passed in as initialRequestType.
+  const [isTransfer, setIsTransfer] = useState<boolean>(initialRequestType === 'TRANSFER');
   const [authCode, setAuthCode] = useState<string>('');
 
   // Mailbox Credentials State
@@ -153,7 +158,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
       setError(null);
       setRequestedDomainOnly('');
       setSubmittingDomain(false);
-      setIsTransfer(false);
+      setIsTransfer(initialRequestType === 'TRANSFER');
       setAuthCode('');
       if (preselectedDomain) {
         setSelectedDomain(preselectedDomain);
@@ -167,7 +172,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
         setIsEnteringCustomDomain(true);
       }
     }
-  }, [preselectedDomain, isOpen]);
+  }, [preselectedDomain, isOpen, initialRequestType]);
 
   // Generate strong 14-char password
   const generateStrongPassword = () => {
@@ -439,7 +444,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     setPassword('');
     setCustomDomainInput('');
     setIsEnteringCustomDomain(false);
-    setIsTransfer(false);
+    setIsTransfer(initialRequestType === 'TRANSFER');
     setAuthCode('');
     setError(null);
     setClaimedEmail('');
@@ -476,11 +481,13 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-slate-900 dark:text-white text-base tracking-tight">
-                {step === 'SELECT_DOMAIN' && isNewDomain ? 'Register Business Domain' : 'Create Business Email'}
+                {step === 'SELECT_DOMAIN' && isNewDomain ? (isTransfer ? 'Transfer Domain' : 'Register Business Domain') : 'Create Business Email'}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {step === 'SELECT_DOMAIN' && isNewDomain
-                  ? 'Register your custom business domain without creating a mailbox yet'
+                  ? (isTransfer
+                    ? 'Transfer your domain to our Hostinger account'
+                    : 'Register your custom business domain without creating a mailbox yet')
                   : 'Add your custom domain and configure your professional mailbox'}
               </p>
             </div>
@@ -586,25 +593,6 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                       : <><strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput}</strong> is active on your account — continue to create your new mailbox.</>}
                   </p>
                 </div>
-
-                {(isNewDomain || !customDomainInput.trim()) && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsTransfer(false)}
-                      className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition ${!isTransfer ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#070b14] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}
-                    >
-                      New domain
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsTransfer(true)}
-                      className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition ${isTransfer ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#070b14] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}
-                    >
-                      Transfer my domain
-                    </button>
-                  </div>
-                )}
 
                 {isTransfer && (isNewDomain || !customDomainInput.trim()) && (
                   <div className="space-y-1.5">
@@ -1323,7 +1311,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                 </>
               ) : (
                 <>
-                  <span>{isNewDomain ? 'Register Domain' : 'Continue'}</span>
+                  <span>{isTransfer && isNewDomain ? 'Send Transfer Request' : isNewDomain ? 'Register Domain' : 'Continue'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}

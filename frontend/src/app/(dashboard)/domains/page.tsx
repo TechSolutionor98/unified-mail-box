@@ -7,6 +7,7 @@ import {
   Plus,
   RefreshCw,
   ArrowRight,
+  ArrowRightLeft,
   Settings,
   CheckCircle2,
   Clock
@@ -38,6 +39,14 @@ export default function DomainsPage() {
   const [loading, setLoading] = useState(true);
 
   const [isClaimOpen, setIsClaimOpen] = useState(false);
+  const [claimMode, setClaimMode] = useState<'NEW' | 'TRANSFER'>('NEW');
+
+  // The New domain / Transfer my domain choice now lives on this page
+  // (the toggle used to be inside the Add Domain popup).
+  const openClaim = (mode: 'NEW' | 'TRANSFER') => {
+    setClaimMode(mode);
+    setIsClaimOpen(true);
+  };
   const [dnsDomain, setDnsDomain] = useState<string>('');
   const [isDnsOpen, setIsDnsOpen] = useState(false);
   const [settingsDomain, setSettingsDomain] = useState<string | null>(null);
@@ -110,11 +119,19 @@ export default function DomainsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setIsClaimOpen(true)}
+            onClick={() => openClaim('NEW')}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-bold transition shadow-md flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Domain</span>
+            <span>New domain</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openClaim('TRANSFER')}
+            className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+            <span>Transfer my domain</span>
           </button>
         </div>
       </div>
@@ -137,13 +154,22 @@ export default function DomainsPage() {
               Connect a domain to start creating cPanel business email accounts.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsClaimOpen(true)}
-            className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition inline-flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" /> Add Domain
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => openClaim('NEW')}
+              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition inline-flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4" /> New domain
+            </button>
+            <button
+              type="button"
+              onClick={() => openClaim('TRANSFER')}
+              className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold transition inline-flex items-center gap-2"
+            >
+              <ArrowRightLeft className="w-4 h-4 text-violet-600 dark:text-violet-400" /> Transfer my domain
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4">
@@ -228,6 +254,7 @@ export default function DomainsPage() {
         onClose={() => setIsClaimOpen(false)}
         onAccountClaimed={fetchDomainsData}
         domainsList={userDomains}
+        initialRequestType={claimMode}
       />
 
       <DomainDnsModal
