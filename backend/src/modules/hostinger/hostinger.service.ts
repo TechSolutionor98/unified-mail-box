@@ -369,6 +369,27 @@ export class HostingerService {
   }
 
   /**
+   * Lists the account's WHOIS profiles: GET /api/domains/v1/whois.
+   * A transfer needs one: Hostinger uses the default profile for the
+   * domain's TLD, or the contacts given explicitly in the request.
+   */
+  public static async listWhoisProfiles(): Promise<Array<{ id: number; tld: string; isDefault: boolean }>> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const res = await axios.get(`${config.apiUrl}/domains/v1/whois`, {
+      headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+      timeout: 15000
+    });
+    const list: any = res.data?.data || res.data || [];
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((p: any) => ({ id: Number(p.id), tld: String(p.tld || '').toLowerCase(), isDefault: p.is_default === true }))
+      .filter((p: { id: number }) => Number.isFinite(p.id) && p.id > 0);
+  }
+
+  /**
    * Starts moving a domain's registration to our Hostinger account
    * (the "Transfer Domain" flow): POST /api/domains/v1/transfers.
    * The domain must be unlocked at its current registrar and the owner must
@@ -397,6 +418,34 @@ export class HostingerService {
     const body: Record<string, any> = { domain: cleanDomain, should_keep_ns: true };
     const code = (authCode || '').trim();
     if (code) body.auth_code = code;
+    // Hostinger rejects the transfer when the account has no default WHOIS
+    // profile for the TLD ("No default WHOIS profile exists, provide domain
+    // contacts explicitly"). Send the matching profile explicitly as
+    // domain_contacts (all four roles use the same profile). When the
+    // account has no profile at all, say so plainly instead of letting
+    // Hostinger's vague message through.
+    const tld = cleanDomain.split('.').pop() || '';
+    let profiles: Array<{ id: number; tld: string; isDefault: boolean }> | null = null;
+    try {
+      profiles = await this.listWhoisProfiles();
+    } catch {
+      profiles = null; // profile lookup failed — let Hostinger answer instead
+    }
+    if (profiles !== null) {
+      const match =
+        profiles.find((p) => p.isDefault && p.tld === tld) ||
+        profiles.find((p) => p.tld === tld) ||
+        profiles.find((p) => p.isDefault) ||
+        profiles[0];
+      if (match) {
+        body.domain_contacts = { owner_id: match.id, admin_id: match.id, billing_id: match.id, tech_id: match.id };
+      } else {
+        throw httpError(
+          `Hostinger could not start the transfer for ${cleanDomain}: your Hostinger account has no WHOIS profile for .${tld}. Create one in hPanel (Domains → WHOIS / contact details) and set it as default, then start the transfer again.`,
+          409
+        );
+      }
+    }
     try {
       await axios.post(`${config.apiUrl}${path}`, body, {
         headers: {
@@ -406,8 +455,27 @@ export class HostingerService {
         timeout: 15000
       });
     } catch (err: any) {
-      const apiMsg = err?.response?.data?.message || err?.response?.data?.error;
-      const detail = typeof apiMsg === 'string' && apiMsg.trim() ? `: ${apiMsg.trim()}` : '';
+      // Hostinger's message often hides the rest ("(and 3 more errors)").
+      // Collect every message the response carries: message/error plus an
+      // errors array or field->messages object, so the admin sees all of them.
+      const data: any = err?.response?.data || {};
+      const parts: string[] = [];
+      const pushMsg = (m: any) => {
+        const s = typeof m === 'string' ? m.trim() : '';
+        if (s && !parts.includes(s)) parts.push(s);
+      };
+      pushMsg(data.message);
+      pushMsg(data.error);
+      const errs = data.errors;
+      if (Array.isArray(errs)) {
+        for (const e of errs) pushMsg(typeof e === 'string' ? e : e?.message || e?.detail);
+      } else if (errs && typeof errs === 'object') {
+        for (const v of Object.values(errs)) {
+          const arr = Array.isArray(v) ? v : [v];
+          for (const m of arr) pushMsg(m);
+        }
+      }
+      const detail = parts.length ? `: ${parts.join(' | ')}` : '';
       throw httpError(
         `Hostinger could not start the transfer for ${cleanDomain}${detail} — check that the domain is unlocked at its current registrar, the authorization code is right, and a transfer service has been purchased (or use the plan's free transfer).`,
         err?.response?.status === 422 ? 422 : 400
