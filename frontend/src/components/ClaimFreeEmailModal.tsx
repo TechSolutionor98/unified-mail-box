@@ -559,10 +559,12 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
             <div className="space-y-5">
               <div className="space-y-1">
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Enter your domain name
+                  {isTransfer ? 'Transfer your domain' : 'Enter your domain name'}
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Enter the business domain where you want to create your custom email addresses.
+                  {isTransfer
+                    ? 'Enter the domain you want to move to our Hostinger account.'
+                    : 'Enter the business domain where you want to create your custom email addresses.'}
                 </p>
               </div>
 
@@ -614,7 +616,9 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                 )}
               </div>
 
-              {/* Clean Capability Grid */}
+              {/* Clean Capability Grid — hidden for transfers: a transfer
+                  only needs the domain + EPP code, no mailbox features. */}
+              {!isTransfer && (
               <div className="grid grid-cols-2 gap-2.5 text-[11px]">
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
@@ -633,6 +637,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                   <span>Automated DNS Sync</span>
                 </div>
               </div>
+              )}
             </div>
           )}
 
