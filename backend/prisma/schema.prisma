@@ -116,6 +116,11 @@ model DomainRequest {
   requestType  String    @default("NEW")
   // EPP/authorization code for a transfer, encrypted with the vault — never sent back to any client.
   authCode     String?   @db.Text
+  // WHOIS contact details the client gave in the transfer popup (first/last
+  // name, email, phone, address, city, state, zip, country), encrypted with
+  // the vault as JSON — used to create the Hostinger WHOIS profile at
+  // transfer time. Never sent back to any client.
+  contactDetails String? @db.Text
   // Transfer progress: NOT_STARTED, IN_PROGRESS, COMPLETED, FAILED (only for TRANSFER requests).
   transferStatus    String?
   transferStartedAt DateTime?

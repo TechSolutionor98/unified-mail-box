@@ -1,7 +1,7 @@
 import { prisma, AccountStatus } from '../../db';
 import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
-import { HostingerService } from '../hostinger/hostinger.service';
+import { HostingerService, type TransferContactDetails } from '../hostinger/hostinger.service';
 import { AdminHostingerService } from './admin-hostinger.service';
 import { AdminNotificationService } from './admin-notification.service';
 import { UserNotificationService } from './user-notification.service';
@@ -29,17 +29,36 @@ export class DomainRequestService {
     userNote?: string | null,
     requestedEmail?: string | null,
     requestType?: string | null,
-    authCode?: string | null
+    authCode?: string | null,
+    contactDetails?: TransferContactDetails | null
   ) {
     const clean = domain.trim().toLowerCase();
     const isTransfer = String(requestType || '').toUpperCase() === 'TRANSFER';
     const encryptedCode = (authCode || '').trim() ? defaultVault.encrypt((authCode || '').trim()) : null;
+    // WHOIS contact details from the transfer popup — stored encrypted as JSON, like the EPP code.
+    const cleanContacts = contactDetails && contactDetails.firstName?.trim() && contactDetails.lastName?.trim() && contactDetails.email?.trim()
+      ? {
+          firstName: contactDetails.firstName.trim(),
+          lastName: contactDetails.lastName.trim(),
+          email: contactDetails.email.trim().toLowerCase(),
+          phone: (contactDetails.phone || '').trim() || undefined,
+          address: (contactDetails.address || '').trim() || undefined,
+          city: (contactDetails.city || '').trim() || undefined,
+          state: (contactDetails.state || '').trim() || undefined,
+          zip: (contactDetails.zip || '').trim() || undefined,
+          country: (contactDetails.country || '').trim().toUpperCase() || undefined
+        }
+      : null;
+    const encryptedContacts = isTransfer && cleanContacts ? defaultVault.encrypt(JSON.stringify(cleanContacts)) : null;
     const existing = await prisma.domainRequest.findUnique({ where: { userId_domain: { userId, domain: clean } } });
 
     if (existing && existing.status === 'PENDING') {
       // Re-submitting a pending transfer with a (corrected) code replaces the stored code.
-      if (isTransfer && encryptedCode) {
-        await prisma.domainRequest.update({ where: { id: existing.id }, data: { authCode: encryptedCode } });
+      if (isTransfer && (encryptedCode || encryptedContacts)) {
+        const patch: Record<string, any> = {};
+        if (encryptedCode) patch.authCode = encryptedCode;
+        if (encryptedContacts) patch.contactDetails = encryptedContacts;
+        await prisma.domainRequest.update({ where: { id: existing.id }, data: patch });
       }
       if (requestedEmail) {
         try {
@@ -63,8 +82,8 @@ export class DomainRequestService {
     }
 
     const transferFields = isTransfer
-      ? { requestType: 'TRANSFER', authCode: encryptedCode, transferStatus: 'NOT_STARTED', transferStartedAt: null }
-      : { requestType: 'NEW', authCode: null, transferStatus: null, transferStartedAt: null };
+      ? { requestType: 'TRANSFER', authCode: encryptedCode, contactDetails: encryptedContacts, transferStatus: 'NOT_STARTED', transferStartedAt: null }
+      : { requestType: 'NEW', authCode: null, contactDetails: null, transferStatus: null, transferStartedAt: null };
 
     const row = existing
       ? await prisma.domainRequest.update({
@@ -316,7 +335,15 @@ export class DomainRequestService {
         throw httpError('The stored authorization code could not be read. Ask the client to submit the transfer request again with the code.', 500);
       }
     }
-    const result = await HostingerService.startDomainTransfer(req.domain, authCode, useFreeTransfer);
+    let contacts: TransferContactDetails | null = null;
+    if ((req as any).contactDetails) {
+      try {
+        contacts = JSON.parse(defaultVault.decrypt<string>((req as any).contactDetails));
+      } catch {
+        throw httpError('The stored transfer contact details could not be read. Ask the client to submit the transfer request again.', 500);
+      }
+    }
+    const result = await HostingerService.startDomainTransfer(req.domain, authCode, useFreeTransfer, contacts);
     await prisma.domainRequest.update({
       where: { id: req.id },
       data: { transferStatus: 'IN_PROGRESS', transferStartedAt: new Date() }

@@ -3,7 +3,7 @@ import { defaultVault } from '../../crypto/vault';
 import { ConnectionTester } from './connection-tester';
 import { ProviderDetector } from './provider-detector';
 import { AuditService } from '../audit/audit.service';
-import { HostingerService } from '../hostinger/hostinger.service';
+import { HostingerService, type TransferContactDetails } from '../hostinger/hostinger.service';
 import { HostingerMailboxService } from '../hostinger/hostinger-mailbox.service';
 import { HostingerApiError } from '../hostinger/hostinger-mail.client';
 import { DomainAssignmentService, normalizeDomain } from '../admin/domain-assignment.service';
@@ -795,9 +795,10 @@ export class AccountsService {
   /**
    * Registers/requests a new business domain for the user without creating any mailbox yet.
    * requestType 'TRANSFER' = move the domain's registration to our Hostinger account;
-   * the EPP/authorization code is stored encrypted and never returned.
+   * the EPP/authorization code and the WHOIS contact details from the popup are stored
+   * encrypted and never returned.
    */
-  public static async requestDomainOnly(userId: string, domainInput: string, notes?: string, requestType?: string, authCode?: string) {
+  public static async requestDomainOnly(userId: string, domainInput: string, notes?: string, requestType?: string, authCode?: string, contactDetails?: TransferContactDetails | null) {
     const domain = normalizeDomain(domainInput);
     if (PUBLIC_EMAIL_DOMAINS.has(domain)) {
       const error: any = new Error(`${domain} is a public email provider. Please use your own business domain.`);
@@ -810,7 +811,7 @@ export class AccountsService {
       return { alreadyAssigned: true, domain, domainRequest: null };
     }
 
-    const domainRequest = await DomainRequestService.upsertPending(userId, domain, notes || null, null, requestType, authCode);
+    const domainRequest = await DomainRequestService.upsertPending(userId, domain, notes || null, null, requestType, authCode, contactDetails);
     return {
       alreadyAssigned: false,
       domain,

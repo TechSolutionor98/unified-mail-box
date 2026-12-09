@@ -55,6 +55,37 @@ const PUBLIC_EMAIL_DOMAINS = [
   'icloud.com'
 ];
 
+// Country picker for the transfer WHOIS contact details (ISO 3166 2-letter codes).
+const TRANSFER_COUNTRIES = [
+  { code: 'PK', name: 'Pakistan' },
+  { code: 'IN', name: 'India' },
+  { code: 'AE', name: 'United Arab Emirates' },
+  { code: 'SA', name: 'Saudi Arabia' },
+  { code: 'GB', name: 'United Kingdom' },
+  { code: 'US', name: 'United States' },
+  { code: 'CA', name: 'Canada' },
+  { code: 'AU', name: 'Australia' },
+  { code: 'DE', name: 'Germany' },
+  { code: 'FR', name: 'France' },
+  { code: 'NL', name: 'Netherlands' },
+  { code: 'BD', name: 'Bangladesh' },
+  { code: 'LK', name: 'Sri Lanka' },
+  { code: 'NP', name: 'Nepal' },
+  { code: 'QA', name: 'Qatar' },
+  { code: 'KW', name: 'Kuwait' },
+  { code: 'OM', name: 'Oman' },
+  { code: 'BH', name: 'Bahrain' },
+  { code: 'MY', name: 'Malaysia' },
+  { code: 'SG', name: 'Singapore' },
+  { code: 'TR', name: 'Türkiye' },
+  { code: 'EG', name: 'Egypt' },
+  { code: 'NG', name: 'Nigeria' },
+  { code: 'KE', name: 'Kenya' },
+  { code: 'ZA', name: 'South Africa' }
+];
+
+const EMPTY_CONTACT = { firstName: '', lastName: '', email: '', phone: '', address: '', city: '', state: '', zip: '', country: 'PK' };
+
 const STANDARD_CLAIM_RECORDS = [
   {
     type: 'MX',
@@ -129,6 +160,10 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
   // The mode is chosen on the Domains page and passed in as initialRequestType.
   const [isTransfer, setIsTransfer] = useState<boolean>(initialRequestType === 'TRANSFER');
   const [authCode, setAuthCode] = useState<string>('');
+  // WHOIS contact details for a transfer — the client types them in the popup;
+  // the backend creates a Hostinger WHOIS profile from them at transfer time.
+  const [contact, setContact] = useState({ ...EMPTY_CONTACT });
+  const setContactField = (key: keyof typeof EMPTY_CONTACT, value: string) => setContact((c) => ({ ...c, [key]: value }));
 
   // Mailbox Credentials State
   const [username, setUsername] = useState<string>('info');
@@ -160,6 +195,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
       setSubmittingDomain(false);
       setIsTransfer(initialRequestType === 'TRANSFER');
       setAuthCode('');
+      setContact({ ...EMPTY_CONTACT });
       if (preselectedDomain) {
         setSelectedDomain(preselectedDomain);
         setCustomDomainInput('');
@@ -309,11 +345,37 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
       return;
     }
 
+    // A transfer needs the owner's WHOIS contact details (Hostinger rejects
+    // the transfer without them). They come from this popup, not from a
+    // pre-made profile.
+    if (isTransfer && isNewDomain) {
+      const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim());
+      if (!contact.firstName.trim() || !contact.lastName.trim() || !emailOk || !contact.address.trim() || !contact.city.trim() || !contact.zip.trim() || !contact.country) {
+        setError('Please fill in the contact details for the transfer: first and last name, a valid email, address, city, postal code and country.');
+        return;
+      }
+    }
+
     if (isNewDomain) {
       setSubmittingDomain(true);
       try {
         const res = await api.post('/accounts/domain-request', isTransfer
-          ? { domain: effectiveDomain, requestType: 'TRANSFER', authCode: authCode.trim() || undefined }
+          ? {
+              domain: effectiveDomain,
+              requestType: 'TRANSFER',
+              authCode: authCode.trim() || undefined,
+              contactDetails: {
+                firstName: contact.firstName.trim(),
+                lastName: contact.lastName.trim(),
+                email: contact.email.trim(),
+                phone: contact.phone.trim() || undefined,
+                address: contact.address.trim(),
+                city: contact.city.trim(),
+                state: contact.state.trim() || undefined,
+                zip: contact.zip.trim(),
+                country: contact.country
+              }
+            }
           : { domain: effectiveDomain });
         if (res.data?.data?.alreadyAssigned) {
           if (!password) generateStrongPassword();
@@ -446,6 +508,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
     setIsEnteringCustomDomain(false);
     setIsTransfer(initialRequestType === 'TRANSFER');
     setAuthCode('');
+    setContact({ ...EMPTY_CONTACT });
     setError(null);
     setClaimedEmail('');
     setClaimedPassword('');
@@ -612,6 +675,94 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                       Get it from your current registrar (GoDaddy, Namecheap…). Leave it empty only if your domain ending doesn&apos;t use a code.
                     </p>
+                  </div>
+                )}
+
+                {isTransfer && (isNewDomain || !customDomainInput.trim()) && (
+                  <div className="space-y-3 pt-1">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                        Contact details for WHOIS <span className="text-red-500">*</span>
+                      </label>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">
+                        Hostinger needs the domain owner&apos;s contact details to transfer the domain. They are sent to Hostinger only.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={contact.firstName}
+                        onChange={(e) => setContactField('firstName', e.target.value)}
+                        placeholder="First name *"
+                        autoComplete="given-name"
+                        className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      />
+                      <input
+                        type="text"
+                        value={contact.lastName}
+                        onChange={(e) => setContactField('lastName', e.target.value)}
+                        placeholder="Last name *"
+                        autoComplete="family-name"
+                        className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      />
+                      <input
+                        type="email"
+                        value={contact.email}
+                        onChange={(e) => setContactField('email', e.target.value.trim())}
+                        placeholder="Email *"
+                        autoComplete="email"
+                        className="col-span-2 w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      />
+                      <input
+                        type="tel"
+                        value={contact.phone}
+                        onChange={(e) => setContactField('phone', e.target.value)}
+                        placeholder="Phone"
+                        autoComplete="tel"
+                        className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      />
+                      <select
+                        value={contact.country}
+                        onChange={(e) => setContactField('country', e.target.value)}
+                        className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      >
+                        {TRANSFER_COUNTRIES.map((c) => (
+                          <option key={c.code} value={c.code}>{c.name}</option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={contact.address}
+                        onChange={(e) => setContactField('address', e.target.value)}
+                        placeholder="Address *"
+                        autoComplete="street-address"
+                        className="col-span-2 w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      />
+                      <input
+                        type="text"
+                        value={contact.city}
+                        onChange={(e) => setContactField('city', e.target.value)}
+                        placeholder="City *"
+                        autoComplete="address-level2"
+                        className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      />
+                      <input
+                        type="text"
+                        value={contact.zip}
+                        onChange={(e) => setContactField('zip', e.target.value)}
+                        placeholder="Postal / ZIP code *"
+                        autoComplete="postal-code"
+                        className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      />
+                      <input
+                        type="text"
+                        value={contact.state}
+                        onChange={(e) => setContactField('state', e.target.value)}
+                        placeholder="State / Province (optional)"
+                        autoComplete="address-level1"
+                        className="col-span-2 w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
+                      />
+                    </div>
                   </div>
                 )}
               </div>

@@ -243,13 +243,13 @@ export class AccountsController {
 
   public static async requestDomainOnly(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { domain, notes, requestType, authCode } = req.body || {};
+      const { domain, notes, requestType, authCode, contactDetails } = req.body || {};
       if (!domain) {
         res.status(400).json({ success: false, error: 'Domain is required' });
         return;
       }
 
-      const result = await AccountsService.requestDomainOnly(req.user!.id, String(domain), notes, requestType, authCode);
+      const result = await AccountsService.requestDomainOnly(req.user!.id, String(domain), notes, requestType, authCode, contactDetails);
       res.status(result.alreadyAssigned ? 200 : 201).json({
         success: true,
         message: result.alreadyAssigned

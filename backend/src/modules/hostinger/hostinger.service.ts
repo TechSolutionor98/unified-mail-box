@@ -24,6 +24,20 @@ export interface HostingerConfig {
   pruneThresholdPercent: number;
 }
 
+/** WHOIS contact details for a domain transfer, as the client types them in the transfer popup. */
+export interface TransferContactDetails {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+  /** ISO 3166 2-letter country code, e.g. 'PK'. */
+  country: string;
+}
+
 const DEFAULT_HOSTINGER_CONFIG: HostingerConfig = {
   apiToken: process.env.HOSTINGER_API_TOKEN || '',
   apiUrl: process.env.HOSTINGER_API_URL || 'https://developers.hostinger.com/api',
@@ -373,7 +387,7 @@ export class HostingerService {
    * A transfer needs one: Hostinger uses the default profile for the
    * domain's TLD, or the contacts given explicitly in the request.
    */
-  public static async listWhoisProfiles(): Promise<Array<{ id: number; tld: string; isDefault: boolean }>> {
+  public static async listWhoisProfiles(): Promise<Array<{ id: number; tld: string; isDefault: boolean; email?: string }>> {
     const config = await this.getConfig();
     if (!config.apiToken || config.apiToken.trim().length <= 10) {
       throw httpError('Hostinger API token is not configured.', 409);
@@ -385,8 +399,85 @@ export class HostingerService {
     const list: any = res.data?.data || res.data || [];
     if (!Array.isArray(list)) return [];
     return list
-      .map((p: any) => ({ id: Number(p.id), tld: String(p.tld || '').toLowerCase(), isDefault: p.is_default === true }))
+      .map((p: any) => ({
+        id: Number(p.id),
+        tld: String(p.tld || '').toLowerCase(),
+        isDefault: p.is_default === true,
+        email: typeof p.whois_details?.email === 'string' ? p.whois_details.email.toLowerCase() : undefined
+      }))
       .filter((p: { id: number }) => Number.isFinite(p.id) && p.id > 0);
+  }
+
+  /**
+   * Collects every message a Hostinger error response carries — message/error
+   * plus an errors array or field->messages object — so a reply like
+   * "(and 3 more errors)" does not hide the real problems.
+   */
+  private static extractApiMessages(err: any): string[] {
+    const data: any = err?.response?.data || {};
+    const parts: string[] = [];
+    const pushMsg = (m: any) => {
+      const s = typeof m === 'string' ? m.trim() : '';
+      if (s && !parts.includes(s)) parts.push(s);
+    };
+    pushMsg(data.message);
+    pushMsg(data.error);
+    const errs = data.errors;
+    if (Array.isArray(errs)) {
+      for (const e of errs) pushMsg(typeof e === 'string' ? e : e?.message || e?.detail);
+    } else if (errs && typeof errs === 'object') {
+      for (const v of Object.values(errs)) {
+        const arr = Array.isArray(v) ? v : [v];
+        for (const m of arr) pushMsg(m);
+      }
+    }
+    return parts;
+  }
+
+  /**
+   * Creates a WHOIS profile from the contact details the client gave in the
+   * transfer popup: POST /api/domains/v1/whois. Returns the new profile id.
+   * Throws the API's message on failure.
+   */
+  public static async createWhoisProfile(tld: string, contacts: TransferContactDetails): Promise<number> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const opt = (v?: string) => (v || '').trim();
+    const whois_details: Record<string, string> = {
+      first_name: opt(contacts.firstName),
+      last_name: opt(contacts.lastName),
+      email: opt(contacts.email).toLowerCase()
+    };
+    if (opt(contacts.phone)) whois_details.phone = opt(contacts.phone);
+    if (opt(contacts.address)) whois_details.address1 = opt(contacts.address);
+    if (opt(contacts.city)) whois_details.city = opt(contacts.city);
+    if (opt(contacts.state)) whois_details.state = opt(contacts.state);
+    if (opt(contacts.zip)) whois_details.zip = opt(contacts.zip);
+    let res;
+    try {
+      res = await axios.post(`${config.apiUrl}/domains/v1/whois`, {
+        tld: tld.toLowerCase(),
+        entity_type: 'individual',
+        country: opt(contacts.country).toUpperCase(),
+        whois_details
+      }, {
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}`, 'Content-Type': 'application/json' },
+        timeout: 15000
+      });
+    } catch (err: any) {
+      const parts = this.extractApiMessages(err);
+      throw httpError(
+        `Hostinger could not create the WHOIS profile${parts.length ? `: ${parts.join(' | ')}` : ''} — check the contact details and try again.`,
+        400
+      );
+    }
+    const id = Number(res.data?.data?.id ?? res.data?.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      throw httpError('Hostinger created the WHOIS profile but returned no profile id.', 500);
+    }
+    return id;
   }
 
   /**
@@ -403,8 +494,11 @@ export class HostingerService {
    * The transfer itself takes days (depends on the old registrar); track it
    * with getDomainTransferStatus. Throws the API's message on failure
    * (locked domain, bad code, no service purchased, …).
+   * contacts — WHOIS contact details from the transfer popup: a matching
+   * profile is reused, otherwise one is created from them and sent as
+   * domain_contacts. Without contacts, an existing profile is used.
    */
-  public static async startDomainTransfer(domain: string, authCode?: string | null, useFreeTransfer = false): Promise<{
+  public static async startDomainTransfer(domain: string, authCode?: string | null, useFreeTransfer = false, contacts?: TransferContactDetails | null): Promise<{
     started: boolean;
     freeTransfer: boolean;
     message: string;
@@ -420,25 +514,46 @@ export class HostingerService {
     if (code) body.auth_code = code;
     // Hostinger rejects the transfer when the account has no default WHOIS
     // profile for the TLD ("No default WHOIS profile exists, provide domain
-    // contacts explicitly"). Send the matching profile explicitly as
-    // domain_contacts (all four roles use the same profile). When the
-    // account has no profile at all, say so plainly instead of letting
-    // Hostinger's vague message through.
+    // contacts explicitly"). The contacts come from the transfer popup when
+    // the client gave them: reuse a profile already made for this email +
+    // TLD, otherwise create one from the details and send it as
+    // domain_contacts (all four roles use the same profile). Without popup
+    // details, fall back to an existing profile, as before.
     const tld = cleanDomain.split('.').pop() || '';
-    let profiles: Array<{ id: number; tld: string; isDefault: boolean }> | null = null;
+    const contactsFor = (id: number) => ({ owner_id: id, admin_id: id, billing_id: id, tech_id: id });
+    let profiles: Array<{ id: number; tld: string; isDefault: boolean; email?: string }> | null = null;
     try {
       profiles = await this.listWhoisProfiles();
     } catch {
       profiles = null; // profile lookup failed — let Hostinger answer instead
     }
-    if (profiles !== null) {
+    const hasContacts = Boolean(contacts && contacts.firstName?.trim() && contacts.lastName?.trim() && contacts.email?.trim());
+    if (hasContacts && contacts) {
+      const email = contacts.email.trim().toLowerCase();
+      const reuse = profiles?.find((p) => p.tld === tld && (p.email || '') === email);
+      if (reuse) {
+        body.domain_contacts = contactsFor(reuse.id);
+      } else {
+        try {
+          body.domain_contacts = contactsFor(await this.createWhoisProfile(tld, contacts));
+        } catch (createErr) {
+          const fallback =
+            profiles?.find((p) => p.isDefault && p.tld === tld) ||
+            profiles?.find((p) => p.tld === tld) ||
+            profiles?.find((p) => p.isDefault) ||
+            profiles?.[0];
+          if (fallback) body.domain_contacts = contactsFor(fallback.id);
+          else throw createErr;
+        }
+      }
+    } else if (profiles !== null) {
       const match =
         profiles.find((p) => p.isDefault && p.tld === tld) ||
         profiles.find((p) => p.tld === tld) ||
         profiles.find((p) => p.isDefault) ||
         profiles[0];
       if (match) {
-        body.domain_contacts = { owner_id: match.id, admin_id: match.id, billing_id: match.id, tech_id: match.id };
+        body.domain_contacts = contactsFor(match.id);
       } else {
         throw httpError(
           `Hostinger could not start the transfer for ${cleanDomain}: your Hostinger account has no WHOIS profile for .${tld}. Create one in hPanel (Domains → WHOIS / contact details) and set it as default, then start the transfer again.`,
@@ -455,26 +570,7 @@ export class HostingerService {
         timeout: 15000
       });
     } catch (err: any) {
-      // Hostinger's message often hides the rest ("(and 3 more errors)").
-      // Collect every message the response carries: message/error plus an
-      // errors array or field->messages object, so the admin sees all of them.
-      const data: any = err?.response?.data || {};
-      const parts: string[] = [];
-      const pushMsg = (m: any) => {
-        const s = typeof m === 'string' ? m.trim() : '';
-        if (s && !parts.includes(s)) parts.push(s);
-      };
-      pushMsg(data.message);
-      pushMsg(data.error);
-      const errs = data.errors;
-      if (Array.isArray(errs)) {
-        for (const e of errs) pushMsg(typeof e === 'string' ? e : e?.message || e?.detail);
-      } else if (errs && typeof errs === 'object') {
-        for (const v of Object.values(errs)) {
-          const arr = Array.isArray(v) ? v : [v];
-          for (const m of arr) pushMsg(m);
-        }
-      }
+      const parts = this.extractApiMessages(err);
       const detail = parts.length ? `: ${parts.join(' | ')}` : '';
       throw httpError(
         `Hostinger could not start the transfer for ${cleanDomain}${detail} — check that the domain is unlocked at its current registrar, the authorization code is right, and a transfer service has been purchased (or use the plan's free transfer).`,
