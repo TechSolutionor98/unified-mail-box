@@ -42,6 +42,19 @@ interface DomainRequestRow {
   requestType: 'NEW' | 'TRANSFER';
   transferStatus?: string | null;
   transferStartedAt?: string | null;
+  /** EPP code + WHOIS contact details from the transfer popup — admin only, for the manual transfer in hPanel. */
+  transferAuthCode?: string | null;
+  transferContacts?: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone?: string;
+    address?: string;
+    city?: string;
+    state?: string;
+    zip?: string;
+    country?: string;
+  } | null;
   userNote: string | null;
   adminNote: string | null;
   createdAt: string;
@@ -725,6 +738,42 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                               : 'Transfer requested — the client unlocked the domain and gave the authorization code. Start the transfer to begin.'}
                       </span>
                     </div>
+                  )}
+                  {r.requestType === 'TRANSFER' && (r.transferAuthCode || r.transferContacts) && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#080d17] p-3 space-y-2">
+                      <p className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Transfer details — use these to start the transfer manually in hPanel:</p>
+                      {r.transferAuthCode && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">Authorization (EPP) code</span>
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <code className="text-[11px] font-mono font-bold text-slate-800 dark:text-slate-100 break-all">{r.transferAuthCode}</code>
+                            <button
+                              type="button"
+                              onClick={() => copy(r.transferAuthCode!, `epp-${r.id}`)}
+                              title="Copy the authorization code"
+                              className="p-1 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 shrink-0"
+                            >
+                              {copied === `epp-${r.id}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                          </span>
+                        </div>
+                      )}
+                      {r.transferContacts && (
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                          <span><span className="font-bold text-slate-700 dark:text-slate-200">Name:</span> {r.transferContacts.firstName} {r.transferContacts.lastName}</span>
+                          <span className="break-all"><span className="font-bold text-slate-700 dark:text-slate-200">Email:</span> {r.transferContacts.email}</span>
+                          {r.transferContacts.phone && <span><span className="font-bold text-slate-700 dark:text-slate-200">Phone:</span> {r.transferContacts.phone}</span>}
+                          {r.transferContacts.country && <span><span className="font-bold text-slate-700 dark:text-slate-200">Country:</span> {r.transferContacts.country}</span>}
+                          {r.transferContacts.address && <span className="col-span-2"><span className="font-bold text-slate-700 dark:text-slate-200">Address:</span> {r.transferContacts.address}</span>}
+                          {r.transferContacts.city && <span><span className="font-bold text-slate-700 dark:text-slate-200">City:</span> {r.transferContacts.city}</span>}
+                          {r.transferContacts.zip && <span><span className="font-bold text-slate-700 dark:text-slate-200">Postal code:</span> {r.transferContacts.zip}</span>}
+                          {r.transferContacts.state && <span><span className="font-bold text-slate-700 dark:text-slate-200">State:</span> {r.transferContacts.state}</span>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {r.requestType === 'TRANSFER' && !r.transferAuthCode && !r.transferContacts && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold">No transfer details on this request — it was sent before the popup collected them. Ask the client to re-submit it from the transfer popup.</p>
                   )}
                 </div>
 

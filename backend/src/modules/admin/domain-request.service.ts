@@ -149,12 +149,32 @@ export class DomainRequestService {
       const hostinger = cache.domains.find((d) => d.domain === r.domain);
       const dnsRow = dnsOverrides.find((o) => o.key === `domain_dns_override:${r.domain}`);
       const dnsVal = (dnsRow?.value as Record<string, any> | undefined) || null;
+      // Transfer details are shown to the admin only, so a transfer can be
+      // done by hand in hPanel: the EPP code and the WHOIS contact details
+      // the client gave in the popup. A decrypt failure degrades to null
+      // and never breaks the list.
+      let transferAuthCode: string | null = null;
+      let transferContacts: TransferContactDetails | null = null;
+      if ((r as any).requestType === 'TRANSFER') {
+        if ((r as any).authCode) {
+          try { transferAuthCode = defaultVault.decrypt<string>((r as any).authCode); } catch { transferAuthCode = null; }
+        }
+        if ((r as any).contactDetails) {
+          try {
+            const raw = defaultVault.decrypt<any>((r as any).contactDetails);
+            transferContacts = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          } catch { transferContacts = null; }
+        }
+      }
       return {
         id: r.id,
         domain: r.domain,
         status: r.status as DomainRequestStatus,
         requestType: (r as any).requestType || 'NEW',
-        // The EPP code is never sent back — the admin only needs to know the transfer state.
+        // The EPP code and contact details are sent back to the ADMIN ONLY
+        // (never to the client) so the transfer can be done by hand in hPanel.
+        transferAuthCode,
+        transferContacts,
         transferStatus: (r as any).transferStatus || null,
         transferStartedAt: (r as any).transferStartedAt || null,
         userNote: r.userNote,
