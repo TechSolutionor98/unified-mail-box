@@ -8,6 +8,7 @@ import { AdminHostingerService } from './admin-hostinger.service';
 import { DomainAssignmentService } from './domain-assignment.service';
 import { DomainRequestService } from './domain-request.service';
 import { AdminNotificationService } from './admin-notification.service';
+import { HostingerService } from '../hostinger/hostinger.service';
 
 const router = Router();
 
@@ -260,6 +261,40 @@ router.get('/domain-requests/:id/transfer-status', ...adminOnly, async (req, res
   try {
     const r = await DomainRequestService.transferStatus(req.params.id);
     res.status(200).json({ success: true, data: r });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Buy a domain transfer service from Hostinger's billing catalog, so a
+// transfer can start from this panel without an hPanel visit. Listing is
+// read-only; buying charges the default payment method and is confirmed
+// in the admin UI first.
+router.get('/hostinger/transfer-service', ...adminOnly, async (_req, res, next) => {
+  try {
+    const items = await HostingerService.listTransferServiceItems();
+    res.status(200).json({ success: true, data: { items } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/hostinger/transfer-service/buy', ...adminOnly, async (req, res, next) => {
+  try {
+    const priceItemId = String(req.body?.priceItemId || '').trim();
+    if (!priceItemId) {
+      res.status(400).json({ success: false, error: 'A catalog price item is required to buy the transfer service.' });
+      return;
+    }
+    const r = await HostingerService.buyTransferService(priceItemId);
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'ADMIN_TRANSFER_SERVICE_PURCHASED',
+      targetType: 'HOSTINGER_ORDER',
+      targetId: String(r.orderId || ''),
+      metadata: { priceItemId, orderId: r.orderId || null, status: r.status }
+    });
+    res.status(200).json({ success: true, message: r.message, data: r });
   } catch (error) {
     next(error);
   }
