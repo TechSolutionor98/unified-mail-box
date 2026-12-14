@@ -281,7 +281,7 @@ export default function HomePage() {
                           ✓ Active &amp; Live
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Salman Waris (Executive) &bull; 142 messages</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">John Doe (Executive) &bull; 142 messages</p>
                     </div>
                   </div>
 

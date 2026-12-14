@@ -361,21 +361,21 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
       try {
         const res = await api.post('/accounts/domain-request', isTransfer
           ? {
-              domain: effectiveDomain,
-              requestType: 'TRANSFER',
-              authCode: authCode.trim() || undefined,
-              contactDetails: {
-                firstName: contact.firstName.trim(),
-                lastName: contact.lastName.trim(),
-                email: contact.email.trim(),
-                phone: contact.phone.trim() || undefined,
-                address: contact.address.trim(),
-                city: contact.city.trim(),
-                state: contact.state.trim() || undefined,
-                zip: contact.zip.trim(),
-                country: contact.country
-              }
+            domain: effectiveDomain,
+            requestType: 'TRANSFER',
+            authCode: authCode.trim() || undefined,
+            contactDetails: {
+              firstName: contact.firstName.trim(),
+              lastName: contact.lastName.trim(),
+              email: contact.email.trim(),
+              phone: contact.phone.trim() || undefined,
+              address: contact.address.trim(),
+              city: contact.city.trim(),
+              state: contact.state.trim() || undefined,
+              zip: contact.zip.trim(),
+              country: contact.country
             }
+          }
           : { domain: effectiveDomain });
         if (res.data?.data?.alreadyAssigned) {
           if (!password) generateStrongPassword();
@@ -477,7 +477,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 
         try {
           await api.post('/hostinger/sync-dns', { domain: effectiveDomain });
-        } catch {}
+        } catch { }
       }
 
       setTimeout(() => {
@@ -569,11 +569,10 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
           <div className="px-6 py-3 bg-slate-50/70 dark:bg-[#080c15] border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 text-xs shrink-0">
             {/* Step 1: Domain */}
             <div className="flex items-center gap-2">
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${
-                step === 'SELECT_DOMAIN'
+              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${step === 'SELECT_DOMAIN'
                   ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30 ring-4 ring-indigo-500/10'
                   : 'bg-emerald-500 text-white'
-              }`}>
+                }`}>
                 {step === 'SELECT_DOMAIN' ? '1' : '✓'}
               </span>
               <span className={`font-semibold ${step === 'SELECT_DOMAIN' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
@@ -592,11 +591,10 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
             <div className="flex-1 h-[1px] bg-slate-200 dark:bg-slate-800 mx-1" />
 
             <div className="flex items-center gap-2">
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${
-                step !== 'SELECT_DOMAIN'
+              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition ${step !== 'SELECT_DOMAIN'
                   ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30 ring-4 ring-indigo-500/10'
                   : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-              }`}>
+                }`}>
                 2
               </span>
               <span className={`font-semibold ${step !== 'SELECT_DOMAIN' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
@@ -642,7 +640,7 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                     type="text"
                     value={customDomainInput}
                     onChange={(e) => setCustomDomainInput(e.target.value.toLowerCase().trim())}
-                    placeholder="e.g. yourcompany.com or tanabanafabrics.com"
+                    placeholder="e.g. yourcompany.com"
                     autoFocus
                     className="w-full bg-white dark:bg-[#070b14] border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-3 text-sm font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition shadow-xs"
                   />
@@ -654,8 +652,8 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                     {isTransfer
                       ? <>Transfer <strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput || 'your domain'}</strong> to our Hostinger account. Unlock it at your current registrar first, then paste the authorization code below. Transfers usually take a few days.</>
                       : isNewDomain || !customDomainInput.trim()
-                      ? <>Register <strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput || 'your domain'}</strong> alone without creating any mailbox yet. Once our team activates it, you can add mailboxes anytime.</>
-                      : <><strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput}</strong> is active on your account — continue to create your new mailbox.</>}
+                        ? <>Register <strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput || 'your domain'}</strong> alone without creating any mailbox yet. Once our team activates it, you can add mailboxes anytime.</>
+                        : <><strong className="font-mono text-indigo-600 dark:text-indigo-400">{customDomainInput}</strong> is active on your account — continue to create your new mailbox.</>}
                   </p>
                 </div>
 
@@ -770,24 +768,24 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
               {/* Clean Capability Grid — hidden for transfers: a transfer
                   only needs the domain + EPP code, no mailbox features. */}
               {!isTransfer && (
-              <div className="grid grid-cols-2 gap-2.5 text-[11px]">
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  <span>Cloud Webmail Inbox</span>
+                <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span>Cloud Webmail Inbox</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
+                    <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span>Anti-Spam &amp; Vault Protection</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
+                    <Server className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                    <span>Mobile &amp; Desktop IMAP/SMTP</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
+                    <Zap className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                    <span>Automated DNS Sync</span>
+                  </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
-                  <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                  <span>Anti-Spam &amp; Vault Protection</span>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
-                  <Server className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-                  <span>Mobile &amp; Desktop IMAP/SMTP</span>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#080d17] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
-                  <Zap className="w-3.5 h-3.5 text-violet-500 shrink-0" />
-                  <span>Automated DNS Sync</span>
-                </div>
-              </div>
               )}
             </div>
           )}
@@ -1144,13 +1142,12 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                         >
                           {/* Type */}
                           <td className="py-2.5 px-3">
-                            <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
-                              rec.type === 'MX'
+                            <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${rec.type === 'MX'
                                 ? 'bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300'
                                 : rec.type === 'TXT'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-                                : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
-                            }`}>
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                  : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
+                              }`}>
                               {rec.type}
                             </span>
                           </td>
@@ -1278,10 +1275,10 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
                     <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
                       {isTransfer ? (
                         <>Our team has received your transfer request for <strong className="font-mono text-slate-800 dark:text-slate-200">{requestedDomainOnly}</strong>.
-                        The transfer usually takes a few days. Once it completes, your mailboxes can be set up from your dashboard.</>
+                          The transfer usually takes a few days. Once it completes, your mailboxes can be set up from your dashboard.</>
                       ) : (
                         <>Our team has received your registration request for <strong className="font-mono text-slate-800 dark:text-slate-200">{requestedDomainOnly}</strong>.
-                        Once approved and added to our mail server, you can add mailboxes anytime from your dashboard.</>
+                          Once approved and added to our mail server, you can add mailboxes anytime from your dashboard.</>
                       )}
                     </p>
                   </div>

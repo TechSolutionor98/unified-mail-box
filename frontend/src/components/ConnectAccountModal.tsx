@@ -371,7 +371,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
             onAccountConnected();
             return;
           }
-        } catch {}
+        } catch { }
       }
 
       if (emailClean.includes('gmail.com')) {
@@ -460,11 +460,10 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                 setActiveTab('create_business');
                 setError(null);
               }}
-              className={`pb-3 px-3 text-xs font-extrabold transition-all border-b-2 flex items-center gap-2 ${
-                activeTab === 'create_business'
-                  ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              className={`pb-3 px-3 text-xs font-extrabold transition-all border-b-2 flex items-center gap-2 ${activeTab === 'create_business'
+                ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                }`}
             >
               <Globe className="w-4 h-4" />
               <span>Create Business Email</span>
@@ -476,11 +475,10 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                 setActiveTab('connect_existing');
                 setError(null);
               }}
-              className={`pb-3 px-3 text-xs font-extrabold transition-all border-b-2 flex items-center gap-2 ${
-                activeTab === 'connect_existing'
-                  ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              className={`pb-3 px-3 text-xs font-extrabold transition-all border-b-2 flex items-center gap-2 ${activeTab === 'connect_existing'
+                ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                }`}
             >
               <PlusCircle className="w-4 h-4" />
               <span>Connect Existing Email (Gmail / Any)</span>
@@ -938,7 +936,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                   type="text"
                   value={existingDisplayName}
                   onChange={(e) => setExistingDisplayName(e.target.value)}
-                  placeholder="e.g. Salman Waris or Support Team"
+                  placeholder="e.g. John Doe or Support Team"
                   className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm font-medium"
                 />
               </div>
