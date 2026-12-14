@@ -29,7 +29,9 @@ import {
   Globe,
   Bell,
   Menu,
-  X
+  X,
+  UserPlus,
+  KeyRound
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
@@ -79,6 +81,19 @@ export default function AdminPage() {
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
   const [newUserStorageGB, setNewUserStorageGB] = useState(10);
   const [updatingUserStorage, setUpdatingUserStorage] = useState(false);
+
+  // Add user (admin creates a client-portal account, domains optional)
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [newUser, setNewUser] = useState({ name: '', email: '', password: '' });
+  const [newUserDomains, setNewUserDomains] = useState<string[]>([]);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [addUserError, setAddUserError] = useState<string | null>(null);
+
+  // Admin password reset
+  const [resetUser, setResetUser] = useState<UserItem | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   // Domain assignment state
   const [hostingerDomains, setHostingerDomains] = useState<{ syncedAt: string | null; domains: CachedHostingerDomain[] }>({
@@ -299,6 +314,46 @@ export default function AdminPage() {
       });
     } finally {
       setUpdatingUserStorage(false);
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingUser(true);
+    setAddUserError(null);
+    try {
+      const res = await api.post('/admin/users', {
+        name: newUser.name.trim(),
+        email: newUser.email.trim(),
+        password: newUser.password,
+        domains: newUserDomains
+      });
+      showToast('success', res.data?.message || `User ${newUser.email} created`);
+      setShowAddUser(false);
+      setNewUser({ name: '', email: '', password: '' });
+      setNewUserDomains([]);
+      await fetchUsers();
+    } catch (err: any) {
+      setAddUserError(err.response?.data?.error || 'Failed to create the user');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetUser) return;
+    setResettingPassword(true);
+    setResetError(null);
+    try {
+      const res = await api.post(`/admin/users/${resetUser.id}/reset-password`, { password: resetPassword });
+      showToast('success', res.data?.message || `Password reset for ${resetUser.email}`);
+      setResetUser(null);
+      setResetPassword('');
+    } catch (err: any) {
+      setResetError(err.response?.data?.error || 'Failed to reset the password');
+    } finally {
+      setResettingPassword(false);
     }
   };
 
@@ -732,6 +787,13 @@ export default function AdminPage() {
                     />
                   </div>
                   <button
+                    onClick={() => { setShowAddUser(true); setAddUserError(null); }}
+                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                    title="Create a client-portal user and assign domains"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" /> Add User
+                  </button>
+                  <button
                     onClick={handleSyncDomains}
                     disabled={syncingDomains}
                     className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
@@ -858,6 +920,13 @@ export default function AdminPage() {
                                     className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-200 dark:border-indigo-500/30 transition flex items-center gap-1.5 whitespace-nowrap"
                                   >
                                     <Sliders className="w-3.5 h-3.5" /> Adjust Storage
+                                  </button>
+                                  <button
+                                    onClick={() => { setResetUser(u); setResetPassword(''); setResetError(null); }}
+                                    className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 whitespace-nowrap"
+                                    title={`Reset password for ${u.email}`}
+                                  >
+                                    <KeyRound className="w-3.5 h-3.5" /> Reset Password
                                   </button>
                                 </div>
                               </td>
@@ -1103,6 +1172,157 @@ export default function AdminPage() {
       </div>
 
       {/* EDIT USER STORAGE MODAL */}
+      {showAddUser && (
+        <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#0c121e] border border-emerald-200 dark:border-emerald-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-in fade-in-50 zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center">
+                <UserPlus className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 dark:text-white text-base">Add User</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Creates a client-portal account. Assigned domains are fully theirs — they can create mailboxes on them.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleCreateUser} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">Name</label>
+                <input
+                  type="text"
+                  required
+                  value={newUser.name}
+                  onChange={(e) => setNewUser((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Client name"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">Login email</label>
+                <input
+                  type="email"
+                  required
+                  value={newUser.email}
+                  onChange={(e) => setNewUser((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="client@example.com"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">Password (min 8 characters)</label>
+                <input
+                  type="text"
+                  required
+                  minLength={8}
+                  value={newUser.password}
+                  onChange={(e) => setNewUser((p) => ({ ...p, password: e.target.value }))}
+                  placeholder="Set a password to share with the client"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Assign domains now (optional)
+                </label>
+                {hostingerDomains.domains.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">No Hostinger domains synced yet — sync domains first, or assign later with Assign Domains.</p>
+                ) : (
+                  <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                    {hostingerDomains.domains.map((d) => (
+                      <label key={d.domain} className="flex items-center gap-2 px-3 py-2 text-xs font-mono font-semibold text-slate-700 dark:text-slate-300 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900/40">
+                        <input
+                          type="checkbox"
+                          checked={newUserDomains.includes(d.domain)}
+                          onChange={(e) =>
+                            setNewUserDomains((prev) =>
+                              e.target.checked ? [...prev, d.domain] : prev.filter((x) => x !== d.domain)
+                            )
+                          }
+                          className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer w-3.5 h-3.5"
+                        />
+                        {d.domain}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {addUserError && (
+                <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl px-3 py-2">{addUserError}</p>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddUser(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-md shadow-emerald-600/20 disabled:opacity-50"
+                >
+                  {creatingUser ? 'Creating...' : 'Create User'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {resetUser && (
+        <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4 animate-in fade-in-50 zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 dark:text-white text-base">Reset Password</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  User: {resetUser.email} — their existing sessions will be signed out.
+                </p>
+              </div>
+            </div>
+            <form onSubmit={handleResetPassword} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">New password (min 8 characters)</label>
+                <input
+                  type="text"
+                  required
+                  minLength={8}
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  placeholder="Set a new password to share with the client"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              {resetError && (
+                <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl px-3 py-2">{resetError}</p>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResetUser(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resettingPassword}
+                  className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white text-xs font-bold transition shadow-md disabled:opacity-50"
+                >
+                  {resettingPassword ? 'Resetting...' : 'Reset Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {editingUser && (
         <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-in fade-in-50 zoom-in-95 duration-150">

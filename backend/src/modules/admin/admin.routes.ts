@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { Role, prisma } from '../../db';
+import bcrypt from 'bcryptjs';
+import { Role, UserStatus, prisma } from '../../db';
 import { PermissionName } from '../../types';
 import { authenticate, requireRole, requirePermission, requireReAuth } from '../rbac/guards';
 import { AuditService } from '../audit/audit.service';
@@ -171,6 +172,128 @@ router.put('/users/:id/domains', ...adminOnly, async (req, res, next) => {
       success: true,
       message: (parts.length ? `Updated: ${parts.join(', ')}` : 'No changes') + warn,
       data
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin creates a client-portal user, optionally assigning domains right
+// away. Assigned domains are fully the user's to use: they can create
+// mailboxes on them themselves from the client portal.
+router.post('/users', ...adminOnly, async (req, res, next) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const domains = Array.isArray(req.body?.domains) ? req.body.domains : [];
+
+    if (!name) {
+      res.status(400).json({ success: false, error: 'Name is required' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ success: false, error: 'A valid email address is required' });
+      return;
+    }
+    if (password.length < 8) {
+      res.status(400).json({ success: false, error: 'Password must be at least 8 characters' });
+      return;
+    }
+
+    const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (existing) {
+      res.status(409).json({ success: false, error: 'An account with this email address already exists' });
+      return;
+    }
+
+    const user = await prisma.user.create({
+      data: {
+        email,
+        passwordHash: await bcrypt.hash(password, 12),
+        name,
+        role: Role.USER,
+        status: UserStatus.ACTIVE,
+        maxAccounts: 5,
+        dailySendLimit: 500,
+        storageQuotaBytes: BigInt(10737418240)
+      },
+      select: { id: true, name: true, email: true, role: true, createdAt: true }
+    });
+
+    let assigned: string[] = [];
+    let assignWarning = '';
+    if (domains.length) {
+      try {
+        const result = await DomainAssignmentService.setUserDomains(req.user!.id, user.id, domains);
+        assigned = result.added;
+        if (result.linkErrors.length) assignWarning = ` — Hostinger warning: ${result.linkErrors.join('; ')}`;
+      } catch (err: any) {
+        assignWarning = ` — user created, but domains could not be assigned: ${err.message}`;
+      }
+    }
+
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'ADMIN_USER_CREATED',
+      targetUserId: user.id,
+      targetType: 'USER',
+      targetId: user.id,
+      metadata: { email: user.email, assignedDomains: assigned },
+      req
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `User ${user.email} created${assigned.length ? ` with ${assigned.length} domain(s) assigned` : ''}${assignWarning}`,
+      data: { ...user, assignedDomains: assigned }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin resets a user's password and signs out their existing sessions.
+// Only a super admin may reset another admin's password.
+router.post('/users/:id/reset-password', ...adminOnly, async (req, res, next) => {
+  try {
+    const password = String(req.body?.password || '');
+    if (password.length < 8) {
+      res.status(400).json({ success: false, error: 'Password must be at least 8 characters' });
+      return;
+    }
+    const target = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, email: true, role: true }
+    });
+    if (!target) {
+      res.status(404).json({ success: false, error: 'User not found' });
+      return;
+    }
+    if (target.role !== Role.USER && req.user!.role !== Role.SUPER_ADMIN) {
+      res.status(403).json({ success: false, error: 'Only a super admin can reset an admin password' });
+      return;
+    }
+
+    await prisma.user.update({
+      where: { id: target.id },
+      data: { passwordHash: await bcrypt.hash(password, 12) }
+    });
+    await prisma.session.deleteMany({ where: { userId: target.id } });
+
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'ADMIN_USER_PASSWORD_RESET',
+      targetUserId: target.id,
+      targetType: 'USER',
+      targetId: target.id,
+      metadata: { email: target.email },
+      req
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Password reset for ${target.email}. Their existing sessions were signed out.`
     });
   } catch (error) {
     next(error);
