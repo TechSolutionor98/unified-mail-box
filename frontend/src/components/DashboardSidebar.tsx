@@ -12,7 +12,8 @@ import {
   LogOut,
   ChevronDown,
   ChevronRight,
-  X
+  X,
+  Users
 } from 'lucide-react';
 
 interface DashboardSidebarProps {
@@ -22,6 +23,8 @@ interface DashboardSidebarProps {
   userEmail?: string;
   domainCount?: number;
   mailboxCount?: number;
+  /** Admins also get a User Management shortcut into the admin console. */
+  isAdmin?: boolean;
 }
 
 /**
@@ -38,7 +41,8 @@ export function DashboardSidebar({
   onCloseMobile,
   userEmail,
   domainCount = 0,
-  mailboxCount = 0
+  mailboxCount = 0,
+  isAdmin = false
 }: DashboardSidebarProps) {
   const pathname = usePathname();
   const [hostingExpanded, setHostingExpanded] = useState(false);
@@ -160,6 +164,19 @@ export function DashboardSidebar({
               </div>
             )}
           </div>
+
+          {isAdmin && (
+            <Link
+              href="/admin?tab=users"
+              onClick={onCloseMobile}
+              className={navItemClass(false)}
+            >
+              <span className="flex items-center gap-2.5">
+                <Users className="w-4 h-4 shrink-0" />
+                <span>User Management</span>
+              </span>
+            </Link>
+          )}
         </div>
 
         <div className="p-4 border-t border-slate-200 dark:border-slate-800/80 space-y-2.5">

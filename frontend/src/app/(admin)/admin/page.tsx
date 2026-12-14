@@ -135,6 +135,12 @@ export default function AdminPage() {
         router.push('/admin/login');
         return;
       }
+      // Deep link from the client portal (sidebar / profile dropdown):
+      // /admin?tab=users opens User Management directly.
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests') {
+        setActiveTab(tabParam);
+      }
       fetchUsers();
       fetchHostingerDomains();
       fetchNotifications();
