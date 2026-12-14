@@ -1,0 +1,391 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { DashboardShell } from '@/components/DashboardShell';
+import { useAuth } from '@/lib/auth-context';
+import { api } from '@/lib/api';
+import {
+  Users,
+  Plus,
+  RefreshCw,
+  Mail,
+  KeyRound,
+  Trash2,
+  X,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  ShieldCheck
+} from 'lucide-react';
+
+interface SubUser {
+  id: string;
+  name: string;
+  email: string;
+  status: string;
+  createdAt: string;
+  lastLoginAt?: string | null;
+  mailboxes: { id: string; email: string; status: string }[];
+}
+
+interface MyMailbox {
+  id: string;
+  email: string;
+  status: string;
+}
+
+const inputClass =
+  'w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:border-indigo-500 transition';
+const labelClass = 'block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5';
+
+export default function UsersPage() {
+  const { user } = useAuth();
+  const [subUsers, setSubUsers] = useState<SubUser[]>([]);
+  const [myMailboxes, setMyMailboxes] = useState<MyMailbox[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const [showAdd, setShowAdd] = useState(false);
+  const [addForm, setAddForm] = useState({ name: '', email: '', password: '' });
+  const [addMailboxIds, setAddMailboxIds] = useState<string[]>([]);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const [accessFor, setAccessFor] = useState<SubUser | null>(null);
+  const [accessMailboxIds, setAccessMailboxIds] = useState<string[]>([]);
+  const [accessBusy, setAccessBusy] = useState(false);
+
+  const [resetFor, setResetFor] = useState<SubUser | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+
+  const showFeedback = (type: 'success' | 'error', message: string) => {
+    setFeedback({ type, message });
+    setTimeout(() => setFeedback(null), 6000);
+  };
+
+  const fetchAll = async () => {
+    setLoading(true);
+    try {
+      const [subsRes, accRes] = await Promise.all([
+        api.get('/accounts/sub-users'),
+        api.get('/accounts/my-requests')
+      ]);
+      if (subsRes.data?.success) setSubUsers(subsRes.data.data || []);
+      if (accRes.data?.success) {
+        const accounts = accRes.data.data?.accounts || [];
+        setMyMailboxes(accounts.filter((a: any) => a.status === 'ACTIVE'));
+      }
+    } catch (err: any) {
+      showFeedback('error', err.response?.data?.error || err.message || 'Failed to load users');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (user) fetchAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const toggleId = (list: string[], setList: (v: string[]) => void, id: string) => {
+    setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  };
+
+  const submitAdd = async () => {
+    setAddError(null);
+    if (!addForm.name.trim()) return setAddError('Name is required');
+    if (!addForm.email.trim()) return setAddError('Email is required');
+    if (addForm.password.length < 8) return setAddError('Password must be at least 8 characters');
+    setAddBusy(true);
+    try {
+      const res = await api.post('/accounts/sub-users', {
+        name: addForm.name.trim(),
+        email: addForm.email.trim(),
+        password: addForm.password,
+        mailboxIds: addMailboxIds
+      });
+      showFeedback('success', res.data?.message || 'Sub-user created');
+      setShowAdd(false);
+      setAddForm({ name: '', email: '', password: '' });
+      setAddMailboxIds([]);
+      fetchAll();
+    } catch (err: any) {
+      setAddError(err.response?.data?.error || err.message || 'Failed to create sub-user');
+    } finally {
+      setAddBusy(false);
+    }
+  };
+
+  const openAccess = (sub: SubUser) => {
+    const sharedEmails = new Set(sub.mailboxes.map((m) => m.email.toLowerCase()));
+    setAccessMailboxIds(myMailboxes.filter((m) => sharedEmails.has(m.email.toLowerCase())).map((m) => m.id));
+    setAccessFor(sub);
+  };
+
+  const submitAccess = async () => {
+    if (!accessFor) return;
+    setAccessBusy(true);
+    try {
+      const res = await api.put(`/accounts/sub-users/${accessFor.id}/mailboxes`, { mailboxIds: accessMailboxIds });
+      showFeedback('success', res.data?.message || 'Mailbox access updated');
+      setAccessFor(null);
+      fetchAll();
+    } catch (err: any) {
+      showFeedback('error', err.response?.data?.error || err.message || 'Failed to update access');
+    } finally {
+      setAccessBusy(false);
+    }
+  };
+
+  const submitReset = async () => {
+    if (!resetFor) return;
+    setResetError(null);
+    if (resetPassword.length < 8) return setResetError('Password must be at least 8 characters');
+    setResetBusy(true);
+    try {
+      const res = await api.post(`/accounts/sub-users/${resetFor.id}/reset-password`, { password: resetPassword });
+      showFeedback('success', res.data?.message || 'Password reset');
+      setResetFor(null);
+      setResetPassword('');
+    } catch (err: any) {
+      setResetError(err.response?.data?.error || err.message || 'Failed to reset password');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const removeSubUser = async (sub: SubUser) => {
+    if (!window.confirm(`Remove sub-user ${sub.email}? Their login and mailbox access will be deleted. Your mailboxes stay untouched.`)) return;
+    try {
+      const res = await api.delete(`/accounts/sub-users/${sub.id}`);
+      showFeedback('success', res.data?.message || 'Sub-user removed');
+      fetchAll();
+    } catch (err: any) {
+      showFeedback('error', err.response?.data?.error || err.message || 'Failed to remove sub-user');
+    }
+  };
+
+  const mailboxCheckboxes = (selected: string[], setSelected: (v: string[]) => void) => (
+    <div className="max-h-44 overflow-y-auto space-y-1.5 rounded-xl border border-slate-200 dark:border-slate-800 p-2">
+      {myMailboxes.length === 0 ? (
+        <p className="text-xs text-slate-400 px-2 py-1">You have no active mailboxes yet. Create one from Emails first, then share it here.</p>
+      ) : (
+        myMailboxes.map((m) => (
+          <label key={m.id} className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={selected.includes(m.id)}
+              onChange={() => toggleId(selected, setSelected, m.id)}
+              className="w-4 h-4 accent-indigo-600"
+            />
+            <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{m.email}</span>
+          </label>
+        ))
+      )}
+    </div>
+  );
+
+  const modalShell = (title: string, subtitle: string, onClose: () => void, body: React.ReactNode) => (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+      <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{title}</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {body}
+      </div>
+    </div>
+  );
+
+  return (
+    <DashboardShell mailboxCount={myMailboxes.length}>
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <Users className="w-5 h-5 text-indigo-600" />
+              User Management ({subUsers.length})
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Create sub-users under your account and give them access to your mailboxes. They sign in with their own email and password and see only the mailboxes you share.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={fetchAll}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowAdd(true); setAddError(null); }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-lg shadow-indigo-500/25 transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Sub-User
+            </button>
+          </div>
+        </div>
+
+        {feedback && (
+          <div className={`flex items-start gap-2.5 px-4 py-3 rounded-2xl border text-xs font-bold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300'
+              : 'bg-red-50 border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-300'
+          }`}>
+            {feedback.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+            <span>{feedback.message}</span>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="flex items-center justify-center py-16 text-slate-400">
+            <Loader2 className="w-6 h-6 animate-spin" />
+          </div>
+        ) : subUsers.length === 0 ? (
+          <div className="text-center py-14 px-6 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/40">
+            <Users className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+            <p className="mt-3 text-sm font-extrabold text-slate-700 dark:text-slate-200">No sub-users yet</p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Add a sub-user for your team member and share the mailboxes they should work on.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAdd(true)}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Sub-User
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {subUsers.map((sub) => (
+              <div key={sub.id} className="bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 text-indigo-600 dark:text-indigo-300 font-extrabold text-sm flex items-center justify-center shrink-0">
+                      {(sub.name || sub.email).charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">{sub.name}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{sub.email}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openAccess(sub)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 text-[11px] font-extrabold hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" /> Manage Access
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setResetFor(sub); setResetPassword(''); setResetError(null); }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-[11px] font-extrabold hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> Reset Password
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeSubUser(sub)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] font-extrabold hover:bg-red-100 dark:hover:bg-red-500/20 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">Mailbox access:</span>
+                  {sub.mailboxes.length === 0 ? (
+                    <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">No mailbox shared yet — use Manage Access</span>
+                  ) : (
+                    sub.mailboxes.map((m) => (
+                      <span key={m.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-500/20">
+                        <Mail className="w-3 h-3" /> {m.email}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showAdd && modalShell('Add Sub-User', 'They will sign in with this email and password.', () => setShowAdd(false), (
+        <div className="space-y-4">
+          <div>
+            <label className={labelClass}>Name</label>
+            <input value={addForm.name} onChange={(e) => setAddForm({ ...addForm, name: e.target.value })} placeholder="e.g. Ahmed Khan" className={inputClass} />
+          </div>
+          <div>
+            <label className={labelClass}>Login Email</label>
+            <input type="email" value={addForm.email} onChange={(e) => setAddForm({ ...addForm, email: e.target.value })} placeholder="ahmed@example.com" className={inputClass} />
+          </div>
+          <div>
+            <label className={labelClass}>Password (min 8 characters)</label>
+            <input type="text" value={addForm.password} onChange={(e) => setAddForm({ ...addForm, password: e.target.value })} placeholder="Set a password to share with them" className={inputClass} />
+          </div>
+          <div>
+            <label className={labelClass}>Give access to these mailboxes</label>
+            {mailboxCheckboxes(addMailboxIds, setAddMailboxIds)}
+          </div>
+          {addError && <p className="text-xs font-bold text-red-600 dark:text-red-400">{addError}</p>}
+          <button
+            type="button"
+            onClick={submitAdd}
+            disabled={addBusy}
+            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-extrabold transition flex items-center justify-center gap-2"
+          >
+            {addBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+            Create Sub-User
+          </button>
+        </div>
+      ))}
+
+      {accessFor && modalShell(`Mailbox Access — ${accessFor.name}`, 'Tick the mailboxes this sub-user can open and work on.', () => setAccessFor(null), (
+        <div className="space-y-4">
+          {mailboxCheckboxes(accessMailboxIds, setAccessMailboxIds)}
+          <button
+            type="button"
+            onClick={submitAccess}
+            disabled={accessBusy}
+            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-extrabold transition flex items-center justify-center gap-2"
+          >
+            {accessBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+            Save Access
+          </button>
+        </div>
+      ))}
+
+      {resetFor && modalShell(`Reset Password — ${resetFor.name}`, `New password for ${resetFor.email}. Their current sessions will be signed out.`, () => setResetFor(null), (
+        <div className="space-y-4">
+          <div>
+            <label className={labelClass}>New Password (min 8 characters)</label>
+            <input type="text" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder="Type the new password" className={inputClass} />
+          </div>
+          {resetError && <p className="text-xs font-bold text-red-600 dark:text-red-400">{resetError}</p>}
+          <button
+            type="button"
+            onClick={submitReset}
+            disabled={resetBusy}
+            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-extrabold transition flex items-center justify-center gap-2"
+          >
+            {resetBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+            Reset Password
+          </button>
+        </div>
+      ))}
+    </DashboardShell>
+  );
+}

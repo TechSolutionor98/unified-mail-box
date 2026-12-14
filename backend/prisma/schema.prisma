@@ -73,6 +73,11 @@ model User {
   forcePasswordReset   Boolean                @default(false)
   lastLoginAt          DateTime?
   lastLoginIp          String?
+  // Sub-users: a regular user creates sub-users under themselves and
+  // shares mailbox access with them. Null = top-level account.
+  parentId             String?
+  parent               User?                  @relation("SubUsers", fields: [parentId], references: [id], onDelete: Cascade)
+  subUsers             User[]                 @relation("SubUsers")
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
 
@@ -86,6 +91,7 @@ model User {
   domainRequests       DomainRequest[]
 
   @@index([role, status])
+  @@index([parentId])
 }
 
 // Admin-controlled: which business domains a user may create/manage Hostinger mailboxes in.

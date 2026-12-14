@@ -113,16 +113,14 @@ export function DashboardShell({
                       </span>
                     )}
                   </div>
-                  {isAdmin && (
-                    <Link
-                      href="/admin?tab=users"
-                      onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
-                    >
-                      <Users className="w-4 h-4 shrink-0" />
-                      <span>User Management</span>
-                    </Link>
-                  )}
+                  <Link
+                    href={isAdmin ? '/admin?tab=users' : '/users'}
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+                  >
+                    <Users className="w-4 h-4 shrink-0" />
+                    <span>User Management</span>
+                  </Link>
                   {isAdmin && (
                     <Link
                       href="/admin"

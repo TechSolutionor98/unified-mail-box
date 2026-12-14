@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { connectImapSmtpSchema } from '../../types';
 import { AccountsService } from './accounts.service';
+import { SubUsersService } from './sub-users.service';
 import { GoogleOAuthService } from './google-oauth';
 import { MicrosoftOAuthService } from './microsoft-oauth';
 import { AccountProvider, prisma } from '../../db';
@@ -315,6 +316,66 @@ export class AccountsController {
           ? `${result.domain} is already registered on your account.`
           : `Buy request sent for ${result.domain}! We will confirm the price and payment with you.`,
         data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getSubUsers(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.listSubUsers(req.user!.id);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async createSubUser(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { name, email, password, mailboxIds } = req.body || {};
+      const result = await SubUsersService.createSubUser(req.user!.id, { name, email, password, mailboxIds });
+      res.status(201).json({
+        success: true,
+        message: `Sub-user ${result.email} created${result.mailboxes.length ? ` with access to ${result.mailboxes.length} mailbox(es)` : ''}.`,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async setSubUserMailboxes(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.setSubUserMailboxes(req.user!.id, req.params.id, req.body?.mailboxIds);
+      res.status(200).json({
+        success: true,
+        message: `Mailbox access updated: ${result.shared.length} mailbox(es) shared.`,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async resetSubUserPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.resetSubUserPassword(req.user!.id, req.params.id, String(req.body?.password || ''));
+      res.status(200).json({
+        success: true,
+        message: `Password reset for ${result.email}. Their existing sessions were signed out.`
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async deleteSubUser(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.deleteSubUser(req.user!.id, req.params.id);
+      res.status(200).json({
+        success: true,
+        message: `Sub-user ${result.email} removed. Their mailbox access is gone; the mailboxes themselves are untouched.`
       });
     } catch (error) {
       next(error);

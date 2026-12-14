@@ -165,18 +165,16 @@ export function DashboardSidebar({
             )}
           </div>
 
-          {isAdmin && (
-            <Link
-              href="/admin?tab=users"
-              onClick={onCloseMobile}
-              className={navItemClass(false)}
-            >
-              <span className="flex items-center gap-2.5">
-                <Users className="w-4 h-4 shrink-0" />
-                <span>User Management</span>
-              </span>
-            </Link>
-          )}
+          <Link
+            href={isAdmin ? '/admin?tab=users' : '/users'}
+            onClick={onCloseMobile}
+            className={navItemClass(isActive('/users'))}
+          >
+            <span className="flex items-center gap-2.5">
+              <Users className="w-4 h-4 shrink-0" />
+              <span>User Management</span>
+            </span>
+          </Link>
         </div>
 
         <div className="p-4 border-t border-slate-200 dark:border-slate-800/80 space-y-2.5">
