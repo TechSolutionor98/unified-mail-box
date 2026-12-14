@@ -1818,7 +1818,7 @@ export default function InboxPage() {
                               </td>
                             </tr>
                           ) : (
-                            cpanelPageRows.map((acc) => {
+                            cpanelPageRows.map((acc, rowIndex) => {
                               const accQuotaBytes = Number(acc.storageQuotaBytes || 0);
                               const accUsedBytes = Number(acc.storageUsedBytes || 0);
                               const usagePercent = accQuotaBytes > 0 ? Math.min(100, (accUsedBytes / accQuotaBytes) * 100) : 0;
@@ -1828,7 +1828,7 @@ export default function InboxPage() {
                                 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-500/30 bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 text-[11px] font-extrabold hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition whitespace-nowrap';
                               return (
                                 <React.Fragment key={acc.id}>
-                                  <tr className="border-b border-slate-100 dark:border-slate-800/70 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition">
+                                  <tr style={{ animationDelay: `${Math.min(rowIndex, 10) * 35}ms` }} className="animate-list-in border-b border-slate-100 dark:border-slate-800/70 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition">
                                     <td className="px-4 py-3">
                                       <input
                                         type="checkbox"

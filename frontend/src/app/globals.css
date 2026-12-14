@@ -177,6 +177,94 @@
   animation: list-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
+/* Card entrance: rises with a soft settle. Stagger with inline
+   animationDelay (60-90ms steps) so a page cascades in. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* Dropdown / menu pop: grows from its top edge, opening downward. */
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-pop {
+  transform-origin: top center;
+  animation: pop 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Gentle idle float for hero accents and empty-state icons. */
+@keyframes float-y {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-float {
+  animation: float-y 5s ease-in-out infinite;
+}
+
+/* Interactive card: lifts and deepens its shadow on hover. */
+.card-hover {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 32px -12px rgba(79, 70, 229, 0.18), 0 4px 12px -6px rgba(15, 23, 42, 0.08);
+}
+
+.dark .card-hover:hover {
+  box-shadow: 0 12px 32px -12px rgba(99, 102, 241, 0.35), 0 4px 12px -6px rgba(0, 0, 0, 0.5);
+}
+
+/* Press feedback for buttons and tappable rows. */
+.press {
+  transition: transform 0.12s ease;
+}
+
+.press:active {
+  transform: scale(0.97);
+}
+
+/* Loading shimmer for skeleton placeholders. */
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.animate-shimmer {
+  background-image: linear-gradient(90deg, rgba(148, 163, 184, 0.12) 25%, rgba(148, 163, 184, 0.28) 50%, rgba(148, 163, 184, 0.12) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

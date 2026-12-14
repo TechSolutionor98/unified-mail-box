@@ -227,7 +227,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Active Domain Summary Card */}
-      <div className="p-6 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
+      <div className="animate-rise card-hover p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-2.5">
           <div className="flex items-center gap-2.5">
             <h2 className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
@@ -282,9 +282,9 @@ export default function DashboardPage() {
       </div>
 
       {/* Two-Column Metrics + Domain Search */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Metrics Card */}
-        <div className="p-6 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-5">
+        <div className="animate-rise card-hover p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-4" style={{ animationDelay: '80ms' }}>
           <div className="flex items-center justify-between">
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
               Account Metrics
@@ -322,7 +322,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Domain Search / Connect Card */}
-        <div className="p-6 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col justify-between gap-5">
+        <div className="animate-rise card-hover p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col justify-between gap-4" style={{ animationDelay: '160ms' }}>
           <div className="space-y-1.5">
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
               Domain Search

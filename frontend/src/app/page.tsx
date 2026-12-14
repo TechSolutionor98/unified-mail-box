@@ -181,7 +181,7 @@ export default function HomePage() {
         </div>
 
         {/* LIVE UI MOCKUP PREVIEW CARD (REDESIGNED FOR MAILBOX & STORAGE DASHBOARD) */}
-        <Reveal className="mt-16 w-full max-w-5xl" delay={100}>
+        <Reveal className="mt-10 w-full max-w-5xl" delay={100}>
           <div className="rounded-3xl p-1 bg-gradient-to-b from-indigo-500/30 via-slate-300/40 dark:via-slate-800/40 to-slate-200 dark:to-slate-900/60 shadow-2xl">
           <div className="rounded-[22px] bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-white/[0.08] overflow-hidden text-left flex flex-col shadow-inner">
             {/* Mock Window Top Bar */}
@@ -281,7 +281,7 @@ export default function HomePage() {
                           ✓ Active &amp; Live
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">John Doe (Executive) &bull; 142 messages</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Salman Waris (Executive) &bull; 142 messages</p>
                     </div>
                   </div>
 

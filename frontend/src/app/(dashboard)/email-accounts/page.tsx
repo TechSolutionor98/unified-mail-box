@@ -200,7 +200,7 @@ export default function EmailAccountsPage() {
 
   return (
     <DashboardShell mailboxCount={accounts.length}>
-      <div className="space-y-5">
+      <div className="space-y-4 animate-rise">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <Link href="/domains" className="inline-flex items-center gap-1 text-[11px] font-extrabold text-indigo-600 dark:text-indigo-300 hover:underline">
@@ -344,7 +344,7 @@ export default function EmailAccountsPage() {
                   </td>
                 </tr>
               ) : (
-                pageRows.map((acc) => {
+                pageRows.map((acc, rowIndex) => {
                   const used = Number(acc.storageUsedBytes || 0);
                   const allocated = Number(acc.storageQuotaBytes || 0);
                   const pct = allocated > 0 ? Math.min(100, (used / allocated) * 100) : 0;
@@ -352,7 +352,7 @@ export default function EmailAccountsPage() {
                   const isOpen = expanded === acc.id;
                   return (
                     <React.Fragment key={acc.id}>
-                      <tr className="border-b border-slate-100 dark:border-slate-800/70 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition">
+                      <tr style={{ animationDelay: `${Math.min(rowIndex, 10) * 35}ms` }} className="animate-list-in border-b border-slate-100 dark:border-slate-800/70 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition">
                         <td className="px-4 py-3">
                           <input
                             type="checkbox"

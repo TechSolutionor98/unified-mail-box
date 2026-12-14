@@ -216,7 +216,7 @@ export default function UsersPage() {
 
   return (
     <DashboardShell mailboxCount={myMailboxes.length}>
-      <div className="space-y-5">
+      <div className="space-y-4 animate-rise">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">

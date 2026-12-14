@@ -319,8 +319,8 @@ export default function DomainsPage() {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4">
-          {userDomains.map((domain) => {
+        <div className="grid grid-cols-1 gap-3">
+          {userDomains.map((domain, domainIndex) => {
             const count = accounts.filter(
               (a) => a.email.split('@')[1]?.toLowerCase() === domain.toLowerCase()
             ).length;
@@ -330,7 +330,8 @@ export default function DomainsPage() {
             return (
               <div
                 key={domain}
-                className={`relative p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-indigo-500/40 transition ${cpanelOpenFor === domain ? 'z-30' : ''}`}
+                style={{ animationDelay: `${Math.min(domainIndex, 8) * 60}ms` }}
+                className={`animate-rise card-hover relative p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-indigo-500/40 ${cpanelOpenFor === domain ? 'z-30' : ''}`}
               >
                 <div className="flex items-center gap-4 min-w-0">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-600 text-white flex items-center justify-center shrink-0">
@@ -399,7 +400,7 @@ export default function DomainsPage() {
                     {cpanelOpenFor === domain && (
                       <>
                         <div className="fixed inset-0 z-40" onClick={() => setCpanelOpenFor(null)} />
-                        <div className="absolute right-0 top-full mt-2 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-2 space-y-0.5">
+                        <div className="animate-pop absolute right-0 top-full mt-2 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-2 space-y-0.5">
                           {[
                             {
                               icon: <Mail className="w-4 h-4" />,

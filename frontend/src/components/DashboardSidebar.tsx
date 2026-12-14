@@ -50,7 +50,7 @@ export function DashboardSidebar({
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   const navItemClass = (active: boolean) =>
-    `w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
+    `w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 hover:translate-x-0.5 ${
       active
         ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-500/30 shadow-xs'
         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 border border-transparent'
@@ -71,7 +71,7 @@ export function DashboardSidebar({
           isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
-        <div className="p-4 space-y-1.5 overflow-y-auto">
+        <div className="p-3.5 space-y-1 overflow-y-auto">
           <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-100 dark:border-slate-800 md:hidden">
             <p className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
             Workspace
