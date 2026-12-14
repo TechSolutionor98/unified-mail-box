@@ -333,11 +333,11 @@ export class AccountsController {
 
   public static async createSubUser(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { name, email, password, mailboxIds } = req.body || {};
-      const result = await SubUsersService.createSubUser(req.user!.id, { name, email, password, mailboxIds });
+      const { name, email, password, domains } = req.body || {};
+      const result = await SubUsersService.createSubUser(req.user!.id, { name, email, password, domains });
       res.status(201).json({
         success: true,
-        message: `Sub-user ${result.email} created${result.mailboxes.length ? ` with access to ${result.mailboxes.length} mailbox(es)` : ''}.`,
+        message: `Sub-user ${result.email} created${result.domains.length ? ` with access to ${result.domains.join(', ')} (${result.mailboxes.length} mailbox(es))` : ''}.`,
         data: result
       });
     } catch (error) {
@@ -345,12 +345,14 @@ export class AccountsController {
     }
   }
 
-  public static async setSubUserMailboxes(req: Request, res: Response, next: NextFunction): Promise<void> {
+  public static async setSubUserDomains(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await SubUsersService.setSubUserMailboxes(req.user!.id, req.params.id, req.body?.mailboxIds);
+      const result = await SubUsersService.setSubUserDomains(req.user!.id, req.params.id, req.body?.domains);
       res.status(200).json({
         success: true,
-        message: `Mailbox access updated: ${result.shared.length} mailbox(es) shared.`,
+        message: result.domains.length
+          ? `Access updated: ${result.domains.join(', ')} with ${result.mailboxes.length} mailbox(es).`
+          : 'All domain access removed.',
         data: result
       });
     } catch (error) {

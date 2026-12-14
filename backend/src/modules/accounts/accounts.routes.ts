@@ -20,7 +20,7 @@ router.post('/domain-buy-request', authenticate, AccountsController.requestDomai
 // Sub-users: a regular user creates sub-users and shares mailbox access
 router.get('/sub-users', authenticate, AccountsController.getSubUsers);
 router.post('/sub-users', authenticate, AccountsController.createSubUser);
-router.put('/sub-users/:id/mailboxes', authenticate, AccountsController.setSubUserMailboxes);
+router.put('/sub-users/:id/domains', authenticate, AccountsController.setSubUserDomains);
 router.post('/sub-users/:id/reset-password', authenticate, AccountsController.resetSubUserPassword);
 router.delete('/sub-users/:id', authenticate, AccountsController.deleteSubUser);
 router.get('/notifications', authenticate, AccountsController.getMyNotifications);

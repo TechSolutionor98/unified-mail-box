@@ -15,7 +15,8 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
-  ShieldCheck
+  ShieldCheck,
+  Globe
 } from 'lucide-react';
 
 interface SubUser {
@@ -25,6 +26,7 @@ interface SubUser {
   status: string;
   createdAt: string;
   lastLoginAt?: string | null;
+  domains: string[];
   mailboxes: { id: string; email: string; status: string }[];
 }
 
@@ -42,17 +44,18 @@ export default function UsersPage() {
   const { user } = useAuth();
   const [subUsers, setSubUsers] = useState<SubUser[]>([]);
   const [myMailboxes, setMyMailboxes] = useState<MyMailbox[]>([]);
+  const [myDomains, setMyDomains] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const [showAdd, setShowAdd] = useState(false);
   const [addForm, setAddForm] = useState({ name: '', email: '', password: '' });
-  const [addMailboxIds, setAddMailboxIds] = useState<string[]>([]);
+  const [addDomains, setAddDomains] = useState<string[]>([]);
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
   const [accessFor, setAccessFor] = useState<SubUser | null>(null);
-  const [accessMailboxIds, setAccessMailboxIds] = useState<string[]>([]);
+  const [accessDomains, setAccessDomains] = useState<string[]>([]);
   const [accessBusy, setAccessBusy] = useState(false);
 
   const [resetFor, setResetFor] = useState<SubUser | null>(null);
@@ -72,7 +75,10 @@ export default function UsersPage() {
         api.get('/accounts/sub-users'),
         api.get('/accounts/my-requests')
       ]);
-      if (subsRes.data?.success) setSubUsers(subsRes.data.data || []);
+      if (subsRes.data?.success) {
+        setSubUsers(subsRes.data.data?.subUsers || []);
+        setMyDomains(subsRes.data.data?.myDomains || []);
+      }
       if (accRes.data?.success) {
         const accounts = accRes.data.data?.accounts || [];
         setMyMailboxes(accounts.filter((a: any) => a.status === 'ACTIVE'));
@@ -104,12 +110,12 @@ export default function UsersPage() {
         name: addForm.name.trim(),
         email: addForm.email.trim(),
         password: addForm.password,
-        mailboxIds: addMailboxIds
+        domains: addDomains
       });
       showFeedback('success', res.data?.message || 'Sub-user created');
       setShowAdd(false);
       setAddForm({ name: '', email: '', password: '' });
-      setAddMailboxIds([]);
+      setAddDomains([]);
       fetchAll();
     } catch (err: any) {
       setAddError(err.response?.data?.error || err.message || 'Failed to create sub-user');
@@ -119,8 +125,7 @@ export default function UsersPage() {
   };
 
   const openAccess = (sub: SubUser) => {
-    const sharedEmails = new Set(sub.mailboxes.map((m) => m.email.toLowerCase()));
-    setAccessMailboxIds(myMailboxes.filter((m) => sharedEmails.has(m.email.toLowerCase())).map((m) => m.id));
+    setAccessDomains(sub.domains || []);
     setAccessFor(sub);
   };
 
@@ -128,7 +133,7 @@ export default function UsersPage() {
     if (!accessFor) return;
     setAccessBusy(true);
     try {
-      const res = await api.put(`/accounts/sub-users/${accessFor.id}/mailboxes`, { mailboxIds: accessMailboxIds });
+      const res = await api.put(`/accounts/sub-users/${accessFor.id}/domains`, { domains: accessDomains });
       showFeedback('success', res.data?.message || 'Mailbox access updated');
       setAccessFor(null);
       fetchAll();
@@ -167,23 +172,27 @@ export default function UsersPage() {
     }
   };
 
-  const mailboxCheckboxes = (selected: string[], setSelected: (v: string[]) => void) => (
+  const domainCheckboxes = (selected: string[], setSelected: (v: string[]) => void) => (
     <div className="max-h-44 overflow-y-auto space-y-1.5 rounded-xl border border-slate-200 dark:border-slate-800 p-2">
-      {myMailboxes.length === 0 ? (
-        <p className="text-xs text-slate-400 px-2 py-1">You have no active mailboxes yet. Create one from Emails first, then share it here.</p>
+      {myDomains.length === 0 ? (
+        <p className="text-xs text-slate-400 px-2 py-1">You have no domains yet. Add a domain from the Domains page first, then share it here.</p>
       ) : (
-        myMailboxes.map((m) => (
-          <label key={m.id} className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={selected.includes(m.id)}
-              onChange={() => toggleId(selected, setSelected, m.id)}
-              className="w-4 h-4 accent-indigo-600"
-            />
-            <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{m.email}</span>
-          </label>
-        ))
+        myDomains.map((domain) => {
+          const count = myMailboxes.filter((m) => m.email.split('@')[1]?.toLowerCase() === domain).length;
+          return (
+            <label key={domain} className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={selected.includes(domain)}
+                onChange={() => toggleId(selected, setSelected, domain)}
+                className="w-4 h-4 accent-indigo-600"
+              />
+              <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{domain}</span>
+              <span className="ml-auto text-[10px] font-bold text-slate-400 shrink-0">{count} mailbox{count === 1 ? '' : 'es'}</span>
+            </label>
+          );
+        })
       )}
     </div>
   );
@@ -215,7 +224,7 @@ export default function UsersPage() {
               User Management ({subUsers.length})
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Create sub-users under your account and give them access to your mailboxes. They sign in with their own email and password and see only the mailboxes you share.
+              Create sub-users under your account and assign them your domains — the domain and all its mailboxes go to them. They sign in with their own email and password.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -256,7 +265,7 @@ export default function UsersPage() {
             <Users className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
             <p className="mt-3 text-sm font-extrabold text-slate-700 dark:text-slate-200">No sub-users yet</p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Add a sub-user for your team member and share the mailboxes they should work on.
+              Add a sub-user for your team member and assign the domains they should work on.
             </p>
             <button
               type="button"
@@ -305,10 +314,19 @@ export default function UsersPage() {
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">Mailbox access:</span>
-                  {sub.mailboxes.length === 0 ? (
-                    <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">No mailbox shared yet — use Manage Access</span>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">Assigned:</span>
+                  {(sub.domains || []).length === 0 ? (
+                    <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">No domain assigned yet — use Manage Access</span>
                   ) : (
+                    <>
+                      {(sub.domains || []).map((d) => (
+                        <span key={d} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-100 dark:border-emerald-500/20">
+                          <Globe className="w-3 h-3" /> {d}
+                        </span>
+                      ))}
+                    </>
+                  )}
+                  {sub.mailboxes.length > 0 && (
                     sub.mailboxes.map((m) => (
                       <span key={m.id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-500/20">
                         <Mail className="w-3 h-3" /> {m.email}
@@ -337,8 +355,8 @@ export default function UsersPage() {
             <input type="text" value={addForm.password} onChange={(e) => setAddForm({ ...addForm, password: e.target.value })} placeholder="Set a password to share with them" className={inputClass} />
           </div>
           <div>
-            <label className={labelClass}>Give access to these mailboxes</label>
-            {mailboxCheckboxes(addMailboxIds, setAddMailboxIds)}
+            <label className={labelClass}>Assign these domains (with all their mailboxes)</label>
+            {domainCheckboxes(addDomains, setAddDomains)}
           </div>
           {addError && <p className="text-xs font-bold text-red-600 dark:text-red-400">{addError}</p>}
           <button
@@ -353,9 +371,9 @@ export default function UsersPage() {
         </div>
       ))}
 
-      {accessFor && modalShell(`Mailbox Access — ${accessFor.name}`, 'Tick the mailboxes this sub-user can open and work on.', () => setAccessFor(null), (
+      {accessFor && modalShell(`Domain Access — ${accessFor.name}`, 'Tick the domains to assign. The domain and all its mailboxes go to this sub-user.', () => setAccessFor(null), (
         <div className="space-y-4">
-          {mailboxCheckboxes(accessMailboxIds, setAccessMailboxIds)}
+          {domainCheckboxes(accessDomains, setAccessDomains)}
           <button
             type="button"
             onClick={submitAccess}

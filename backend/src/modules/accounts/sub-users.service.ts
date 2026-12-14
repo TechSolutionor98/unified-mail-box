@@ -48,6 +48,21 @@ export class SubUsersService {
     return accounts.filter((a) => (a.serverConfig as any)?.sharedBy === parentId);
   }
 
+  /** Domains the parent can share: assigned domains + domains of their mailboxes. */
+  private static async parentDomains(parentId: string): Promise<string[]> {
+    const [assignments, accounts] = await Promise.all([
+      prisma.domainAssignment.findMany({ where: { userId: parentId }, select: { domain: true } }),
+      prisma.emailAccount.findMany({ where: { userId: parentId }, select: { email: true } })
+    ]);
+    const domains = new Set<string>();
+    for (const a of assignments) domains.add(a.domain.toLowerCase());
+    for (const acc of accounts) {
+      const domain = acc.email.split('@')[1]?.toLowerCase();
+      if (domain) domains.add(domain);
+    }
+    return Array.from(domains).sort();
+  }
+
   public static async listSubUsers(parentId: string) {
     await this.requireParent(parentId);
     const subs = await prisma.user.findMany({
@@ -58,17 +73,23 @@ export class SubUsersService {
     const result = [];
     for (const sub of subs) {
       const shared = await this.sharedMailboxes(parentId, sub.id);
+      const assignments = await prisma.domainAssignment.findMany({
+        where: { userId: sub.id, assignedById: parentId },
+        select: { domain: true },
+        orderBy: { domain: 'asc' }
+      });
       result.push({
         ...sub,
+        domains: assignments.map((a) => a.domain),
         mailboxes: shared.map((a) => ({ id: a.id, email: a.email, status: a.status }))
       });
     }
-    return result;
+    return { subUsers: result, myDomains: await this.parentDomains(parentId) };
   }
 
   public static async createSubUser(
     parentId: string,
-    input: { name?: string; email?: string; password?: string; mailboxIds?: string[] }
+    input: { name?: string; email?: string; password?: string; domains?: string[] }
   ) {
     const parent = await this.requireParent(parentId);
     const name = String(input.name || '').trim();
@@ -97,10 +118,12 @@ export class SubUsersService {
       select: { id: true, name: true, email: true, createdAt: true }
     });
 
-    let shared: string[] = [];
-    if (Array.isArray(input.mailboxIds) && input.mailboxIds.length) {
-      const result = await this.setSubUserMailboxes(parentId, sub.id, input.mailboxIds);
-      shared = result.shared;
+    let sharedDomains: string[] = [];
+    let sharedMailboxes: string[] = [];
+    if (Array.isArray(input.domains) && input.domains.length) {
+      const result = await this.setSubUserDomains(parentId, sub.id, input.domains);
+      sharedDomains = result.domains;
+      sharedMailboxes = result.mailboxes;
     }
 
     await AuditService.log({
@@ -109,25 +132,79 @@ export class SubUsersService {
       targetUserId: sub.id,
       targetType: 'USER',
       targetId: sub.id,
-      metadata: { email: sub.email, parentEmail: parent.email, sharedMailboxes: shared }
+      metadata: { email: sub.email, parentEmail: parent.email, sharedDomains, sharedMailboxes }
     });
 
-    return { ...sub, mailboxes: shared };
+    return { ...sub, domains: sharedDomains, mailboxes: sharedMailboxes };
   }
 
   /**
-   * Sets exactly which of the parent's mailboxes the sub-user can
-   * access. Adds linked rows for new shares, deletes linked rows for
-   * removed shares. The sub-user's own accounts are never touched.
+   * Domain-based sharing: selecting a domain assigns the domain itself
+   * to the sub-user AND shares every mailbox the parent has on it.
+   * Unselecting removes both. Only domains the parent actually has
+   * (assigned or with mailboxes) can be shared.
    */
-  public static async setSubUserMailboxes(parentId: string, subUserId: string, mailboxIds: unknown) {
+  public static async setSubUserDomains(parentId: string, subUserId: string, domains: unknown) {
     const parent = await this.requireParent(parentId);
     const sub = await this.requireSubUser(parentId, subUserId);
-    if (!Array.isArray(mailboxIds)) throw httpError('mailboxIds must be an array', 400);
+    if (!Array.isArray(domains)) throw httpError('domains must be an array', 400);
 
-    const wanted = await prisma.emailAccount.findMany({
-      where: { id: { in: mailboxIds.map(String) }, userId: parentId }
+    const allowed = new Set(await this.parentDomains(parentId));
+    const wanted = Array.from(new Set(domains.map((d) => String(d).trim().toLowerCase()).filter(Boolean)))
+      .filter((d) => allowed.has(d));
+
+    const currentAssignments = await prisma.domainAssignment.findMany({
+      where: { userId: subUserId, assignedById: parentId },
+      select: { id: true, domain: true }
     });
+    const currentDomains = new Set(currentAssignments.map((a) => a.domain.toLowerCase()));
+
+    const toRemove = currentAssignments.filter((a) => !wanted.includes(a.domain.toLowerCase()));
+    if (toRemove.length) {
+      await prisma.domainAssignment.deleteMany({ where: { id: { in: toRemove.map((a) => a.id) } } });
+    }
+    for (const domain of wanted) {
+      if (currentDomains.has(domain)) continue;
+      await prisma.domainAssignment.upsert({
+        where: { userId_domain: { userId: subUserId, domain } },
+        update: { assignedById: parentId },
+        create: { userId: subUserId, domain, assignedById: parentId }
+      });
+    }
+
+    // Share every active mailbox the parent has on the selected domains.
+    const parentAccounts = await prisma.emailAccount.findMany({
+      where: { userId: parentId, status: AccountStatus.ACTIVE }
+    });
+    const wantedAccounts = parentAccounts.filter((a) =>
+      wanted.includes((a.email.split('@')[1] || '').toLowerCase())
+    );
+    const mailboxResult = await this.syncSharedMailboxes(parent, sub, wantedAccounts);
+
+    await AuditService.log({
+      actorId: parentId,
+      action: 'SUB_USER_DOMAIN_ACCESS_UPDATED',
+      targetUserId: sub.id,
+      targetType: 'USER',
+      targetId: sub.id,
+      metadata: { email: sub.email, domains: wanted, mailboxes: mailboxResult.shared }
+    });
+
+    return { domains: wanted, mailboxes: mailboxResult.shared };
+  }
+
+  /**
+   * Makes the sub-user's linked rows match exactly the wanted parent
+   * mailboxes. Adds linked rows for new shares, deletes linked rows
+   * for removed shares. The sub-user's own accounts are never touched.
+   */
+  private static async syncSharedMailboxes(
+    parent: { id: string; email: string },
+    sub: { id: string; email: string },
+    wanted: Awaited<ReturnType<typeof prisma.emailAccount.findMany>>
+  ) {
+    const parentId = parent.id;
+    const subUserId = sub.id;
     const wantedEmails = new Set(wanted.map((a) => a.email.toLowerCase()));
     const current = await this.sharedMailboxes(parentId, subUserId);
     const currentEmails = new Set(current.map((a) => a.email.toLowerCase()));
@@ -181,19 +258,6 @@ export class SubUsersService {
     }
 
     const sharedNow = await this.sharedMailboxes(parentId, subUserId);
-    await AuditService.log({
-      actorId: parentId,
-      action: 'SUB_USER_MAILBOX_ACCESS_UPDATED',
-      targetUserId: sub.id,
-      targetType: 'USER',
-      targetId: sub.id,
-      metadata: {
-        email: sub.email,
-        added,
-        removed: toRemove.map((a) => a.email)
-      }
-    });
-
     return {
       shared: sharedNow.map((a) => a.email),
       added,
