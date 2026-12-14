@@ -405,7 +405,7 @@ export default function DomainsPage() {
                               icon: <Mail className="w-4 h-4" />,
                               title: 'Email Accounts',
                               desc: 'Create and manage email accounts',
-                              action: () => router.push(`/inbox?domain=${encodeURIComponent(domain)}`)
+                              action: () => router.push(`/email-accounts?domain=${encodeURIComponent(domain)}`)
                             },
                             {
                               icon: <Forward className="w-4 h-4" />,
