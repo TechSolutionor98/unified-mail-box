@@ -11,9 +11,7 @@ import {
   Settings,
   CheckCircle2,
   Clock,
-  Search,
-  Link2,
-  Unlink
+  Search
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { DashboardShell } from '@/components/DashboardShell';
@@ -34,14 +32,6 @@ interface DomainRequestSummary {
   transferStatus?: string | null;
 }
 
-interface DomainStatus {
-  domain: string;
-  inPortfolio: boolean;
-  portfolioStatus: string | null;
-  expiresAt: string | null;
-  websiteConnected: boolean;
-}
-
 interface SearchResult {
   domain: string;
   available: boolean;
@@ -57,7 +47,6 @@ export default function DomainsPage() {
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   const [assignedDomains, setAssignedDomains] = useState<string[]>([]);
   const [requests, setRequests] = useState<DomainRequestSummary[]>([]);
-  const [domainStatus, setDomainStatus] = useState<Record<string, DomainStatus>>({});
   const [loading, setLoading] = useState(true);
 
   // Domain search (Hostinger availability + prices) and buy requests.
@@ -84,11 +73,10 @@ export default function DomainsPage() {
   const fetchDomainsData = async () => {
     setLoading(true);
     try {
-      const [accRes, domRes, reqRes, statusRes] = await Promise.all([
+      const [accRes, domRes, reqRes] = await Promise.all([
         api.get('/accounts/my-requests'),
         api.get('/accounts/my-domains').catch(() => ({ data: { data: [] } })),
-        api.get('/accounts/my-domain-requests').catch(() => ({ data: { data: [] } })),
-        api.get('/accounts/domain-status').catch(() => ({ data: { data: [] } }))
+        api.get('/accounts/my-domain-requests').catch(() => ({ data: { data: [] } }))
       ]);
 
       setAccounts(Array.isArray(accRes.data?.data?.accounts) ? accRes.data.data.accounts : []);
@@ -98,11 +86,6 @@ export default function DomainsPage() {
           : []
       );
       setRequests(Array.isArray(reqRes.data?.data) ? reqRes.data.data : []);
-      const statusMap: Record<string, DomainStatus> = {};
-      if (Array.isArray(statusRes.data?.data)) {
-        for (const s of statusRes.data.data as DomainStatus[]) statusMap[s.domain.toLowerCase()] = s;
-      }
-      setDomainStatus(statusMap);
     } finally {
       setLoading(false);
     }
@@ -327,7 +310,6 @@ export default function DomainsPage() {
             ).length;
             const reqMeta = requests.find((r) => r.domain.toLowerCase() === domain.toLowerCase());
             const isPending = reqMeta && reqMeta.status === 'PENDING';
-            const status = domainStatus[domain.toLowerCase()];
 
             return (
               <div
@@ -366,24 +348,6 @@ export default function DomainsPage() {
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {count} {count === 1 ? 'Mailbox' : 'Mailboxes'} configured
                     </p>
-                    {status && (
-                      <p className="text-xs mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        {status.websiteConnected ? (
-                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
-                            <Link2 className="w-3.5 h-3.5" /> Connected to a website
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 font-semibold text-slate-500 dark:text-slate-400">
-                            <Unlink className="w-3.5 h-3.5" /> This domain is not connected to a website
-                          </span>
-                        )}
-                        {status.expiresAt && (
-                          <span className="text-slate-500 dark:text-slate-400">
-                            · Expires {new Date(status.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
-                          </span>
-                        )}
-                      </p>
-                    )}
                   </div>
                 </div>
 

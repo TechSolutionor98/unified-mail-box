@@ -291,15 +291,6 @@ export class AccountsController {
     }
   }
 
-  public static async getDomainStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const result = await AccountsService.getMyDomainStatus(req.user!.id);
-      res.status(200).json({ success: true, data: result });
-    } catch (error) {
-      next(error);
-    }
-  }
-
   public static async searchDomains(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const query = String(req.body?.query || '');

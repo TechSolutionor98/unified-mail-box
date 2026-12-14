@@ -819,43 +819,6 @@ export class AccountsService {
     };
   }
 
-  /**
-   * Hostinger-style status for the user's own domains: whether each is
-   * connected to a website, and its expiry when it sits in our
-   * Hostinger portfolio. Only the requesting user's domains are
-   * returned — the portfolio itself is never exposed.
-   */
-  public static async getMyDomainStatus(userId: string) {
-    const [assigned, requests, accounts] = await Promise.all([
-      DomainAssignmentService.listDomainsForUser(userId),
-      prisma.domainRequest.findMany({
-        where: { userId, status: { notIn: ['REJECTED', 'DELETED'] } },
-        select: { domain: true }
-      }),
-      prisma.emailAccount.findMany({ where: { userId }, select: { email: true } })
-    ]);
-    const mine = Array.from(new Set([
-      ...assigned.map((d) => d.toLowerCase()),
-      ...requests.map((r) => r.domain.toLowerCase()),
-      ...(accounts.map((a) => a.email.split('@')[1]?.toLowerCase()).filter(Boolean) as string[])
-    ]));
-    const [portfolio, websites] = await Promise.all([
-      HostingerService.listPortfolioDomains().catch(() => [] as Array<{ domain: string; status: string | null; expiresAt: string | null }>),
-      HostingerService.listWebsiteDomains().catch(() => new Set<string>())
-    ]);
-    const byDomain = new Map(portfolio.map((p) => [p.domain, p]));
-    return mine.map((domain) => {
-      const p = byDomain.get(domain);
-      return {
-        domain,
-        inPortfolio: Boolean(p),
-        portfolioStatus: p?.status || null,
-        expiresAt: p?.expiresAt || null,
-        websiteConnected: websites.has(domain)
-      };
-    });
-  }
-
   private static readonly SEARCH_TLDS = ['com', 'net', 'org', 'online', 'site', 'store', 'tech', 'info', 'xyz', 'co'];
 
   private static domainMarkupPercent(): number {

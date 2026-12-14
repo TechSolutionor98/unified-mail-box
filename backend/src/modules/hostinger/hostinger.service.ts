@@ -421,69 +421,6 @@ export class HostingerService {
   }
 
   /**
-   * Lists the domains in the Hostinger account portfolio:
-   * GET /api/domains/v1/portfolio. Used for the Domains section status
-   * (expiry date); callers must only expose domains that belong to the
-   * requesting user.
-   */
-  public static async listPortfolioDomains(): Promise<Array<{ domain: string; status: string | null; expiresAt: string | null }>> {
-    const config = await this.getConfig();
-    if (!config.apiToken || config.apiToken.trim().length <= 10) {
-      throw httpError('Hostinger API token is not configured.', 409);
-    }
-    const res = await axios.get(`${config.apiUrl}/domains/v1/portfolio`, {
-      headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
-      timeout: 15000
-    });
-    const list: any = res.data?.data || res.data || [];
-    if (!Array.isArray(list)) return [];
-    return list
-      .map((d: any) => ({
-        domain: String(d.domain || '').toLowerCase(),
-        status: d.status ? String(d.status) : null,
-        expiresAt: d.expires_at ? String(d.expires_at) : null
-      }))
-      .filter((d) => d.domain.includes('.'));
-  }
-
-  /**
-   * Domains that have a website on the hosting plan:
-   * GET /api/hosting/v1/websites (paginated). A domain in this set is
-   * "connected to a website" in hPanel terms; anything else is not.
-   */
-  public static async listWebsiteDomains(): Promise<Set<string>> {
-    const config = await this.getConfig();
-    if (!config.apiToken || config.apiToken.trim().length <= 10) {
-      throw httpError('Hostinger API token is not configured.', 409);
-    }
-    const domains = new Set<string>();
-    let page = 1;
-    for (;;) {
-      const res = await axios.get(`${config.apiUrl}/hosting/v1/websites`, {
-        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
-        params: { per_page: 100, page },
-        timeout: 15000
-      });
-      const rows: any[] = Array.isArray(res.data?.data) ? res.data.data : [];
-      for (const w of rows) {
-        // Diagnostic: if a mail-only domain wrongly shows as connected,
-        // these lines in the backend terminal show exactly why.
-        console.log(`[website-status] domain=${w?.domain} vhost_type=${w?.vhost_type} website_type=${w?.website_type} is_enabled=${w?.is_enabled} parent_domain=${w?.parent_domain}`);
-        if (w?.is_enabled === false) continue;
-        // Parked domains have no website. Only an exact domain match
-        // counts — a subdomain/addon entry must not mark its parent
-        // domain as connected.
-        if (String(w?.vhost_type || '').toLowerCase() === 'parked') continue;
-        if (w?.domain) domains.add(String(w.domain).toLowerCase());
-      }
-      const total = Number(res.data?.meta?.total || rows.length);
-      if (rows.length === 0 || page * 100 >= total || page >= 20) break;
-      page += 1;
-    }
-    return domains;
-  }
-
-  /**
    * Domain availability search: POST /api/domains/v1/availability.
    * One row per TLD plus alternatives; prices live in the billing
    * catalog, not here.
