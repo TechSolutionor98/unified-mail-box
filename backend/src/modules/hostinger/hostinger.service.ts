@@ -421,6 +421,135 @@ export class HostingerService {
   }
 
   /**
+   * Lists the domains in the Hostinger account portfolio:
+   * GET /api/domains/v1/portfolio. Used for the Domains section status
+   * (expiry date); callers must only expose domains that belong to the
+   * requesting user.
+   */
+  public static async listPortfolioDomains(): Promise<Array<{ domain: string; status: string | null; expiresAt: string | null }>> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const res = await axios.get(`${config.apiUrl}/domains/v1/portfolio`, {
+      headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+      timeout: 15000
+    });
+    const list: any = res.data?.data || res.data || [];
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((d: any) => ({
+        domain: String(d.domain || '').toLowerCase(),
+        status: d.status ? String(d.status) : null,
+        expiresAt: d.expires_at ? String(d.expires_at) : null
+      }))
+      .filter((d) => d.domain.includes('.'));
+  }
+
+  /**
+   * Domains that have a website on the hosting plan:
+   * GET /api/hosting/v1/websites (paginated). A domain in this set is
+   * "connected to a website" in hPanel terms; anything else is not.
+   */
+  public static async listWebsiteDomains(): Promise<Set<string>> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const domains = new Set<string>();
+    let page = 1;
+    for (;;) {
+      const res = await axios.get(`${config.apiUrl}/hosting/v1/websites`, {
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+        params: { per_page: 100, page },
+        timeout: 15000
+      });
+      const rows: any[] = Array.isArray(res.data?.data) ? res.data.data : [];
+      for (const w of rows) {
+        if (w?.is_enabled === false) continue;
+        if (w?.domain) domains.add(String(w.domain).toLowerCase());
+        if (w?.parent_domain) domains.add(String(w.parent_domain).toLowerCase());
+      }
+      const total = Number(res.data?.meta?.total || rows.length);
+      if (rows.length === 0 || page * 100 >= total || page >= 20) break;
+      page += 1;
+    }
+    return domains;
+  }
+
+  /**
+   * Domain availability search: POST /api/domains/v1/availability.
+   * One row per TLD plus alternatives; prices live in the billing
+   * catalog, not here.
+   */
+  public static async checkDomainAvailability(name: string, tlds: string[]): Promise<Array<{
+    domain: string; available: boolean; premium: boolean; alternative: boolean; restriction: string | null;
+  }>> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const res = await axios.post(
+      `${config.apiUrl}/domains/v1/availability`,
+      { domain: name, tlds, with_alternatives: true },
+      { headers: { Authorization: `Bearer ${config.apiToken.trim()}` }, timeout: 20000 }
+    );
+    const list: any = res.data?.data || res.data || [];
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((r: any) => ({
+        domain: String(r.domain || '').toLowerCase(),
+        available: r.is_available === true,
+        premium: r.is_premium === true,
+        alternative: r.is_alternative === true,
+        restriction: r.restriction ? String(r.restriction) : null
+      }))
+      .filter((r) => r.domain.includes('.'));
+  }
+
+  private static domainPriceCache: { at: number; prices: Map<string, { amount: number; currency: string }> } | null = null;
+
+  /**
+   * Per-TLD domain prices from the billing catalog
+   * (GET /api/billing/v1/catalog), cached for an hour. Catalog prices
+   * are in minor units (cents). Any failure returns an empty map —
+   * search still works, just without prices.
+   */
+  public static async getDomainCatalogPrices(): Promise<Map<string, { amount: number; currency: string }>> {
+    const now = Date.now();
+    if (this.domainPriceCache && now - this.domainPriceCache.at < 60 * 60 * 1000) {
+      return this.domainPriceCache.prices;
+    }
+    const prices = new Map<string, { amount: number; currency: string }>();
+    try {
+      const config = await this.getConfig();
+      if (!config.apiToken || config.apiToken.trim().length <= 10) return prices;
+      const res = await axios.get(`${config.apiUrl}/billing/v1/catalog`, {
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+        timeout: 20000
+      });
+      const items: any[] = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : [];
+      for (const item of items) {
+        const match = String(item?.id || '').match(/domain-([a-z0-9]+(?:-[a-z0-9]+)*?)-[a-z]{3}-\d+y/i);
+        if (!match) continue;
+        const tld = match[1].toLowerCase().replace(/-/g, '.');
+        const priceRows: any[] = Array.isArray(item.prices) ? item.prices : [];
+        const row = priceRows.find((p) => Number(p?.period) === 1) || priceRows[0];
+        if (!row || !Number.isFinite(Number(row.price))) continue;
+        const raw = Number(row.first_period_price) > 0 ? Number(row.first_period_price) : Number(row.price);
+        const amount = raw / 100;
+        if (!prices.has(tld) || amount < prices.get(tld)!.amount) {
+          prices.set(tld, { amount, currency: String(row.currency || 'USD').toUpperCase() });
+        }
+      }
+    } catch {
+      // Prices are best-effort; availability search must not fail with them.
+    }
+    this.domainPriceCache = { at: now, prices };
+    return prices;
+  }
+
+  /**
    * Creates a real mailbox on Hostinger's mail server.
    *
    * Only works when the email's domain already has a Hostinger mail order (domain added in hPanel).

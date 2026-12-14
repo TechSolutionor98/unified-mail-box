@@ -291,6 +291,45 @@ export class AccountsController {
     }
   }
 
+  public static async getDomainStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await AccountsService.getMyDomainStatus(req.user!.id);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async searchDomains(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const query = String(req.body?.query || '');
+      const result = await AccountsService.searchDomains(query);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async requestDomainBuy(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { domain } = req.body || {};
+      if (!domain) {
+        res.status(400).json({ success: false, error: 'Domain is required' });
+        return;
+      }
+      const result = await AccountsService.requestDomainBuy(req.user!.id, String(domain));
+      res.status(result.alreadyAssigned ? 200 : 201).json({
+        success: true,
+        message: result.alreadyAssigned
+          ? `${result.domain} is already registered on your account.`
+          : `Buy request sent for ${result.domain}! We will confirm the price and payment with you.`,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async getMyDomainRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const requests = await prisma.domainRequest.findMany({

@@ -33,7 +33,9 @@ export class DomainRequestService {
     contactDetails?: TransferContactDetails | null
   ) {
     const clean = domain.trim().toLowerCase();
-    const isTransfer = String(requestType || '').toUpperCase() === 'TRANSFER';
+    const type = String(requestType || '').toUpperCase();
+    const isTransfer = type === 'TRANSFER';
+    const isBuy = type === 'BUY';
     const encryptedCode = (authCode || '').trim() ? defaultVault.encrypt((authCode || '').trim()) : null;
     // WHOIS contact details from the transfer popup — stored encrypted as JSON, like the EPP code.
     const cleanContacts = contactDetails && contactDetails.firstName?.trim() && contactDetails.lastName?.trim() && contactDetails.email?.trim()
@@ -60,6 +62,14 @@ export class DomainRequestService {
         if (encryptedContacts) patch.contactDetails = encryptedContacts;
         await prisma.domainRequest.update({ where: { id: existing.id }, data: patch });
       }
+      // A buy request on an already-pending plain request upgrades it to BUY
+      // so the admin knows the domain still has to be bought.
+      if (isBuy && (existing as any).requestType !== 'BUY') {
+        await prisma.domainRequest.update({
+          where: { id: existing.id },
+          data: { requestType: 'BUY', userNote: userNote || existing.userNote }
+        });
+      }
       if (requestedEmail) {
         try {
           await AdminNotificationService.notifyNewDomainRequest({
@@ -83,7 +93,7 @@ export class DomainRequestService {
 
     const transferFields = isTransfer
       ? { requestType: 'TRANSFER', authCode: encryptedCode, contactDetails: encryptedContacts, transferStatus: 'NOT_STARTED', transferStartedAt: null }
-      : { requestType: 'NEW', authCode: null, contactDetails: null, transferStatus: null, transferStartedAt: null };
+      : { requestType: isBuy ? 'BUY' : 'NEW', authCode: null, contactDetails: null, transferStatus: null, transferStartedAt: null };
 
     const row = existing
       ? await prisma.domainRequest.update({
@@ -98,7 +108,7 @@ export class DomainRequestService {
       targetUserId: userId,
       targetType: 'DOMAIN_REQUEST',
       targetId: row.id,
-      metadata: { domain: clean, requestedEmail: requestedEmail || null, requestType: isTransfer ? 'TRANSFER' : 'NEW' }
+      metadata: { domain: clean, requestedEmail: requestedEmail || null, requestType: isTransfer ? 'TRANSFER' : isBuy ? 'BUY' : 'NEW' }
     });
 
     try {

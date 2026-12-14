@@ -38,8 +38,8 @@ interface DomainRequestRow {
   id: string;
   domain: string;
   status: RequestStatus;
-  /** NEW = mail only; TRANSFER = move the registration to our Hostinger account. */
-  requestType: 'NEW' | 'TRANSFER';
+  /** NEW = mail only; TRANSFER = move the registration to our Hostinger account; BUY = client wants us to buy it. */
+  requestType: 'NEW' | 'TRANSFER' | 'BUY';
   transferStatus?: string | null;
   transferStartedAt?: string | null;
   /** EPP code + WHOIS contact details from the transfer popup — admin only, for the manual transfer in hPanel. */
@@ -399,6 +399,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   const approveBlockers = (r: DomainRequestRow): string[] => {
     const missing: string[] = [];
     if (r.requestType === 'TRANSFER' && r.transferStatus !== 'COMPLETED') missing.push('transfer the domain first');
+    if (r.requestType === 'BUY' && !r.hostinger.onHostinger) missing.push('buy the domain first (take payment, then buy it in hPanel)');
     if (!r.dnsSent) missing.push('send DNS to the client');
     if (!r.hostinger.onHostinger) missing.push('add the domain to Hostinger (button below) or in hPanel + Sync Domains');
     return missing;
@@ -636,6 +637,9 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                     {r.requestType === 'TRANSFER' && (
                       <span className="px-2 py-0.5 rounded-full whitespace-nowrap text-[10px] font-extrabold uppercase border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/30">Transfer</span>
                     )}
+                    {r.requestType === 'BUY' && (
+                      <span className="px-2 py-0.5 rounded-full whitespace-nowrap text-[10px] font-extrabold uppercase border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30">Buy</span>
+                    )}
                     <span
                       className={`px-2 py-0.5 rounded-full whitespace-nowrap text-[10px] font-bold border ${
                         r.hostinger.onHostinger
@@ -716,6 +720,12 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                               ? 'Transfer failed — check the domain in hPanel, then start it again.'
                               : 'Transfer requested — start it manually in hPanel using the details below, then check the status.'}
                       </span>
+                    </div>
+                  )}
+                  {r.requestType === 'BUY' && (
+                    <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                      <Globe className="w-3.5 h-3.5 shrink-0" />
+                      <span>Buy request — the client found this domain in search. Take the payment, buy it in hPanel, then send DNS, Add to Hostinger, and Approve.</span>
                     </div>
                   )}
                   {r.requestType === 'TRANSFER' && (r.transferAuthCode || r.transferContacts) && (

@@ -14,6 +14,9 @@ router.post('/domain-request', authenticate, AccountsController.requestDomainOnl
 router.get('/my-requests', authenticate, AccountsController.getMyRequests);
 router.get('/my-domains', authenticate, AccountsController.getMyDomains);
 router.get('/my-domain-requests', authenticate, AccountsController.getMyDomainRequests);
+router.get('/domain-status', authenticate, AccountsController.getDomainStatus);
+router.post('/domain-search', authenticate, AccountsController.searchDomains);
+router.post('/domain-buy-request', authenticate, AccountsController.requestDomainBuy);
 router.get('/notifications', authenticate, AccountsController.getMyNotifications);
 router.post('/notifications/read-all', authenticate, AccountsController.markAllNotificationsRead);
 router.post('/notifications/:id/read', authenticate, AccountsController.markNotificationRead);

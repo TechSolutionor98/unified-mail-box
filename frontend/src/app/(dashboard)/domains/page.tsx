@@ -10,7 +10,10 @@ import {
   ArrowRightLeft,
   Settings,
   CheckCircle2,
-  Clock
+  Clock,
+  Search,
+  Link2,
+  Unlink
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { DashboardShell } from '@/components/DashboardShell';
@@ -31,12 +34,39 @@ interface DomainRequestSummary {
   transferStatus?: string | null;
 }
 
+interface DomainStatus {
+  domain: string;
+  inPortfolio: boolean;
+  portfolioStatus: string | null;
+  expiresAt: string | null;
+  websiteConnected: boolean;
+}
+
+interface SearchResult {
+  domain: string;
+  available: boolean;
+  premium: boolean;
+  alternative: boolean;
+  restriction: string | null;
+  price: number | null;
+  currency: string | null;
+}
+
 export default function DomainsPage() {
   const router = useRouter();
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   const [assignedDomains, setAssignedDomains] = useState<string[]>([]);
   const [requests, setRequests] = useState<DomainRequestSummary[]>([]);
+  const [domainStatus, setDomainStatus] = useState<Record<string, DomainStatus>>({});
   const [loading, setLoading] = useState(true);
+
+  // Domain search (Hostinger availability + prices) and buy requests.
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [buyingDomain, setBuyingDomain] = useState<string | null>(null);
+  const [buyMessage, setBuyMessage] = useState<string | null>(null);
 
   const [isClaimOpen, setIsClaimOpen] = useState(false);
   const [claimMode, setClaimMode] = useState<'NEW' | 'TRANSFER'>('NEW');
@@ -54,10 +84,11 @@ export default function DomainsPage() {
   const fetchDomainsData = async () => {
     setLoading(true);
     try {
-      const [accRes, domRes, reqRes] = await Promise.all([
+      const [accRes, domRes, reqRes, statusRes] = await Promise.all([
         api.get('/accounts/my-requests'),
         api.get('/accounts/my-domains').catch(() => ({ data: { data: [] } })),
-        api.get('/accounts/my-domain-requests').catch(() => ({ data: { data: [] } }))
+        api.get('/accounts/my-domain-requests').catch(() => ({ data: { data: [] } })),
+        api.get('/accounts/domain-status').catch(() => ({ data: { data: [] } }))
       ]);
 
       setAccounts(Array.isArray(accRes.data?.data?.accounts) ? accRes.data.data.accounts : []);
@@ -67,6 +98,11 @@ export default function DomainsPage() {
           : []
       );
       setRequests(Array.isArray(reqRes.data?.data) ? reqRes.data.data : []);
+      const statusMap: Record<string, DomainStatus> = {};
+      if (Array.isArray(statusRes.data?.data)) {
+        for (const s of statusRes.data.data as DomainStatus[]) statusMap[s.domain.toLowerCase()] = s;
+      }
+      setDomainStatus(statusMap);
     } finally {
       setLoading(false);
     }
@@ -75,6 +111,40 @@ export default function DomainsPage() {
   useEffect(() => {
     fetchDomainsData();
   }, []);
+
+  const runSearch = async () => {
+    const query = searchQuery.trim();
+    if (!query || searching) return;
+    setSearching(true);
+    setSearchError(null);
+    setBuyMessage(null);
+    try {
+      const res = await api.post('/accounts/domain-search', { query });
+      setSearchResults(Array.isArray(res.data?.data) ? res.data.data : []);
+    } catch (err: any) {
+      setSearchResults(null);
+      setSearchError(err?.response?.data?.error || 'Domain search failed. Please try again.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const requestBuy = async (domain: string) => {
+    if (buyingDomain) return;
+    setBuyingDomain(domain);
+    setSearchError(null);
+    try {
+      const res = await api.post('/accounts/domain-buy-request', { domain });
+      setBuyMessage(res.data?.message || `Buy request sent for ${domain}!`);
+      setSearchResults(null);
+      setSearchQuery('');
+      await fetchDomainsData();
+    } catch (err: any) {
+      setSearchError(err?.response?.data?.error || 'Could not send the buy request. Please try again.');
+    } finally {
+      setBuyingDomain(null);
+    }
+  };
 
   const userDomains = useMemo(() => {
     return Array.from(
@@ -136,6 +206,84 @@ export default function DomainsPage() {
         </div>
       </div>
 
+      {/* Domain search — Hostinger availability + prices, buy by request */}
+      <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-3">
+        <div>
+          <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">Search for a new domain</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Find an available domain and request to buy it — we confirm the price and payment with you, then set up your mail.
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') runSearch(); }}
+              placeholder="Type a name, e.g. mybusiness"
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-400"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={runSearch}
+            disabled={searching || !searchQuery.trim()}
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-bold transition shadow-md flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            {searching ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+            <span>{searching ? 'Searching…' : 'Search'}</span>
+          </button>
+        </div>
+        {buyMessage && (
+          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-xl px-3 py-2">{buyMessage}</p>
+        )}
+        {searchError && (
+          <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl px-3 py-2">{searchError}</p>
+        )}
+        {searchResults && (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {searchResults.length === 0 && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-2">No results — try another name.</p>
+            )}
+            {searchResults.map((r) => (
+              <div key={r.domain} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <span className="font-mono font-bold text-sm text-slate-900 dark:text-white break-all">{r.domain}</span>
+                  {r.available ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Available</span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Taken</span>
+                  )}
+                  {r.premium && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">Premium</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  {r.available && r.price !== null && (
+                    <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      {r.currency} {r.price.toFixed(2)}<span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">/year</span>
+                    </span>
+                  )}
+                  {r.available && (
+                    <button
+                      type="button"
+                      onClick={() => requestBuy(r.domain)}
+                      disabled={buyingDomain !== null}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition disabled:opacity-50 flex items-center gap-1.5"
+                    >
+                      {buyingDomain === r.domain ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
+                      <span>Request to buy</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {loading ? (
         <div className="py-16 text-center text-slate-400 flex flex-col items-center gap-3">
           <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
@@ -179,6 +327,7 @@ export default function DomainsPage() {
             ).length;
             const reqMeta = requests.find((r) => r.domain.toLowerCase() === domain.toLowerCase());
             const isPending = reqMeta && reqMeta.status === 'PENDING';
+            const status = domainStatus[domain.toLowerCase()];
 
             return (
               <div
@@ -208,10 +357,33 @@ export default function DomainsPage() {
                           Transfer
                         </span>
                       )}
+                      {reqMeta?.requestType === 'BUY' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+                          Buy request
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {count} {count === 1 ? 'Mailbox' : 'Mailboxes'} configured
                     </p>
+                    {status && (
+                      <p className="text-xs mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        {status.websiteConnected ? (
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                            <Link2 className="w-3.5 h-3.5" /> Connected to a website
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 font-semibold text-slate-500 dark:text-slate-400">
+                            <Unlink className="w-3.5 h-3.5" /> This domain is not connected to a website
+                          </span>
+                        )}
+                        {status.expiresAt && (
+                          <span className="text-slate-500 dark:text-slate-400">
+                            · Expires {new Date(status.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </span>
+                        )}
+                      </p>
+                    )}
                   </div>
                 </div>
 

@@ -820,6 +820,125 @@ export class AccountsService {
   }
 
   /**
+   * Hostinger-style status for the user's own domains: whether each is
+   * connected to a website, and its expiry when it sits in our
+   * Hostinger portfolio. Only the requesting user's domains are
+   * returned — the portfolio itself is never exposed.
+   */
+  public static async getMyDomainStatus(userId: string) {
+    const [assigned, requests, accounts] = await Promise.all([
+      DomainAssignmentService.listDomainsForUser(userId),
+      prisma.domainRequest.findMany({
+        where: { userId, status: { notIn: ['REJECTED', 'DELETED'] } },
+        select: { domain: true }
+      }),
+      prisma.emailAccount.findMany({ where: { userId }, select: { email: true } })
+    ]);
+    const mine = Array.from(new Set([
+      ...assigned.map((d) => d.toLowerCase()),
+      ...requests.map((r) => r.domain.toLowerCase()),
+      ...(accounts.map((a) => a.email.split('@')[1]?.toLowerCase()).filter(Boolean) as string[])
+    ]));
+    const [portfolio, websites] = await Promise.all([
+      HostingerService.listPortfolioDomains().catch(() => [] as Array<{ domain: string; status: string | null; expiresAt: string | null }>),
+      HostingerService.listWebsiteDomains().catch(() => new Set<string>())
+    ]);
+    const byDomain = new Map(portfolio.map((p) => [p.domain, p]));
+    return mine.map((domain) => {
+      const p = byDomain.get(domain);
+      return {
+        domain,
+        inPortfolio: Boolean(p),
+        portfolioStatus: p?.status || null,
+        expiresAt: p?.expiresAt || null,
+        websiteConnected: websites.has(domain)
+      };
+    });
+  }
+
+  private static readonly SEARCH_TLDS = ['com', 'net', 'org', 'online', 'site', 'store', 'tech', 'info', 'xyz', 'co'];
+
+  private static domainMarkupPercent(): number {
+    const markup = Number(process.env.DOMAIN_MARKUP_PERCENT || 0);
+    return Number.isFinite(markup) && markup > 0 ? markup : 0;
+  }
+
+  /**
+   * Domain search for the Domains section: availability from Hostinger
+   * plus catalog prices (with optional DOMAIN_MARKUP_PERCENT margin).
+   */
+  public static async searchDomains(queryInput: string) {
+    const raw = String(queryInput || '').trim().toLowerCase()
+      .replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
+    const parts = raw.split('.').filter(Boolean);
+    const name = (parts[0] || '').replace(/[^a-z0-9-]/g, '');
+    if (!name || name.length < 2 || name.startsWith('-') || name.endsWith('-')) {
+      const error: any = new Error('Type a domain name to search, for example mybusiness');
+      error.statusCode = 400;
+      throw error;
+    }
+    const wantedTld = parts.length > 1 ? parts.slice(1).join('.') : null;
+    const tlds = Array.from(new Set([...(wantedTld ? [wantedTld] : []), ...this.SEARCH_TLDS]));
+    const [results, prices] = await Promise.all([
+      HostingerService.checkDomainAvailability(name, tlds),
+      HostingerService.getDomainCatalogPrices()
+    ]);
+    const markup = this.domainMarkupPercent();
+    const withPrices = results.map((r) => {
+      const tld = r.domain.split('.').slice(1).join('.');
+      const p = prices.get(tld);
+      return {
+        ...r,
+        price: p ? Math.round(p.amount * (1 + markup / 100) * 100) / 100 : null,
+        currency: p?.currency || null
+      };
+    });
+    // Searched name first (not alternatives), available before taken.
+    return withPrices.sort((a, b) =>
+      Number(a.alternative) - Number(b.alternative) || Number(b.available) - Number(a.available));
+  }
+
+  /**
+   * "Request to buy" from domain search: re-checks availability, then
+   * files a BUY domain request for the admin. The admin takes payment
+   * and buys the domain in hPanel (manual, like transfers — nothing is
+   * charged automatically).
+   */
+  public static async requestDomainBuy(userId: string, domainInput: string) {
+    const domain = normalizeDomain(domainInput);
+    if (PUBLIC_EMAIL_DOMAINS.has(domain)) {
+      const error: any = new Error(`${domain} is a public email provider. Please use your own business domain.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    const alreadyAssigned = await DomainAssignmentService.isAssigned(userId, domain);
+    if (alreadyAssigned) {
+      return { alreadyAssigned: true, domain, domainRequest: null };
+    }
+    const name = domain.split('.')[0];
+    const tld = domain.slice(name.length + 1);
+    const results = await HostingerService.checkDomainAvailability(name, [tld]);
+    const hit = results.find((r) => r.domain === domain);
+    if (!hit || !hit.available) {
+      const error: any = new Error(`${domain} is not available to buy. Search again for another name.`);
+      error.statusCode = 409;
+      throw error;
+    }
+    const prices = await HostingerService.getDomainCatalogPrices();
+    const p = prices.get(tld);
+    const shown = p ? (p.amount * (1 + this.domainMarkupPercent() / 100)).toFixed(2) : null;
+    const note = shown
+      ? `Buy request — price shown to client: ${p!.currency} ${shown}/year${hit.premium ? ' (premium domain)' : ''}`
+      : `Buy request${hit.premium ? ' (premium domain)' : ''}`;
+    const domainRequest = await DomainRequestService.upsertPending(userId, domain, note, null, 'BUY', null, null);
+    return {
+      alreadyAssigned: false,
+      domain,
+      domainRequest: { id: domainRequest.id, status: domainRequest.status, domain: domainRequest.domain }
+    };
+  }
+
+  /**
    * Get all user requests with overall storage statistics.
    */
   public static async getUserRequestsWithStats(userId: string) {
