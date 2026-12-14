@@ -466,9 +466,15 @@ export class HostingerService {
       });
       const rows: any[] = Array.isArray(res.data?.data) ? res.data.data : [];
       for (const w of rows) {
+        // Diagnostic: if a mail-only domain wrongly shows as connected,
+        // these lines in the backend terminal show exactly why.
+        console.log(`[website-status] domain=${w?.domain} vhost_type=${w?.vhost_type} website_type=${w?.website_type} is_enabled=${w?.is_enabled} parent_domain=${w?.parent_domain}`);
         if (w?.is_enabled === false) continue;
+        // Parked domains have no website. Only an exact domain match
+        // counts — a subdomain/addon entry must not mark its parent
+        // domain as connected.
+        if (String(w?.vhost_type || '').toLowerCase() === 'parked') continue;
         if (w?.domain) domains.add(String(w.domain).toLowerCase());
-        if (w?.parent_domain) domains.add(String(w.parent_domain).toLowerCase());
       }
       const total = Number(res.data?.meta?.total || rows.length);
       if (rows.length === 0 || page * 100 >= total || page >= 20) break;
