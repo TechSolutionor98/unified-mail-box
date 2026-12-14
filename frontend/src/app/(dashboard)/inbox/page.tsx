@@ -48,7 +48,10 @@ import {
   Smartphone,
   AtSign,
   Pencil,
-  Wrench
+  Wrench,
+  Forward,
+  Reply,
+  Route
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -171,6 +174,8 @@ export default function InboxPage() {
   const [cpanelPage, setCpanelPage] = useState(1);
   const [cpanelSelected, setCpanelSelected] = useState<string[]>([]);
   const [cpanelDeleting, setCpanelDeleting] = useState(false);
+  const [cpanelMenuDomain, setCpanelMenuDomain] = useState<string | null>(null);
+  const [cpanelPicker, setCpanelPicker] = useState<{ domain: string; tab: 'forwarders' | 'autoreply' } | null>(null);
   // Mailbox password prompt — for admin-linked mailboxes with no saved password yet.
   const [mailboxPassword, setMailboxPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
@@ -832,21 +837,18 @@ export default function InboxPage() {
     });
   }, [userDomains]);
 
-  // Preselect domain from ?domain= query param or fall back to the first domain
+  // Emails opens on the All Domains list. Only an explicit ?domain=
+  // link preselects a domain, and only once, so "All Domains" works.
+  const domainParamHandledRef = React.useRef(false);
   useEffect(() => {
-    if (userDomains.length === 0) return;
+    if (userDomains.length === 0 || domainParamHandledRef.current) return;
+    domainParamHandledRef.current = true;
     const params = new URLSearchParams(window.location.search);
     const requestedDomain = params.get('domain')?.toLowerCase();
     if (requestedDomain && userDomains.some((d) => d.toLowerCase() === requestedDomain)) {
-      if (selectedDomainView?.toLowerCase() !== requestedDomain) {
-        setSelectedDomainView(requestedDomain);
-      }
-      return;
+      setSelectedDomainView(requestedDomain);
     }
-    if (!selectedDomainView) {
-      setSelectedDomainView(userDomains[0]);
-    }
-  }, [selectedDomainView, userDomains]);
+  }, [userDomains]);
 
   const primaryDomain = selectedDomainView || userDomains[0] || '';
 
@@ -1307,7 +1309,7 @@ export default function InboxPage() {
             {/* 1. HOSTINGER-STYLE VIEW: DOMAINS VIEW VS SPECIFIC DOMAIN MAILBOXES VIEW */}
             {!selectedDomainView ? (
               /* DOMAINS LIST VIEW (Hostinger style: user sees their domains first) */
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1315,7 +1317,7 @@ export default function InboxPage() {
                       <span>Connected Domains ({userDomains.length})</span>
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Manage your domains. Click &quot;Mailboxes&quot; on any domain to view and configure its email accounts.
+                      All your domains. Open cPanel on any domain to manage its email accounts, forwarders and routing.
                     </p>
                   </div>
 
@@ -1397,8 +1399,8 @@ export default function InboxPage() {
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-4">
-                    {userDomains.map((domain) => {
+                  <div className="grid grid-cols-1 gap-3">
+                    {userDomains.map((domain, domainIndex) => {
                       const domainAccounts = accounts.filter(
                         (a) => a.email.split('@')[1]?.toLowerCase() === domain.toLowerCase()
                       );
@@ -1415,7 +1417,8 @@ export default function InboxPage() {
                           onClick={() => {
                             setSelectedDomainView(domain);
                           }}
-                          className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 hover:border-indigo-500/50 hover:shadow-lg transition-all duration-200 cursor-pointer group flex flex-col md:flex-row items-start md:items-center justify-between gap-5"
+                          style={{ animationDelay: `${Math.min(domainIndex, 8) * 60}ms` }}
+                          className={`animate-rise card-hover relative p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 hover:border-indigo-500/50 cursor-pointer group flex flex-col md:flex-row items-start md:items-center justify-between gap-3 ${cpanelMenuDomain === domain ? 'z-30' : ''}`}
                         >
                           <div className="flex items-center gap-4 min-w-0">
                             <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 text-white flex items-center justify-center font-bold text-lg shadow-md shrink-0">
@@ -1454,28 +1457,26 @@ export default function InboxPage() {
                                     <CheckCircle2 className="w-3 h-3" /> DNS Ready ({reqMeta.dnsRecordCount})
                                   </span>
                                 ) : null}
-                                {reqMeta?.status === 'PENDING' && (
+                                {reqMeta?.status === 'PENDING' ? (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 inline-flex items-center gap-1">
                                     <Clock className="w-3 h-3" /> Pending Verification
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 inline-flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3" /> Active
                                   </span>
                                 )}
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                                <span className="flex items-center gap-1 font-medium">
-                                  <Mail className="w-3.5 h-3.5 text-indigo-500" />
-                                  <strong>{domainAccounts.length}</strong> {domainAccounts.length === 1 ? 'Mailbox' : 'Mailboxes'}
-                                </span>
-                                <span>&bull;</span>
-                                <span className="flex items-center gap-1 font-medium">
-                                  <HardDrive className="w-3.5 h-3.5 text-sky-500" />
-                                  <strong>{formatStorage(totalDomainUsedBytes)}</strong> Used
-                                </span>
-                              </div>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                {domainAccounts.length} {domainAccounts.length === 1 ? 'Mailbox' : 'Mailboxes'} configured
+                                <span className="text-slate-300 dark:text-slate-600 mx-1.5">&bull;</span>
+                                {formatStorage(totalDomainUsedBytes)} used
+                              </p>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2.5 w-full md:w-auto justify-end" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center gap-2 w-full md:w-auto justify-end" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1483,80 +1484,92 @@ export default function InboxPage() {
                                 setSelectedDnsDomain(domain);
                                 setIsDnsModalOpen(true);
                               }}
-                              className="px-3.5 py-2 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/50 dark:bg-sky-500/10 hover:bg-sky-100 dark:hover:bg-sky-500/20 text-xs font-bold text-sky-700 dark:text-sky-300 transition flex items-center gap-1.5"
+                              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
                               title="View DNS Records for this domain"
                             >
-                              <Globe className="w-3.5 h-3.5 text-sky-500" />
-                              <span>DNS Records</span>
+                              DNS Records
                             </button>
 
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedDomainView(domain);
-                                setIsClaimModalOpen(true);
+                                setDomainSettingsModal({ domain, tab: 'settings' });
                               }}
-                              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5"
+                              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition"
+                              title="Domain settings"
+                              aria-label={`Settings for ${domain}`}
                             >
-                              <Plus className="w-3.5 h-3.5 text-indigo-500" />
-                              <span>+ Add Mailbox</span>
+                              <Settings className="w-4 h-4" />
                             </button>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedDomainView(domain);
-                              }}
-                              className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 flex items-center gap-1.5 active:scale-95"
-                            >
-                              <span>Mailboxes</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-
-                            {/* 3 Dots Domain Menu (Cancel plan / Domain settings) */}
                             <div className="relative">
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setOpenDomainMenu((prev) => (prev === domain ? null : domain));
+                                  setCpanelMenuDomain(cpanelMenuDomain === domain ? null : domain);
                                 }}
-                                title="Domain options"
-                                aria-label={`Options for ${domain}`}
-                                className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition"
+                                aria-expanded={cpanelMenuDomain === domain}
+                                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold transition shadow-sm inline-flex items-center gap-1.5"
                               >
-                                <MoreVertical className="w-4 h-4" />
+                                <span>cPanel</span>
+                                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${cpanelMenuDomain === domain ? 'rotate-180' : ''}`} />
                               </button>
-
-                              {openDomainMenu === domain && (
-                                <div
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="absolute right-0 mt-2 w-48 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl py-1.5 z-40"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenDomainMenu(null);
-                                      setDomainSettingsModal({ domain, tab: 'cancel' });
-                                    }}
-                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center gap-2 transition"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Cancel plan</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenDomainMenu(null);
-                                      setDomainSettingsModal({ domain, tab: 'settings' });
-                                    }}
-                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
-                                  >
-                                    <Settings className="w-3.5 h-3.5 text-indigo-500" />
-                                    <span>Domain settings</span>
-                                  </button>
-                                </div>
+                              {cpanelMenuDomain === domain && (
+                                <>
+                                  <div className="fixed inset-0 z-40" onClick={() => setCpanelMenuDomain(null)} />
+                                  <div className="animate-pop absolute right-0 top-full mt-2 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-2 space-y-0.5">
+                                    {[
+                                      {
+                                        icon: <Mail className="w-4 h-4" />,
+                                        title: 'Email Accounts',
+                                        desc: 'Create and manage email accounts',
+                                        action: () => setSelectedDomainView(domain)
+                                      },
+                                      {
+                                        icon: <Forward className="w-4 h-4" />,
+                                        title: 'Forwarders',
+                                        desc: 'Send a copy of any incoming email from one address to another',
+                                        action: () => setCpanelPicker({ domain, tab: 'forwarders' })
+                                      },
+                                      {
+                                        icon: <Reply className="w-4 h-4" />,
+                                        title: 'Autoresponder',
+                                        desc: 'Configure an email account to send automated emails',
+                                        action: () => setCpanelPicker({ domain, tab: 'autoreply' })
+                                      },
+                                      {
+                                        icon: <Route className="w-4 h-4" />,
+                                        title: 'Email Routing',
+                                        desc: "Route this domain's incoming mail to a specific mailbox (catch-all)",
+                                        action: () => setDomainSettingsModal({ domain, tab: 'settings' })
+                                      },
+                                      {
+                                        icon: <Plus className="w-4 h-4" />,
+                                        title: 'Create Mailbox',
+                                        desc: `New email address on ${domain}`,
+                                        action: () => {
+                                          setSelectedDomainView(domain);
+                                          setIsClaimModalOpen(true);
+                                        }
+                                      }
+                                    ].map((item) => (
+                                      <button
+                                        key={item.title}
+                                        type="button"
+                                        onClick={() => { setCpanelMenuDomain(null); item.action(); }}
+                                        className="w-full flex items-start gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition"
+                                      >
+                                        <span className="mt-0.5 text-indigo-600 dark:text-indigo-300 shrink-0">{item.icon}</span>
+                                        <span className="min-w-0">
+                                          <span className="block text-xs font-extrabold text-slate-900 dark:text-white">{item.title}</span>
+                                          <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{item.desc}</span>
+                                        </span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                </>
                               )}
                             </div>
                           </div>
@@ -2511,6 +2524,48 @@ export default function InboxPage() {
         defaultDomain={selectedDnsDomain || primaryDomain}
         domainsList={userDomains}
       />
+
+      {cpanelPicker && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+          <div className="animate-in w-full max-w-md bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  {cpanelPicker.tab === 'forwarders' ? 'Forwarders' : 'Autoresponder'} — {cpanelPicker.domain}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Choose the mailbox to manage.</p>
+              </div>
+              <button type="button" onClick={() => setCpanelPicker(null)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {accounts.filter((a) => a.email.split('@')[1]?.toLowerCase() === cpanelPicker.domain.toLowerCase()).length === 0 ? (
+                <p className="text-xs text-slate-400 px-1 py-2">No mailboxes on this domain yet. Create one from Email Accounts first.</p>
+              ) : (
+                accounts
+                  .filter((a) => a.email.split('@')[1]?.toLowerCase() === cpanelPicker.domain.toLowerCase())
+                  .map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => {
+                        setManageTab(cpanelPicker.tab);
+                        setManageAccount(a);
+                        setCpanelPicker(null);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 text-left transition"
+                    >
+                      <Mail className="w-4 h-4 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{a.email}</span>
+                      <ArrowRight className="w-3.5 h-3.5 ml-auto text-slate-400 shrink-0" />
+                    </button>
+                  ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <MailboxSettingsModal
         isOpen={Boolean(manageAccount)}
