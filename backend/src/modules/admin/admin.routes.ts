@@ -370,6 +370,7 @@ router.get('/domain-requests/:id/hostinger-setup-status', ...adminOnly, async (r
   }
 });
 
+/* TRANSFER SETUP COMMENTED OUT (2026-12-16, Muhammad: abhi ke liye transfer setup band) — uncomment to re-enable
 router.get('/domain-requests/:id/transfer-status', ...adminOnly, async (req, res, next) => {
   try {
     const r = await DomainRequestService.transferStatus(req.params.id);
@@ -378,6 +379,7 @@ router.get('/domain-requests/:id/transfer-status', ...adminOnly, async (req, res
     next(error);
   }
 });
+*/
 
 router.post('/domain-requests/:id/reject', ...adminOnly, async (req, res, next) => {
   try {

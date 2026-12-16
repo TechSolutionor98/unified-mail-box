@@ -398,7 +398,8 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
   // What is still missing before this request can be approved.
   const approveBlockers = (r: DomainRequestRow): string[] => {
     const missing: string[] = [];
-    if (r.requestType === 'TRANSFER' && r.transferStatus !== 'COMPLETED') missing.push('transfer the domain first');
+    // TRANSFER SETUP COMMENTED OUT (2026-12-16, Muhammad: abhi ke liye transfer setup band) — uncomment to re-enable: transfer approve-blocker off, old transfer requests approve via normal flow.
+    // if (r.requestType === 'TRANSFER' && r.transferStatus !== 'COMPLETED') missing.push('transfer the domain first');
     if (r.requestType === 'BUY' && !r.hostinger.onHostinger) missing.push('buy the domain first (take payment, then buy it in hPanel)');
     if (!r.dnsSent) missing.push('send DNS to the client');
     if (!r.hostinger.onHostinger) missing.push('add the domain to Hostinger (button below) or in hPanel + Sync Domains');
@@ -728,6 +729,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                       <span>Buy request — the client found this domain in search. Take the payment, buy it in hPanel, then send DNS, Add to Hostinger, and Approve.</span>
                     </div>
                   )}
+                  {/* TRANSFER SETUP COMMENTED OUT (2026-12-16, Muhammad: abhi ke liye transfer setup band) — uncomment to re-enable
                   {r.requestType === 'TRANSFER' && (r.transferAuthCode || r.transferContacts) && (
                     <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#080d17] p-3 space-y-2">
                       <p className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Transfer details — use these to start the transfer manually in hPanel:</p>
@@ -764,6 +766,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                   {r.requestType === 'TRANSFER' && !r.transferAuthCode && !r.transferContacts && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold">No transfer details on this request — it was sent before the popup collected them. Ask the client to re-submit it from the transfer popup.</p>
                   )}
+                  */}
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
@@ -777,6 +780,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                     <span>{r.dnsSent ? 'Update / Resend DNS' : 'Send DNS to Client'}</span>
                   </button>
 
+                  {/* TRANSFER SETUP COMMENTED OUT (2026-12-16, Muhammad: abhi ke liye transfer setup band) — uncomment to re-enable
                   {r.requestType === 'TRANSFER' && (r.status === 'PENDING' || r.status === 'DELETED') && r.transferStatus !== 'COMPLETED' && (
                     <button
                       type="button"
@@ -789,6 +793,7 @@ export const AdminDomainRequests: React.FC<AdminDomainRequestsProps> = ({ onPend
                       Check status
                     </button>
                   )}
+                  */}
 
                   {(r.status === 'PENDING' || r.status === 'DELETED') && r.dnsSent && !r.hostinger.onHostinger && (
                     <button

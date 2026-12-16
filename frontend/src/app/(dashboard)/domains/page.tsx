@@ -194,7 +194,8 @@ export default function DomainsPage() {
             <Plus className="w-3.5 h-3.5" />
             <span>New domain</span>
           </button>
-          <button
+          {/* TRANSFER SETUP COMMENTED OUT (2026-12-16, Muhammad: abhi ke liye transfer setup band) — uncomment to re-enable
+<button
             type="button"
             onClick={() => openClaim('TRANSFER')}
             className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
@@ -202,6 +203,7 @@ export default function DomainsPage() {
             <ArrowRightLeft className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
             <span>Transfer my domain</span>
           </button>
+          */}
         </div>
       </div>
 
@@ -309,13 +311,15 @@ export default function DomainsPage() {
             >
               <Plus className="w-4 h-4" /> New domain
             </button>
-            <button
+            {/* TRANSFER SETUP COMMENTED OUT (2026-12-16, Muhammad: abhi ke liye transfer setup band) — uncomment to re-enable
+<button
               type="button"
               onClick={() => openClaim('TRANSFER')}
               className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold transition inline-flex items-center gap-2"
             >
               <ArrowRightLeft className="w-4 h-4 text-violet-600 dark:text-violet-400" /> Transfer my domain
             </button>
+            */}
           </div>
         </div>
       ) : (

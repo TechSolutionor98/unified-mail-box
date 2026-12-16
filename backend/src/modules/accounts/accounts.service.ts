@@ -840,6 +840,8 @@ export class AccountsService {
       return { alreadyAssigned: true, domain, domainRequest: null };
     }
 
+    // TRANSFER SETUP COMMENTED OUT (2026-12-16) — uncomment to re-enable: a TRANSFER request is stored as a normal NEW request.
+    if (requestType === 'TRANSFER') { requestType = 'NEW'; authCode = undefined; contactDetails = null; }
     const domainRequest = await DomainRequestService.upsertPending(userId, domain, notes || null, null, requestType, authCode, contactDetails);
     return {
       alreadyAssigned: false,
