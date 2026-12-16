@@ -179,6 +179,7 @@ export default function DashboardPage() {
   const totalBytes = Number(quota?.totalBytes || 0) || accountQuotaBytes;
   const usedBytes = Number(quota?.usedBytes || 0) || accountUsedBytes;
   const totalGB = toGB(totalBytes);
+  const usedGB = toGB(usedBytes);
   const remainingFreeGB = Math.max(0, Number((toGB(totalBytes - usedBytes)).toFixed(2)));
   const freeStoragePct = totalBytes > 0 ? Math.max(0, Math.min(100, Math.round(((totalBytes - usedBytes) / totalBytes) * 100))) : 0;
 
