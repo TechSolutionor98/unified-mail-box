@@ -61,6 +61,26 @@ const DEFAULT_HOSTINGER_CONFIG: HostingerConfig = {
 
 const SYSTEM_SETTING_KEY = 'hostinger_integration_config';
 
+/**
+ * Turn a Hostinger API failure into an error carrying Hostinger's own
+ * message (their body has `error`/`message`, sometimes field `errors`),
+ * instead of axios's useless "Request failed with status code 422".
+ */
+const hostingerApiError = (err: any, action: string) => {
+  const status = err?.response?.status;
+  const body = err?.response?.data;
+  const fieldErrors =
+    body?.errors && typeof body.errors === 'object'
+      ? Object.entries(body.errors)
+          .map(([field, msgs]) => `${field}: ${Array.isArray(msgs) ? msgs.join(', ') : String(msgs)}`)
+          .join('; ')
+      : '';
+  const detail = body?.error || body?.message || fieldErrors || err?.message || 'unknown error';
+  const e: any = new Error(`Hostinger refused to ${action}${status ? ` (HTTP ${status})` : ''}: ${detail}`);
+  e.statusCode = status === 422 || status === 409 ? 409 : 502;
+  return e;
+};
+
 const httpError = (message: string, statusCode: number) => {
   const err: any = new Error(message);
   err.statusCode = statusCode;
@@ -305,7 +325,7 @@ export class HostingerService {
       return { setupId: setup.id ? String(setup.id) : undefined };
     } catch (err: any) {
       if (err?.response?.status === 409) return { alreadyInProgress: true };
-      throw err;
+      throw hostingerApiError(err, `add ${cleanDomain} to your hosting plan`);
     }
   }
 
