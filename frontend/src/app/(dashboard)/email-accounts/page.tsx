@@ -306,7 +306,7 @@ export default function EmailAccountsPage() {
         </div>
 
         {feedback && (
-          <div className={`flex items-start gap-2.5 px-4 py-3 rounded-2xl border text-xs font-bold ${
+          <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100vw-2rem)] max-w-lg shadow-2xl animate-pop flex items-start gap-2.5 px-4 py-3 rounded-2xl border text-xs font-bold ${
             feedback.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300'
               : 'bg-red-50 border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-300'

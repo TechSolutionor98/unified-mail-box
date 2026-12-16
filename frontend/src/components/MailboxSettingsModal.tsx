@@ -350,7 +350,8 @@ export const MailboxSettingsModal: React.FC<MailboxSettingsModalProps> = ({ isOp
 
               {feedback && (
                 <div
-                  className={`p-3 rounded-xl text-xs flex items-start gap-2 border ${
+                  role="alert"
+                  className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100vw-2rem)] max-w-md shadow-2xl animate-pop p-3.5 rounded-2xl text-xs font-semibold flex items-start gap-2 border ${
                     feedback.type === 'success'
                       ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
                       : 'bg-red-50 text-red-800 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/30'

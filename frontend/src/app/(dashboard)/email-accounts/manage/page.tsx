@@ -214,7 +214,7 @@ export default function ManageEmailAccountPage() {
 
         {feedback && (
           <div
-            className={`mt-4 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold animate-rise ${
+            className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100vw-2rem)] max-w-lg shadow-2xl animate-pop flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold ${
               feedback.type === 'success'
                 ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                 : 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
