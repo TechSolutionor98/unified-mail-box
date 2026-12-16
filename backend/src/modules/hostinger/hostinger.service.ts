@@ -226,6 +226,55 @@ export class HostingerService {
   }
 
   /**
+   * The hosting order ID to use: the configured one when set, otherwise
+   * auto-detected from GET /api/hosting/v1/orders (List hosting orders).
+   * Auto-detection only accepts the answer when exactly ONE active Web/Cloud
+   * hosting order exists — with several, guessing could add a client's
+   * domain to the wrong plan, so it refuses and names the IDs for the admin
+   * to choose in Admin → Hostinger Integration. A detected ID is saved back
+   * to the config so the admin field shows it and later calls skip the lookup.
+   */
+  private static async resolveHostingOrderId(config: HostingerConfig): Promise<number> {
+    const configured = this.getHostingOrderId(config);
+    if (configured) return configured;
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    let orders: any[] = [];
+    try {
+      const res = await axios.get(`${config.apiUrl}/hosting/v1/orders`, {
+        params: { per_page: 100 },
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+        timeout: 15000
+      });
+      orders = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : [];
+    } catch (err: any) {
+      throw httpError(
+        `Hosting order ID is not configured and auto-detection failed (${err.response?.data?.message || err.message}). Set it in Admin → Hostinger Integration → Hosting order ID.`,
+        409
+      );
+    }
+    const active = orders
+      .filter((o: any) => String(o.status || '').toLowerCase() === 'active')
+      .map((o: any) => Number(o.id ?? o.order_id))
+      .filter((n: number) => Number.isFinite(n) && n > 0);
+    if (active.length === 1) {
+      try { await this.saveConfig({ hostingOrderId: String(active[0]) }); } catch { /* detection still usable */ }
+      return active[0];
+    }
+    if (active.length > 1) {
+      throw httpError(
+        `Multiple active hosting plans found (order IDs: ${active.join(', ')}). Set the correct one in Admin → Hostinger Integration → Hosting order ID.`,
+        409
+      );
+    }
+    throw httpError(
+      'No active Web/Cloud hosting plan was found on this Hostinger account, so there is no hosting order to add domains to. Check the plan in hPanel, or set the order ID in Admin → Hostinger Integration.',
+      409
+    );
+  }
+
+  /**
    * Adds a domain to the hosting plan as an (empty) website via the Hostinger
    * Hosting API: POST /api/hosting/v1/orders/{order_id}/onboardings.
    * This is the API equivalent of adding an addon domain in hPanel.
@@ -235,13 +284,10 @@ export class HostingerService {
    */
   public static async startWebsiteOnboarding(domain: string): Promise<{ setupId?: string; alreadyInProgress?: boolean }> {
     const config = await this.getConfig();
-    const orderId = this.getHostingOrderId(config);
     if (!config.apiToken || config.apiToken.trim().length <= 10) {
       throw httpError('Hostinger API token is not configured.', 409);
     }
-    if (!orderId) {
-      throw httpError('Hosting order ID is not configured. Set it in Admin → Hostinger Integration → Hosting order ID.', 409);
-    }
+    const orderId = await this.resolveHostingOrderId(config);
     const cleanDomain = domain.trim().toLowerCase();
     try {
       const res = await axios.post(
@@ -269,10 +315,12 @@ export class HostingerService {
    */
   public static async getWebsiteSetupStatus(domain: string): Promise<{ status: 'pending' | 'completed' | 'failed'; setupId?: string; rawStatus?: string }> {
     const config = await this.getConfig();
-    const orderId = this.getHostingOrderId(config);
-    if (!config.apiToken || config.apiToken.trim().length <= 10 || !orderId) {
-      throw httpError('Hostinger API token or hosting order ID is not configured.', 409);
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
     }
+    // Resolving here also back-fills the saved order ID after a setup that
+    // was started before auto-detection existed.
+    await this.resolveHostingOrderId(config);
     const cleanDomain = domain.trim().toLowerCase();
     const res = await axios.get(`${config.apiUrl}/hosting/v1/onboardings`, {
       params: { domain: cleanDomain },
@@ -310,9 +358,8 @@ export class HostingerService {
     if (!config.apiToken || config.apiToken.trim().length <= 10) {
       throw httpError('Hostinger API token is not configured.', 409);
     }
-    if (!this.getHostingOrderId(config)) {
-      throw httpError('Hosting order ID is not configured. Set it in Admin → Hostinger Integration → Hosting order ID.', 409);
-    }
+    // No early order-ID check: a domain already on Hostinger needs no order
+    // ID, and startWebsiteOnboarding auto-detects it when one is needed.
     const mailClient = await this.getMailClient();
     if (mailClient) {
       try {
