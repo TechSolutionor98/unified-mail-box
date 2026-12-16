@@ -192,14 +192,14 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
         <form onSubmit={handleSend} className="flex flex-col flex-1 overflow-hidden">
           <div className="p-5 space-y-3.5 overflow-y-auto flex-1">
             {error && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-400 text-xs flex items-start gap-2.5">
+              <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100vw-2rem)] max-w-md shadow-2xl animate-pop p-3.5 rounded-2xl bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-500/40 text-red-700 dark:text-red-300 text-xs font-semibold flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div className="leading-relaxed">{error}</div>
               </div>
             )}
 
             {success && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs flex items-center gap-2.5">
+              <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100vw-2rem)] max-w-md shadow-2xl animate-pop p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{successText}</span>
               </div>

@@ -80,6 +80,9 @@ interface ConnectedAccount {
   emailCount: number;
   /** False when the mailbox was linked by the admin and no password is saved yet — sync cannot run until one is entered. */
   hasCredentials?: boolean;
+  receiveSuspended?: boolean;
+  sendRestriction?: string;
+  loginSuspended?: boolean;
 }
 
 interface UserQuotaInfo {
@@ -134,6 +137,9 @@ interface EmailItem {
 }
 
 type FolderName = 'INBOX' | 'SENT' | 'DRAFTS' | 'ARCHIVE' | 'TRASH';
+
+const isAccountRestricted = (acc: ConnectedAccount) =>
+  acc.status !== 'ACTIVE' || Boolean(acc.receiveSuspended) || Boolean(acc.loginSuspended) || Boolean(acc.sendRestriction && acc.sendRestriction !== 'ALLOW');
 
 export default function InboxPage() {
   const { user, logout } = useAuth();
@@ -812,7 +818,7 @@ export default function InboxPage() {
   const cpanelRows = useMemo(
     () =>
       domainFilteredMailboxes.filter((acc) => {
-        if (cpanelFilter === 'restricted') return acc.status !== 'ACTIVE';
+        if (cpanelFilter === 'restricted') return isAccountRestricted(acc);
         if (cpanelFilter === 'exceeded') {
           const quota = Number(acc.storageQuotaBytes || 0);
           return quota > 0 && Number(acc.storageUsedBytes || 0) >= quota;
@@ -1038,7 +1044,7 @@ export default function InboxPage() {
       {/* GLOBAL NOTIFICATION BANNER */}
       {notification && (
         <div
-          className={`px-6 py-2.5 text-xs flex items-center justify-between border-b shrink-0 ${
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100vw-2rem)] max-w-lg shadow-2xl animate-pop rounded-2xl border px-4 py-3 text-xs font-semibold flex items-center justify-between gap-3 ${
             notification.type === 'success'
               ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-300'
               : 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/20 text-red-800 dark:text-red-300'
@@ -1836,7 +1842,7 @@ export default function InboxPage() {
                               const accUsedBytes = Number(acc.storageUsedBytes || 0);
                               const usagePercent = accQuotaBytes > 0 ? Math.min(100, (accUsedBytes / accQuotaBytes) * 100) : 0;
                               const isEditing = editingMailboxId === acc.id;
-                              const restricted = acc.status !== 'ACTIVE';
+                              const restricted = isAccountRestricted(acc);
                               const rowButtonClass =
                                 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-500/30 bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 text-[11px] font-extrabold hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition whitespace-nowrap';
                               return (

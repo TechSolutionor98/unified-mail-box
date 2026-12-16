@@ -631,7 +631,7 @@ export default function DedicatedWebmailPage() {
       {/* Notification Toast */}
       {notification && (
         <div
-          className={`px-4 py-2 text-xs font-bold flex items-center justify-between border-b ${
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100vw-2rem)] max-w-lg shadow-2xl animate-pop rounded-2xl border px-4 py-3 text-xs font-bold flex items-center justify-between gap-3 ${
             notification.type === 'success'
               ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
               : 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
