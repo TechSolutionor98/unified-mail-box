@@ -822,6 +822,77 @@ export class AccountsService {
   }
 
   /**
+   * DNS manager: the user may only manage DNS for a domain assigned to
+   * them or one they have a mailbox on. Records live at Hostinger; if
+   * the domain's DNS is managed elsewhere Hostinger's error is surfaced.
+   */
+  private static async assertOwnsDomain(userId: string, domainInput: string): Promise<string> {
+    const domain = normalizeDomain(domainInput);
+    if (await DomainAssignmentService.isAssigned(userId, domain)) return domain;
+    const mailbox = await prisma.emailAccount.findFirst({
+      where: { userId, email: { endsWith: `@${domain}` } },
+      select: { id: true }
+    });
+    if (mailbox) return domain;
+    const error: any = new Error('This domain is not assigned to your account.');
+    error.statusCode = 403;
+    throw error;
+  }
+
+  public static async getDnsRecords(userId: string, domainInput: string) {
+    const domain = await this.assertOwnsDomain(userId, domainInput);
+    return { domain, records: await HostingerService.getDnsRecords(domain) };
+  }
+
+  public static async addDnsRecord(userId: string, domainInput: string, input: { name?: string; type?: string; content?: string; ttl?: number }) {
+    const domain = await this.assertOwnsDomain(userId, domainInput);
+    if (!input.type || !input.content?.trim()) {
+      const error: any = new Error('Record type and value are required.');
+      error.statusCode = 400;
+      throw error;
+    }
+    await HostingerService.addDnsRecord(domain, {
+      name: (input.name || '@').trim() || '@',
+      type: input.type,
+      content: input.content.trim(),
+      ttl: input.ttl ? Number(input.ttl) : undefined
+    });
+    return { domain, records: await HostingerService.getDnsRecords(domain) };
+  }
+
+  public static async updateDnsRecord(userId: string, domainInput: string, input: { name?: string; type?: string; content?: string; newContent?: string; ttl?: number }) {
+    const domain = await this.assertOwnsDomain(userId, domainInput);
+    if (!input.type || !input.content || !input.newContent?.trim()) {
+      const error: any = new Error('Record type, current value and new value are required.');
+      error.statusCode = 400;
+      throw error;
+    }
+    await HostingerService.updateDnsRecord(domain, {
+      name: (input.name || '@').trim() || '@',
+      type: input.type,
+      content: input.content,
+      newContent: input.newContent.trim(),
+      ttl: input.ttl ? Number(input.ttl) : undefined
+    });
+    return { domain, records: await HostingerService.getDnsRecords(domain) };
+  }
+
+  public static async deleteDnsRecord(userId: string, domainInput: string, input: { name?: string; type?: string; content?: string }) {
+    const domain = await this.assertOwnsDomain(userId, domainInput);
+    if (!input.type || !input.content) {
+      const error: any = new Error('Record type and value are required.');
+      error.statusCode = 400;
+      throw error;
+    }
+    await HostingerService.deleteDnsRecord(domain, {
+      name: (input.name || '@').trim() || '@',
+      type: input.type,
+      content: input.content
+    });
+    return { domain, records: await HostingerService.getDnsRecords(domain) };
+  }
+
+  /**
    * Registers/requests a new business domain for the user without creating any mailbox yet.
    * requestType 'TRANSFER' = move the domain's registration to our Hostinger account;
    * the EPP/authorization code and the WHOIS contact details from the popup are stored

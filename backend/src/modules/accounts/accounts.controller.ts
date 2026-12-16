@@ -70,6 +70,37 @@ export class AccountsController {
     }
   }
 
+  public static async getDnsRecords(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await AccountsService.getDnsRecords(req.user!.id, String(req.query.domain || ''));
+      res.status(200).json({ success: true, data });
+    } catch (err) { next(err); }
+  }
+
+  public static async addDnsRecord(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { domain, ...input } = req.body || {};
+      const data = await AccountsService.addDnsRecord(req.user!.id, String(domain || ''), input);
+      res.status(200).json({ success: true, message: 'DNS record added', data });
+    } catch (err) { next(err); }
+  }
+
+  public static async updateDnsRecord(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { domain, ...input } = req.body || {};
+      const data = await AccountsService.updateDnsRecord(req.user!.id, String(domain || ''), input);
+      res.status(200).json({ success: true, message: 'DNS record updated', data });
+    } catch (err) { next(err); }
+  }
+
+  public static async deleteDnsRecord(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { domain, ...input } = req.body || {};
+      const data = await AccountsService.deleteDnsRecord(req.user!.id, String(domain || ''), input);
+      res.status(200).json({ success: true, message: 'DNS record deleted', data });
+    } catch (err) { next(err); }
+  }
+
   public static async updateRestrictions(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { receive, send, login } = req.body || {};

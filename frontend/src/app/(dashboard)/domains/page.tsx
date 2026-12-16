@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -383,6 +384,13 @@ export default function DomainsPage() {
                   >
                     DNS Records
                   </button>
+                  <Link
+                    href={`/domains/dns?domain=${encodeURIComponent(domain)}`}
+                    className="px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/70 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 text-xs font-extrabold text-indigo-700 dark:text-indigo-300 transition"
+                    title="Hostinger par is domain ke DNS records add / edit / delete karo"
+                  >
+                    Manage DNS
+                  </Link>
                   <button
                     type="button"
                     onClick={() => setSettingsDomain(domain)}

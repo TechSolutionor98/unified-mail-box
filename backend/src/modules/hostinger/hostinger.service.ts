@@ -295,6 +295,98 @@ export class HostingerService {
   }
 
   /**
+   * DNS zone records for a domain via Hostinger DNS API
+   * (GET /api/dns/v1/zones/{domain}). Only works when the domain's DNS
+   * zone lives in this Hostinger account; otherwise Hostinger errors and
+   * we surface its message. Returns a flat list: one row per value.
+   */
+  public static async getDnsRecords(domain: string): Promise<Array<{ name: string; type: string; ttl: number | null; content: string }>> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const cleanDomain = domain.trim().toLowerCase();
+    try {
+      const res = await axios.get(`${config.apiUrl}/dns/v1/zones/${encodeURIComponent(cleanDomain)}`, {
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}` },
+        timeout: 15000
+      });
+      const raw: any[] = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : [];
+      const rows: Array<{ name: string; type: string; ttl: number | null; content: string }> = [];
+      for (const item of raw) {
+        const name = String(item?.name ?? '@');
+        const type = String(item?.type ?? '').toUpperCase();
+        const ttl = item?.ttl != null ? Number(item.ttl) : null;
+        if (Array.isArray(item?.records)) {
+          for (const rec of item.records) {
+            const content = typeof rec === 'string' ? rec : String(rec?.content ?? '');
+            if (content) rows.push({ name, type, ttl, content });
+          }
+        } else if (item?.content) {
+          rows.push({ name, type, ttl, content: String(item.content) });
+        }
+      }
+      return rows;
+    } catch (err: any) {
+      throw hostingerApiError(err, `read DNS records for ${cleanDomain} (is its DNS managed at Hostinger?)`);
+    }
+  }
+
+  /** Add one DNS record (POST /api/dns/v1/zones/{domain}/records). */
+  public static async addDnsRecord(domain: string, input: { name: string; type: string; content: string; ttl?: number }): Promise<void> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const cleanDomain = domain.trim().toLowerCase();
+    try {
+      await axios.post(
+        `${config.apiUrl}/dns/v1/zones/${encodeURIComponent(cleanDomain)}/records`,
+        { name: input.name || '@', type: input.type.toUpperCase(), content: input.content, ...(input.ttl ? { ttl: input.ttl } : {}) },
+        { headers: { Authorization: `Bearer ${config.apiToken.trim()}`, 'Content-Type': 'application/json' }, timeout: 15000 }
+      );
+    } catch (err: any) {
+      throw hostingerApiError(err, `add the DNS record to ${cleanDomain}`);
+    }
+  }
+
+  /** Replace one DNS record value (PATCH /api/dns/v1/zones/{domain}/records). */
+  public static async updateDnsRecord(domain: string, input: { name: string; type: string; content: string; newContent: string; ttl?: number }): Promise<void> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const cleanDomain = domain.trim().toLowerCase();
+    try {
+      await axios.patch(
+        `${config.apiUrl}/dns/v1/zones/${encodeURIComponent(cleanDomain)}/records`,
+        { name: input.name || '@', type: input.type.toUpperCase(), content: input.content, new_content: input.newContent, ...(input.ttl ? { ttl: input.ttl } : {}) },
+        { headers: { Authorization: `Bearer ${config.apiToken.trim()}`, 'Content-Type': 'application/json' }, timeout: 15000 }
+      );
+    } catch (err: any) {
+      throw hostingerApiError(err, `update the DNS record on ${cleanDomain}`);
+    }
+  }
+
+  /** Delete one DNS record value (DELETE /api/dns/v1/zones/{domain} with content filter). */
+  public static async deleteDnsRecord(domain: string, input: { name: string; type: string; content: string }): Promise<void> {
+    const config = await this.getConfig();
+    if (!config.apiToken || config.apiToken.trim().length <= 10) {
+      throw httpError('Hostinger API token is not configured.', 409);
+    }
+    const cleanDomain = domain.trim().toLowerCase();
+    try {
+      await axios.delete(`${config.apiUrl}/dns/v1/zones/${encodeURIComponent(cleanDomain)}`, {
+        data: { filters: [{ name: input.name || '@', type: input.type.toUpperCase(), content: input.content }] },
+        headers: { Authorization: `Bearer ${config.apiToken.trim()}`, 'Content-Type': 'application/json' },
+        timeout: 15000
+      });
+    } catch (err: any) {
+      throw hostingerApiError(err, `delete the DNS record from ${cleanDomain}`);
+    }
+  }
+
+  /**
    * Adds a domain to the hosting plan as an (empty) website via the Hostinger
    * Hosting API: POST /api/hosting/v1/orders/{order_id}/onboardings.
    * This is the API equivalent of adding an addon domain in hPanel.
