@@ -22,7 +22,9 @@ import { DomainDnsModal } from '@/components/DomainDnsModal';
 interface AccountSummary {
   id: string;
   email: string;
+  status?: string;
   storageUsedBytes?: string | number | null;
+  storageQuotaBytes?: string | number | null;
 }
 
 interface QuotaSummary {
@@ -39,11 +41,13 @@ const toGB = (bytes?: string | number | null): number => {
 function MetricRing({
   value,
   label,
-  sublabel
+  sublabel,
+  loading = false
 }: {
   value: number;
   label: string;
   sublabel: string;
+  loading?: boolean;
 }) {
   const clamped = Math.max(0, Math.min(100, value));
   const radius = 26;
@@ -73,11 +77,17 @@ function MetricRing({
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
-            className="text-emerald-600 dark:text-emerald-400 transition-all duration-500"
+            className={`transition-all duration-500 ${
+              clamped >= 50
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : clamped >= 25
+                  ? 'text-amber-500 dark:text-amber-400'
+                  : 'text-rose-500 dark:text-rose-400'
+            }`}
           />
         </svg>
         <span className="absolute text-xs font-extrabold text-slate-900 dark:text-white">
-          {clamped}%
+          {loading ? '…' : `${clamped}%`}
         </span>
       </div>
       <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 leading-tight">
@@ -163,12 +173,36 @@ export default function DashboardPage() {
     [accounts, activeDomain]
   );
 
-  const totalGB = toGB(quota?.totalBytes);
-  const usedGB = toGB(quota?.usedBytes);
-  const remainingFreeGB = Math.max(0, Number((totalGB - usedGB).toFixed(2)));
-  const freeStoragePct = totalGB > 0 ? Math.max(0, Math.round(((totalGB - usedGB) / totalGB) * 100)) : 100;
-  const maxAccounts = user?.maxAccounts || 10;
-  const mailboxCapacityPct = Math.min(100, Math.round((accounts.length / maxAccounts) * 100)) || 0;
+  // Account Metrics — every ring from live account data, nothing hardcoded.
+  const accountQuotaBytes = accounts.reduce((sum, a) => sum + Number(a.storageQuotaBytes || 0), 0);
+  const accountUsedBytes = accounts.reduce((sum, a) => sum + Number(a.storageUsedBytes || 0), 0);
+  const totalBytes = Number(quota?.totalBytes || 0) || accountQuotaBytes;
+  const usedBytes = Number(quota?.usedBytes || 0) || accountUsedBytes;
+  const totalGB = toGB(totalBytes);
+  const remainingFreeGB = Math.max(0, Number((toGB(totalBytes - usedBytes)).toFixed(2)));
+  const freeStoragePct = totalBytes > 0 ? Math.max(0, Math.min(100, Math.round(((totalBytes - usedBytes) / totalBytes) * 100))) : 0;
+
+  const connectedDomains = Array.from(
+    new Set([
+      ...assignedDomains,
+      ...accounts.map((a) => a.email.split('@')[1]?.toLowerCase()).filter(Boolean)
+    ])
+  );
+  const pendingDomains = requestedDomains.filter((d) => !connectedDomains.includes(d));
+  const domainsPct =
+    userDomains.length > 0 ? Math.round((connectedDomains.length / userDomains.length) * 100) : 0;
+
+  const activeMailboxes = accounts.filter((a) => a.status === 'ACTIVE').length;
+  const mailboxesPct = accounts.length > 0 ? Math.round((activeMailboxes / accounts.length) * 100) : 0;
+  const maxAccounts = user?.maxAccounts || 0;
+
+  const mailServicePct = mailboxesPct;
+  const mailServiceLabel =
+    accounts.length === 0
+      ? 'No mailboxes yet'
+      : activeMailboxes === accounts.length
+        ? 'Operational'
+        : `${activeMailboxes} of ${accounts.length} running`;
   const greetingName = (user?.name || user?.email?.split('@')[0] || 'There').toUpperCase();
 
   const handleDomainSearchSubmit = (e: React.FormEvent) => {
@@ -301,22 +335,34 @@ export default function DashboardPage() {
             <MetricRing
               value={freeStoragePct}
               label="Storage Free"
-              sublabel={`${remainingFreeGB} GB left`}
+              sublabel={totalGB > 0 ? `${remainingFreeGB} of ${totalGB} GB left` : 'No storage yet'}
+              loading={loading}
             />
             <MetricRing
-              value={userDomains.length > 0 ? 100 : 0}
+              value={domainsPct}
               label="Domains"
-              sublabel={`${userDomains.length} connected`}
+              sublabel={
+                pendingDomains.length > 0
+                  ? `${connectedDomains.length} connected • ${pendingDomains.length} pending`
+                  : `${connectedDomains.length} connected`
+              }
+              loading={loading}
             />
             <MetricRing
-              value={accounts.length > 0 ? Math.max(15, mailboxCapacityPct) : 0}
+              value={mailboxesPct}
               label="Mailboxes"
-              sublabel={`${accounts.length} active`}
+              sublabel={
+                maxAccounts > 0
+                  ? `${activeMailboxes} active of ${accounts.length} • limit ${maxAccounts}`
+                  : `${activeMailboxes} active of ${accounts.length}`
+              }
+              loading={loading}
             />
             <MetricRing
-              value={100}
+              value={mailServicePct}
               label="Mail Service"
-              sublabel="Operational"
+              sublabel={mailServiceLabel}
+              loading={loading}
             />
           </div>
         </div>
