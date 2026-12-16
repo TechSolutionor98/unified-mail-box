@@ -1680,9 +1680,10 @@ export class HostingerService {
 
             syncedCount++;
           } else {
-            // Update storage and status
-            await prisma.emailAccount.update({
-              where: { id: existing.id },
+            // Update storage and status on every row of this mailbox
+            // (owner + sub-user links share one usage figure).
+            await prisma.emailAccount.updateMany({
+              where: { email },
               data: {
                 status: AccountStatus.ACTIVE,
                 storageQuotaBytes: quotaBytes,

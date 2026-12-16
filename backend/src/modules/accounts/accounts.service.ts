@@ -1027,22 +1027,34 @@ export class AccountsService {
       throw error;
     }
 
-    const totalAllocated = user.emailAccounts.reduce(
+    // Storage belongs to the main owner: a sub-user sees (and uses) the
+    // owner's pool, so quota figures come from the owner's account rows.
+    const owner = user.parentId
+      ? await prisma.user.findUnique({
+          where: { id: user.parentId },
+          include: { emailAccounts: { select: { storageQuotaBytes: true, storageUsedBytes: true } } }
+        })
+      : null;
+    const poolAccounts = owner ? owner.emailAccounts : user.emailAccounts;
+    const poolQuota = owner ? owner.storageQuotaBytes : user.storageQuotaBytes;
+
+    const totalAllocated = poolAccounts.reduce(
       (sum, acc) => sum + BigInt(acc.storageQuotaBytes || 1073741824),
       BigInt(0)
     );
 
-    const totalUsed = user.emailAccounts.reduce(
+    const totalUsed = poolAccounts.reduce(
       (sum, acc) => sum + BigInt(acc.storageUsedBytes || 0),
       BigInt(0)
     );
 
     return {
       userQuota: {
-        totalBytes: user.storageQuotaBytes.toString(),
+        totalBytes: poolQuota.toString(),
         allocatedBytes: totalAllocated.toString(),
         usedBytes: totalUsed.toString(),
-        remainingBytes: (user.storageQuotaBytes > totalUsed ? user.storageQuotaBytes - totalUsed : BigInt(0)).toString()
+        remainingBytes: (poolQuota > totalUsed ? poolQuota - totalUsed : BigInt(0)).toString(),
+        sharedWithOwner: Boolean(owner)
       },
       accounts: user.emailAccounts.map((acc) => ({
         ...this.sanitizeAccount(acc),

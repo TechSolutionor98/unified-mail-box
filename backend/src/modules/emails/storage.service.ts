@@ -14,6 +14,27 @@ export interface StorageBreakdown {
 
 export class StorageService {
   /**
+   * Storage belongs to the main domain owner. A sub-user (created via
+   * User Management and assigned a domain) shares the owner's storage
+   * pool: their mailboxes' usage counts against the owner's quota, and
+   * the sub-user sees the owner's pool — never a separate one.
+   */
+  public static async resolveStorageOwnerId(userId: string): Promise<string> {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { parentId: true } });
+    return user?.parentId || userId;
+  }
+
+  /** Keep every row of the same mailbox (owner + sub-user links) on one usage figure. */
+  private static async propagateUsedBytes(accountId: string, totalBytes: bigint): Promise<void> {
+    const account = await prisma.emailAccount.findUnique({ where: { id: accountId }, select: { email: true } });
+    if (!account) return;
+    await prisma.emailAccount.updateMany({
+      where: { email: account.email },
+      data: { storageUsedBytes: totalBytes }
+    });
+  }
+
+  /**
    * Recalculate exact storage used by an email account by summing sizeBytes of active emails in local database.
    */
   public static async recalculateAccountStorage(accountId: string): Promise<bigint> {
@@ -29,12 +50,7 @@ export class StorageService {
 
     const totalBytes = BigInt(agg._sum.sizeBytes || 0);
 
-    await prisma.emailAccount.update({
-      where: { id: accountId },
-      data: {
-        storageUsedBytes: totalBytes
-      }
-    });
+    await this.propagateUsedBytes(accountId, totalBytes);
 
     return totalBytes;
   }
@@ -62,8 +78,10 @@ export class StorageService {
    */
   public static async incrementAccountStorage(accountId: string, sizeBytes: number): Promise<void> {
     if (sizeBytes <= 0) return;
-    await prisma.emailAccount.update({
-      where: { id: accountId },
+    const account = await prisma.emailAccount.findUnique({ where: { id: accountId }, select: { email: true } });
+    if (!account) return;
+    await prisma.emailAccount.updateMany({
+      where: { email: account.email },
       data: {
         storageUsedBytes: {
           increment: BigInt(sizeBytes)
@@ -82,8 +100,9 @@ export class StorageService {
     availableBytes: bigint;
     isQuotaFull: boolean;
   } | null> {
+    const ownerId = await this.resolveStorageOwnerId(userId);
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: ownerId },
       include: {
         emailAccounts: {
           select: { storageUsedBytes: true }
@@ -114,18 +133,26 @@ export class StorageService {
    * Assigned storage per mailbox is NOT enforced or counted against total capacity.
    */
   public static async hasAvailableStorage(userId: string, accountId: string, additionalBytes: number): Promise<boolean> {
+    const ownerId = await this.resolveStorageOwnerId(userId);
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: ownerId },
       include: {
         emailAccounts: {
-          select: { id: true, storageUsedBytes: true }
+          select: { id: true, email: true, storageUsedBytes: true }
         }
       }
     });
 
     if (!user) return false;
 
-    const account = user.emailAccounts.find((a) => a.id === accountId);
+    // The mailbox may be the sub-user's linked row; its owner row is what
+    // counts against the pool, so match by mailbox email either way.
+    const ownAccount = await prisma.emailAccount.findFirst({
+      where: { id: accountId, userId },
+      select: { email: true }
+    });
+    if (!ownAccount) return false;
+    const account = user.emailAccounts.find((a) => a.email === ownAccount.email);
     if (!account) return false;
 
     const totalQuotaBytes = BigInt(user.storageQuotaBytes || 0);
