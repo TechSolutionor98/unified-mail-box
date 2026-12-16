@@ -20,7 +20,9 @@ import {
   X,
   Loader2,
   ArrowLeft,
-  Infinity as InfinityIcon
+  Infinity as InfinityIcon,
+  Globe,
+  Check
 } from 'lucide-react';
 
 interface AccountRow {
@@ -67,6 +69,8 @@ export default function EmailAccountsPage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [myDomains, setMyDomains] = useState<string[]>([]);
+  const [domainMenuOpen, setDomainMenuOpen] = useState(false);
 
   const [manageAccount, setManageAccount] = useState<AccountRow | null>(null);
   const [connectAccount, setConnectAccount] = useState<AccountRow | null>(null);
@@ -81,11 +85,34 @@ export default function EmailAccountsPage() {
     setTimeout(() => setFeedback(null), 6000);
   };
 
+  const switchDomain = (next: string) => {
+    setDomain(next);
+    setDomainMenuOpen(false);
+    setPage(1);
+    setSelected([]);
+    setExpanded(null);
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set('domain', next);
+    else url.searchParams.delete('domain');
+    window.history.replaceState(null, '', url.toString());
+  };
+
   const fetchAccounts = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/accounts/my-requests');
-      setAccounts(Array.isArray(res.data?.data?.accounts) ? res.data.data.accounts : []);
+      const [res, domRes] = await Promise.all([
+        api.get('/accounts/my-requests'),
+        api.get('/accounts/my-domains').catch(() => ({ data: { data: [] } }))
+      ]);
+      const loadedAccounts: AccountRow[] = Array.isArray(res.data?.data?.accounts) ? res.data.data.accounts : [];
+      setAccounts(loadedAccounts);
+      const assigned: string[] = Array.isArray(domRes.data?.data)
+        ? domRes.data.data.map((d: { domain: string }) => d.domain.toLowerCase())
+        : [];
+      const fromAccounts = loadedAccounts
+        .map((a) => a.email.split('@')[1]?.toLowerCase())
+        .filter(Boolean) as string[];
+      setMyDomains(Array.from(new Set([...assigned, ...fromAccounts])).sort());
     } catch (err: any) {
       showFeedback('error', err.response?.data?.error || err.message || 'Failed to load email accounts');
     } finally {
@@ -214,6 +241,55 @@ export default function EmailAccountsPage() {
               This feature lets you create and manage email accounts.
             </p>
           </div>
+          <div className="flex flex-col items-end gap-2">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setDomainMenuOpen((prev) => !prev)}
+                aria-expanded={domainMenuOpen}
+                className="flex items-center gap-2 bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-xl px-3.5 py-2 shadow-sm hover:border-indigo-400 transition"
+              >
+                <Globe className="w-4 h-4 text-indigo-500 shrink-0" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Domain:</span>
+                <span className="text-xs font-extrabold font-mono text-slate-900 dark:text-white">
+                  {domain || 'All domains'}
+                </span>
+                <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${domainMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {domainMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setDomainMenuOpen(false)} />
+                  <div className="animate-pop absolute right-0 top-full mt-2 z-50 w-64 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 max-h-72 overflow-y-auto">
+                    {myDomains.length === 0 ? (
+                      <p className="px-3 py-2 text-xs text-slate-400">No domains yet.</p>
+                    ) : (
+                      myDomains.map((d) => {
+                        const count = accounts.filter((a) => a.email.split('@')[1]?.toLowerCase() === d).length;
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => switchDomain(d)}
+                            className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left transition ${
+                              d === domain
+                                ? 'bg-indigo-50 dark:bg-indigo-500/10'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                            }`}
+                          >
+                            <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                            <span className="text-xs font-extrabold font-mono text-slate-800 dark:text-slate-100 truncate">{d}</span>
+                            <span className="ml-auto text-[10px] font-bold text-slate-400 shrink-0">
+                              {count} {count === 1 ? 'mailbox' : 'mailboxes'}
+                            </span>
+                            {d === domain && <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           <div className="flex items-center gap-6 px-5 py-3 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
               <InfinityIcon className="w-4 h-4" /> Available
@@ -221,6 +297,7 @@ export default function EmailAccountsPage() {
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
               <span className="text-xl font-extrabold text-slate-900 dark:text-white mr-1">{domainAccounts.length}</span> Used
             </span>
+          </div>
           </div>
         </div>
 
