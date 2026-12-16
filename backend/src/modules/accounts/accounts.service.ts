@@ -851,7 +851,7 @@ export class AccountsService {
       error.statusCode = 400;
       throw error;
     }
-    await HostingerService.addDnsRecord(domain, {
+    await HostingerService.createDnsRecord(domain, {
       name: (input.name || '@').trim() || '@',
       type: input.type,
       content: input.content.trim(),

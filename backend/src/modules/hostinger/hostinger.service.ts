@@ -333,7 +333,7 @@ export class HostingerService {
   }
 
   /** Add one DNS record (POST /api/dns/v1/zones/{domain}/records). */
-  public static async addDnsRecord(domain: string, input: { name: string; type: string; content: string; ttl?: number }): Promise<void> {
+  public static async createDnsRecord(domain: string, input: { name: string; type: string; content: string; ttl?: number }): Promise<void> {
     const config = await this.getConfig();
     if (!config.apiToken || config.apiToken.trim().length <= 10) {
       throw httpError('Hostinger API token is not configured.', 409);
