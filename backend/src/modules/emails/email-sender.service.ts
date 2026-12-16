@@ -30,6 +30,17 @@ export class EmailSenderService {
       throw err;
     }
 
+    if ((account as any).sendRestriction === 'SUSPEND') {
+      const err = new Error('Sending outgoing email is suspended for this account by the administrator.');
+      (err as any).statusCode = 403;
+      throw err;
+    }
+    if ((account as any).sendRestriction === 'HOLD') {
+      const err = new Error('Outgoing email for this account is on hold by the administrator. Your message was not sent.');
+      (err as any).statusCode = 403;
+      throw err;
+    }
+
     if (account.status !== 'ACTIVE') {
       const err = new Error(`Email account is currently ${account.status}. Please resume or reconnect.`);
       (err as any).statusCode = 400;

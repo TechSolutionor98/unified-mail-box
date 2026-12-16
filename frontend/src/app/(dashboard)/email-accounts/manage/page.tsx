@@ -29,6 +29,9 @@ interface AccountRow {
   status: string;
   storageUsedBytes?: string | number | null;
   storageQuotaBytes?: string | number | null;
+  receiveSuspended?: boolean;
+  sendRestriction?: string;
+  loginSuspended?: boolean;
 }
 
 function formatBytes(value: string | number | null | undefined): string {
@@ -61,6 +64,9 @@ export default function ManageEmailAccountPage() {
   const [quotaMode, setQuotaMode] = useState<'custom' | 'unlimited'>('custom');
   const [quotaMb, setQuotaMb] = useState('2048');
   const [stayOnPage, setStayOnPage] = useState(false);
+  const [receive, setReceive] = useState<'ALLOW' | 'SUSPEND'>('ALLOW');
+  const [send, setSend] = useState<'ALLOW' | 'SUSPEND' | 'HOLD'>('ALLOW');
+  const [login, setLogin] = useState<'ALLOW' | 'SUSPEND'>('ALLOW');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -86,6 +92,13 @@ export default function ManageEmailAccountPage() {
           setNotFound(true);
         } else {
           setAccount(found);
+          setReceive(found.receiveSuspended ? 'SUSPEND' : 'ALLOW');
+          setSend(
+            found.sendRestriction === 'SUSPEND' || found.sendRestriction === 'HOLD'
+              ? found.sendRestriction
+              : 'ALLOW'
+          );
+          setLogin(found.loginSuspended ? 'SUSPEND' : 'ALLOW');
           const quotaBytes = Number(found.storageQuotaBytes || 0);
           if (quotaBytes > 0) {
             setQuotaMode('custom');
@@ -134,6 +147,20 @@ export default function ManageEmailAccountPage() {
         await api.patch(`/accounts/${account.id}/quota`, { storageQuotaBytes: nextQuotaBytes });
         changes.push('storage updated');
         setAccount({ ...account, storageQuotaBytes: nextQuotaBytes });
+      }
+      const restrictionsChanged =
+        (receive === 'SUSPEND') !== Boolean(account.receiveSuspended) ||
+        send !== (account.sendRestriction || 'ALLOW') ||
+        (login === 'SUSPEND') !== Boolean(account.loginSuspended);
+      if (restrictionsChanged) {
+        await api.patch(`/accounts/${account.id}/restrictions`, { receive, send, login });
+        changes.push('restrictions updated');
+        setAccount({
+          ...account,
+          receiveSuspended: receive === 'SUSPEND',
+          sendRestriction: send,
+          loginSuspended: login === 'SUSPEND'
+        });
       }
       if (changes.length === 0) {
         showFeedback('success', 'No changes to save.');
@@ -336,36 +363,69 @@ export default function ManageEmailAccountPage() {
 
                 <hr className="border-slate-100 dark:border-slate-800" />
 
-                {/* Restrictions — Hostinger API cannot suspend, shown disabled honestly */}
-                <div className="opacity-60">
+                {/* Restrictions — enforced by this platform */}
+                <div>
                   <p className={sectionTitleClass}>Restrictions</p>
                   {[
-                    { label: 'Receiving Incoming Mail', options: ['Allow', 'Suspend'] },
-                    { label: 'Sending Outgoing Email', options: ['Allow', 'Suspend', 'Hold'] },
-                    { label: 'Logging In', options: ['Allow', 'Suspend'] }
+                    {
+                      label: 'Receiving Incoming Mail',
+                      value: receive,
+                      set: (v: string) => setReceive(v as 'ALLOW' | 'SUSPEND'),
+                      options: [
+                        { value: 'ALLOW', label: 'Allow' },
+                        { value: 'SUSPEND', label: 'Suspend' }
+                      ]
+                    },
+                    {
+                      label: 'Sending Outgoing Email',
+                      value: send,
+                      set: (v: string) => setSend(v as 'ALLOW' | 'SUSPEND' | 'HOLD'),
+                      options: [
+                        { value: 'ALLOW', label: 'Allow' },
+                        { value: 'SUSPEND', label: 'Suspend' },
+                        { value: 'HOLD', label: 'Hold' }
+                      ]
+                    },
+                    {
+                      label: 'Logging In',
+                      value: login,
+                      set: (v: string) => setLogin(v as 'ALLOW' | 'SUSPEND'),
+                      options: [
+                        { value: 'ALLOW', label: 'Allow' },
+                        { value: 'SUSPEND', label: 'Suspend' }
+                      ]
+                    }
                   ].map((row) => (
                     <div key={row.label} className="mt-3">
                       <p className="text-xs font-bold text-slate-600 dark:text-slate-300">{row.label}</p>
                       <div className="flex flex-wrap gap-x-5 gap-y-1.5 mt-1.5">
-                        {row.options.map((opt, i) => (
-                          <label key={opt} className="flex items-center gap-2 cursor-not-allowed">
+                        {row.options.map((opt) => (
+                          <label key={opt.value} className="flex items-center gap-2 cursor-pointer">
                             <input
                               type="radio"
                               name={`restriction-${row.label}`}
-                              checked={i === 0}
-                              disabled
-                              readOnly
+                              checked={row.value === opt.value}
+                              onChange={() => row.set(opt.value)}
                               className="accent-indigo-600 w-4 h-4"
                             />
-                            <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{opt}</span>
+                            <span
+                              className={`text-sm font-semibold ${
+                                row.value === opt.value && opt.value !== 'ALLOW'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {opt.label}
+                            </span>
                           </label>
                         ))}
                       </div>
                     </div>
                   ))}
-                  <p className="mt-3 text-[11px] text-slate-400">
-                    Hostinger does not allow suspending mail or login through its API, so these stay on
-                    Allow. To stop an account, change its password above or delete it below.
+                  <p className="mt-3 text-[11px] text-slate-400 leading-relaxed">
+                    Suspend receiving stops new mail appearing in this panel (mail still arrives at
+                    Hostinger and shows when you Allow again). Suspend/Hold sending blocks outgoing
+                    mail from webmail. Suspend login blocks webmail login for this mailbox.
                   </p>
                 </div>
 

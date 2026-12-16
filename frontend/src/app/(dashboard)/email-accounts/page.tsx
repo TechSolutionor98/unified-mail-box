@@ -32,6 +32,9 @@ interface AccountRow {
   storageUsedBytes?: string | number | null;
   storageQuotaBytes?: string | number | null;
   emailCount?: number;
+  receiveSuspended?: boolean;
+  sendRestriction?: string;
+  loginSuspended?: boolean;
   createdAt?: string;
   displayName?: string | null;
 }
@@ -135,7 +138,8 @@ export default function EmailAccountsPage() {
     [accounts, domain]
   );
 
-  const isRestricted = (a: AccountRow) => a.status !== 'ACTIVE';
+  const isRestricted = (a: AccountRow) =>
+    a.status !== 'ACTIVE' || Boolean(a.receiveSuspended) || Boolean(a.loginSuspended) || (a.sendRestriction && a.sendRestriction !== 'ALLOW');
   const isExceeded = (a: AccountRow) =>
     Number(a.storageQuotaBytes || 0) > 0 && Number(a.storageUsedBytes || 0) >= Number(a.storageQuotaBytes || 0);
 

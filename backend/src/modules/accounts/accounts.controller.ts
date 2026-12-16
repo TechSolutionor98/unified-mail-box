@@ -70,6 +70,14 @@ export class AccountsController {
     }
   }
 
+  public static async updateRestrictions(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { receive, send, login } = req.body || {};
+      const updated = await AccountsService.updateRestrictions(req.user!.id, req.params.id, { receive, send, login });
+      res.status(200).json({ success: true, message: 'Restrictions updated', data: updated });
+    } catch (err) { next(err); }
+  }
+
   public static async pauseSync(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const updated = await AccountsService.pauseSync(req.user!.id, req.params.id);

@@ -175,6 +175,12 @@ model EmailAccount {
   syncCursor           String?         // historyId, UID, or deltaToken
   errorMessage         String?         @db.Text
   isListenerActive     Boolean         @default(false)
+  // cPanel-style restrictions, enforced by this platform (Hostinger API
+  // has no suspend endpoints): receive = stop syncing new mail in,
+  // send = ALLOW | SUSPEND | HOLD, login = block webmail login.
+  receiveSuspended     Boolean         @default(false)
+  sendRestriction      String          @default("ALLOW")
+  loginSuspended       Boolean         @default(false)
   watchExpiresAt       DateTime?       // For Gmail PubSub watch / Outlook subscriptions
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt

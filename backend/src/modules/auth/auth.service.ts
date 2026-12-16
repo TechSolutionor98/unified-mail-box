@@ -250,6 +250,12 @@ export class AuthService {
       throw error;
     }
 
+    if ((account as any).loginSuspended) {
+      const error = new Error('Login for this mailbox has been suspended by the administrator.');
+      (error as any).statusCode = 403;
+      throw error;
+    }
+
     if (account.status !== 'ACTIVE') {
       const error = new Error('This mailbox is currently pending administrative approval or DNS setup.');
       (error as any).statusCode = 403;

@@ -28,6 +28,7 @@ router.post('/notifications/read-all', authenticate, AccountsController.markAllN
 router.post('/notifications/:id/read', authenticate, AccountsController.markNotificationRead);
 router.post('/sync-assigned-mailboxes', authenticate, AccountsController.syncAssignedMailboxes);
 router.patch('/:id/quota', authenticate, AccountsController.updateQuota);
+router.patch('/:id/restrictions', authenticate, AccountsController.updateRestrictions);
 
 // Hostinger mailbox management (real mailbox on Hostinger mail server)
 router.get('/:id/connection-info', authenticate, HostingerMailboxController.connectionInfo);

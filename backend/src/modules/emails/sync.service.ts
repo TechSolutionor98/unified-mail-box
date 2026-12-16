@@ -29,6 +29,12 @@ export class SyncService {
       throw new Error('Account not found or access denied');
     }
 
+    if ((account as any).receiveSuspended) {
+      // Receiving suspended by administrator: do not pull new mail in.
+      // Mail keeps arriving at Hostinger and syncs when set back to Allow.
+      return { synced: 0, skipped: 0, skippedDueToQuota: 0, quotaExceeded: false, foldersChecked: [] };
+    }
+
     if (!account.encryptedCredentials) {
       throw new Error(`Account ${account.email} has no credentials configured yet (status: ${account.status})`);
     }

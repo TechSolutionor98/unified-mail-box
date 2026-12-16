@@ -483,6 +483,35 @@ export class AccountsService {
   }
 
   /**
+   * cPanel-style restrictions. Hostinger's API cannot suspend a mailbox,
+   * so these are enforced by this platform: receiveSuspended stops new
+   * mail syncing into the panel, sendRestriction blocks/holds outgoing
+   * mail from webmail, loginSuspended blocks webmail login. Applied to
+   * every row of the same mailbox (owner + sub-user linked rows).
+   */
+  public static async updateRestrictions(
+    userId: string,
+    accountId: string,
+    input: { receive?: string; send?: string; login?: string }
+  ) {
+    const account = await prisma.emailAccount.findFirst({ where: { id: accountId, userId } });
+    if (!account) {
+      const error = new Error('Email account not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+    const data: Record<string, unknown> = {};
+    if (input.receive !== undefined) data.receiveSuspended = input.receive === 'SUSPEND';
+    if (input.login !== undefined) data.loginSuspended = input.login === 'SUSPEND';
+    if (input.send !== undefined) {
+      data.sendRestriction = ['ALLOW', 'SUSPEND', 'HOLD'].includes(input.send) ? input.send : 'ALLOW';
+    }
+    await prisma.emailAccount.updateMany({ where: { email: account.email }, data });
+    const updated = await prisma.emailAccount.findUnique({ where: { id: accountId } });
+    return this.sanitizeAccount(updated);
+  }
+
+  /**
    * Resume account synchronization.
    */
   public static async resumeSync(userId: string, accountId: string) {
