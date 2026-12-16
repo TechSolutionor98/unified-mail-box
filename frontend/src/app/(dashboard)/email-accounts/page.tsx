@@ -475,9 +475,9 @@ export default function EmailAccountsPage() {
                             <button type="button" onClick={() => checkEmail(acc)} className={rowButtonClass}>
                               <ExternalLink className="w-3.5 h-3.5" /> Check Email
                             </button>
-                            <button type="button" onClick={() => setManageAccount(acc)} className={rowButtonClass}>
+                            <Link href={`/email-accounts/manage?accountId=${acc.id}`} className={rowButtonClass}>
                               <Wrench className="w-3.5 h-3.5" /> Manage
-                            </button>
+                            </Link>
                             <button type="button" onClick={() => setConnectAccount(acc)} className={rowButtonClass}>
                               <Smartphone className="w-3.5 h-3.5" /> Connect Devices
                             </button>

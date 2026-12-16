@@ -1898,18 +1898,9 @@ export default function InboxPage() {
                                           </button>
                                         )}
                                         {acc.status === 'ACTIVE' && acc.serverConfig?.provider === 'HOSTINGER' && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenMailboxMenu(null);
-                                              setManageTab('password');
-                                              setManageAccount(acc);
-                                            }}
-                                            className={rowButtonClass}
-                                            title="Password, aliases, forwarders, auto-reply"
-                                          >
+                                          <Link href={`/email-accounts/manage?accountId=${acc.id}`} className="w-3.5 h-3.5">
                                             <Wrench className="w-3.5 h-3.5" /> Manage
-                                          </button>
+                                          </Link>
                                         )}
                                         <button
                                           type="button"
