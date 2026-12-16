@@ -27,6 +27,14 @@ interface AccountSummary {
   storageQuotaBytes?: string | number | null;
 }
 
+interface DomainSearchResult {
+  domain: string;
+  available: boolean;
+  premium: boolean;
+  price: number | null;
+  currency: string | null;
+}
+
 interface QuotaSummary {
   totalBytes: string;
   usedBytes: string;
@@ -112,6 +120,12 @@ export default function DashboardPage() {
   const [domainSearchInput, setDomainSearchInput] = useState('');
   const [isClaimOpen, setIsClaimOpen] = useState(false);
   const [isDnsOpen, setIsDnsOpen] = useState(false);
+  // Real domain search (Hostinger availability + prices, same as Domains page).
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<DomainSearchResult[] | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [buyingDomain, setBuyingDomain] = useState<string | null>(null);
+  const [buyMessage, setBuyMessage] = useState<string | null>(null);
 
   const fetchOverview = async () => {
     setLoading(true);
@@ -206,9 +220,39 @@ export default function DashboardPage() {
         : `${activeMailboxes} of ${accounts.length} running`;
   const greetingName = (user?.name || user?.email?.split('@')[0] || 'There').toUpperCase();
 
-  const handleDomainSearchSubmit = (e: React.FormEvent) => {
+  const handleDomainSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsClaimOpen(true);
+    const query = domainSearchInput.trim();
+    if (!query || searching) return;
+    setSearching(true);
+    setSearchError(null);
+    setBuyMessage(null);
+    try {
+      const res = await api.post('/accounts/domain-search', { query });
+      setSearchResults(Array.isArray(res.data?.data) ? res.data.data : []);
+    } catch (err: any) {
+      setSearchResults(null);
+      setSearchError(err?.response?.data?.error || 'Domain search failed. Please try again.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const requestBuy = async (domain: string) => {
+    if (buyingDomain) return;
+    setBuyingDomain(domain);
+    setSearchError(null);
+    try {
+      const res = await api.post('/accounts/domain-buy-request', { domain });
+      setBuyMessage(res.data?.message || `Buy request sent for ${domain}!`);
+      setSearchResults(null);
+      setDomainSearchInput('');
+      await fetchOverview();
+    } catch (err: any) {
+      setSearchError(err?.response?.data?.error || 'Could not send the buy request. Please try again.');
+    } finally {
+      setBuyingDomain(null);
+    }
   };
 
   return (
@@ -375,7 +419,7 @@ export default function DashboardPage() {
               Domain Search
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Connect a new domain for cPanel business email, or manage your existing domain DNS settings.
+              Search a new domain — availability and price come live from Hostinger. Request to buy, we confirm payment with you, then set up your mail.
             </p>
           </div>
 
@@ -386,16 +430,65 @@ export default function DashboardPage() {
                 type="text"
                 value={domainSearchInput}
                 onChange={(e) => setDomainSearchInput(e.target.value)}
-                placeholder="Enter your domain (e.g. company.com)"
+                placeholder="Type a name, e.g. mybusiness"
                 className="flex-1 bg-transparent text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none"
               />
               <button
                 type="submit"
-                className="text-xs font-extrabold text-indigo-600 dark:text-indigo-400 hover:underline px-1.5 shrink-0"
+                disabled={searching || !domainSearchInput.trim()}
+                className="text-xs font-extrabold text-indigo-600 dark:text-indigo-400 hover:underline px-1.5 shrink-0 disabled:opacity-50 inline-flex items-center gap-1"
               >
-                Connect
+                {searching ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
+                {searching ? 'Searching…' : 'Search'}
               </button>
             </div>
+
+            {buyMessage && (
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-xl px-3 py-2">{buyMessage}</p>
+            )}
+            {searchError && (
+              <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl px-3 py-2">{searchError}</p>
+            )}
+            {searchResults && (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto pr-1">
+                {searchResults.length === 0 && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 py-2">No results — try another name.</p>
+                )}
+                {searchResults.map((r) => (
+                  <div key={r.domain} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <span className="font-mono font-bold text-sm text-slate-900 dark:text-white break-all">{r.domain}</span>
+                      {r.available ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Available</span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Taken</span>
+                      )}
+                      {r.premium && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">Premium</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {r.available && r.price !== null && (
+                        <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                          {r.currency} {r.price.toFixed(2)}<span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">/year</span>
+                        </span>
+                      )}
+                      {r.available && (
+                        <button
+                          type="button"
+                          onClick={() => requestBuy(r.domain)}
+                          disabled={buyingDomain !== null}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                          {buyingDomain === r.domain ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
+                          <span>Request to buy</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <Link href="/domains" className="hover:text-indigo-500 font-semibold">
