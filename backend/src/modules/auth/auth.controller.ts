@@ -66,6 +66,20 @@ export class AuthController {
     }
   }
 
+  public static async changeEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { newEmail, password } = req.body || {};
+      const profile = await AuthService.changeEmail(req.user!.id, newEmail, password);
+      res.status(200).json({
+        success: true,
+        message: 'Login email updated. Use the new email next time you sign in.',
+        data: profile
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (req.sessionRecord?.id) {

@@ -171,6 +171,45 @@ export class AuthService {
     };
   }
 
+  /**
+   * Change the login email. Requires the current password; the new email
+   * must not belong to another account. Mailboxes/domains are untouched —
+   * only the address used to sign in changes.
+   */
+  public static async changeEmail(userId: string, newEmailRaw: string, password: string) {
+    const newEmail = String(newEmailRaw || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+      const error = new Error('Please enter a valid email address');
+      (error as any).statusCode = 400;
+      throw error;
+    }
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      const error = new Error('User not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+    if (newEmail === user.email.toLowerCase()) {
+      const error = new Error('This is already your login email');
+      (error as any).statusCode = 400;
+      throw error;
+    }
+    const isValid = await bcrypt.compare(password || '', user.passwordHash);
+    if (!isValid) {
+      const error = new Error('Incorrect password');
+      (error as any).statusCode = 401;
+      throw error;
+    }
+    const existing = await prisma.user.findUnique({ where: { email: newEmail } });
+    if (existing) {
+      const error = new Error('This email is already used by another account');
+      (error as any).statusCode = 409;
+      throw error;
+    }
+    const updated = await prisma.user.update({ where: { id: userId }, data: { email: newEmail } });
+    return this.sanitizeUser(updated);
+  }
+
   public static async reauthenticate(userId: string, password: string): Promise<string> {
     const user = await prisma.user.findUnique({
       where: { id: userId }

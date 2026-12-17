@@ -9,6 +9,7 @@ router.post('/login', AuthController.login);
 router.post('/webmail/login', AuthController.webmailLogin);
 router.get('/me', authenticate, AuthController.getMe);
 router.post('/reauth', authenticate, AuthController.reauthenticate);
+router.post('/change-email', authenticate, AuthController.changeEmail);
 router.post('/logout', authenticate, AuthController.logout);
 
 export const authRoutes = router;
