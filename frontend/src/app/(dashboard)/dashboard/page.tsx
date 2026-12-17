@@ -209,7 +209,6 @@ export default function DashboardPage() {
 
   const activeMailboxes = accounts.filter((a) => a.status === 'ACTIVE').length;
   const mailboxesPct = accounts.length > 0 ? Math.round((activeMailboxes / accounts.length) * 100) : 0;
-  const maxAccounts = user?.maxAccounts || 0;
 
   const mailServicePct = mailboxesPct;
   const mailServiceLabel =
@@ -396,11 +395,7 @@ export default function DashboardPage() {
             <MetricRing
               value={mailboxesPct}
               label="Mailboxes"
-              sublabel={
-                maxAccounts > 0
-                  ? `${activeMailboxes} active of ${accounts.length} • limit ${maxAccounts}`
-                  : `${activeMailboxes} active of ${accounts.length}`
-              }
+              sublabel={`${activeMailboxes} active of ${accounts.length} • 100 per domain`}
               loading={loading}
             />
             <MetricRing

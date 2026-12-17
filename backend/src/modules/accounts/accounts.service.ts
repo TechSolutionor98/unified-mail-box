@@ -25,6 +25,26 @@ const PUBLIC_EMAIL_DOMAINS = new Set([
 import type { ConnectImapSmtpInput } from '../../types';
 
 export class AccountsService {
+  /** No overall mailbox limit — maximum 100 mailboxes on a single domain. */
+  public static readonly MAX_MAILBOXES_PER_DOMAIN = 100;
+
+  private static async assertDomainMailboxLimit(email: string): Promise<void> {
+    const domain = email.toLowerCase().split('@')[1] || '';
+    if (!domain) return;
+    const rows = await prisma.emailAccount.findMany({
+      where: { email: { endsWith: `@${domain}` } },
+      select: { email: true },
+      distinct: ['email']
+    });
+    if (rows.length >= AccountsService.MAX_MAILBOXES_PER_DOMAIN) {
+      const error = new Error(
+        `Mailbox limit reached for ${domain}. Maximum ${AccountsService.MAX_MAILBOXES_PER_DOMAIN} mailboxes per domain.`
+      );
+      (error as any).statusCode = 403;
+      throw error;
+    }
+  }
+
   /**
    * Auto-detect provider settings based on email domain and DNS MX inspection.
    */
@@ -104,11 +124,7 @@ export class AccountsService {
       throw error;
     }
 
-    if (user._count.emailAccounts >= user.maxAccounts) {
-      const error = new Error(`Account connection limit reached. Maximum allowed: ${user.maxAccounts}`);
-      (error as any).statusCode = 403;
-      throw error;
-    }
+    await this.assertDomainMailboxLimit(populated.email);
 
     // 2. Check for duplicate account
     const existing = await prisma.emailAccount.findUnique({
@@ -235,10 +251,8 @@ export class AccountsService {
       }
     });
 
-    if (!existing && user._count.emailAccounts >= user.maxAccounts) {
-      const error = new Error(`Account connection limit reached. Maximum allowed: ${user.maxAccounts}`);
-      (error as any).statusCode = 403;
-      throw error;
+    if (!existing) {
+      await this.assertDomainMailboxLimit(data.email);
     }
 
     const credentialsPayload = {
@@ -637,6 +651,10 @@ export class AccountsService {
         error.statusCode = 400;
         throw error;
       }
+    }
+
+    if (!existing) {
+      await this.assertDomainMailboxLimit(email);
     }
 
     // Default 1 GB per mail (display/reference only; assigned quota does NOT restrict total user storage)

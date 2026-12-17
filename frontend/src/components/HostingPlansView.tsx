@@ -57,7 +57,8 @@ export function HostingPlansView({
   onAddDomain
 }: HostingPlansViewProps) {
   const [openDomain, setOpenDomain] = useState<string | null>(null);
-  const mailboxPercent = maxAccounts > 0 ? Math.min(100, Math.round((accounts.length / maxAccounts) * 100)) : 0;
+  const mailboxCapacity = Math.max(1, userDomains.length) * 100;
+  const mailboxPercent = Math.min(100, Math.round((accounts.length / mailboxCapacity) * 100));
   const domains = userDomains.length > 0 ? userDomains : [''];
 
   return (
@@ -127,7 +128,7 @@ export function HostingPlansView({
                 <div>
                   <p className="text-sm font-extrabold text-slate-900 dark:text-white">Email Accounts</p>
                   <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    {maxAccounts > 0 ? `${accounts.length} of ${maxAccounts} used` : `${accounts.length} mailboxes`}
+                    {`${accounts.length} used • 100 per domain`}
                   </p>
                 </div>
                 <Ring percent={mailboxPercent} />
