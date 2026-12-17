@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { DashboardShell } from '@/components/DashboardShell';
 import { HostingPlansView } from '@/components/HostingPlansView';
 import { ClaimFreeEmailModal } from '@/components/ClaimFreeEmailModal';
+import { useAuth } from '@/lib/auth-context';
 
 interface AccountSummary {
   id: string;
@@ -27,6 +28,7 @@ const toGB = (bytes?: string | number | null): number => {
 
 export default function HostingPlansPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   const [assignedDomains, setAssignedDomains] = useState<string[]>([]);
   const [requestedDomains, setRequestedDomains] = useState<string[]>([]);
@@ -92,6 +94,7 @@ export default function HostingPlansPage() {
         totalCapacityGB={totalCapacityGB}
         totalUsedGB={totalUsedGB}
         usedPercent={usedPercent}
+        maxAccounts={user?.maxAccounts || 0}
         onOpenCpanelEmail={(domain) => router.push(`/inbox?domain=${encodeURIComponent(domain)}`)}
         onAddDomain={() => setIsClaimOpen(true)}
       />
