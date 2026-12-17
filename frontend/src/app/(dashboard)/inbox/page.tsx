@@ -1904,7 +1904,7 @@ export default function InboxPage() {
                                           </button>
                                         )}
                                         {acc.status === 'ACTIVE' && acc.serverConfig?.provider === 'HOSTINGER' && (
-                                          <Link href={`/email-accounts/manage?accountId=${acc.id}`} className="w-3.5 h-3.5">
+                                          <Link href={`/email-accounts/manage?accountId=${acc.id}`} className={rowButtonClass}>
                                             <Wrench className="w-3.5 h-3.5" /> Manage
                                           </Link>
                                         )}
