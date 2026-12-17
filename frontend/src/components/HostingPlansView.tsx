@@ -11,6 +11,7 @@ interface HostingPlansViewProps {
   totalUsedGB: number;
   usedPercent: number;
   maxAccounts: number;
+  pendingDomains: number;
   onOpenCpanelEmail: (domain: string) => void;
   onAddDomain: () => void;
 }
@@ -51,6 +52,7 @@ export function HostingPlansView({
   totalUsedGB,
   usedPercent,
   maxAccounts,
+  pendingDomains,
   onOpenCpanelEmail,
   onAddDomain
 }: HostingPlansViewProps) {
@@ -116,9 +118,10 @@ export function HostingPlansView({
                   <p className="text-sm font-extrabold text-slate-900 dark:text-white">Websites</p>
                   <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
                     {userDomains.length} {userDomains.length === 1 ? 'domain' : 'domains'} connected
+                    {pendingDomains > 0 ? ` • ${pendingDomains} pending` : ''}
                   </p>
                 </div>
-                <Ring percent={userDomains.length > 0 ? 100 : 0} />
+                <Ring percent={userDomains.length + pendingDomains > 0 ? Math.round((userDomains.length / (userDomains.length + pendingDomains)) * 100) : 0} />
               </div>
               <div className="flex items-center justify-between gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
                 <div>

@@ -95,6 +95,7 @@ export default function HostingPlansPage() {
         totalUsedGB={totalUsedGB}
         usedPercent={usedPercent}
         maxAccounts={user?.maxAccounts || 0}
+        pendingDomains={requestedDomains.filter((d) => !assignedDomains.includes(d)).length}
         onOpenCpanelEmail={(domain) => router.push(`/inbox?domain=${encodeURIComponent(domain)}`)}
         onAddDomain={() => setIsClaimOpen(true)}
       />
