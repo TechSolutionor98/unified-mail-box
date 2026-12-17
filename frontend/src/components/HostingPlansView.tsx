@@ -16,7 +16,7 @@ interface HostingPlansViewProps {
   onAddDomain: () => void;
 }
 
-function Ring({ percent }: { percent: number }) {
+function Ring({ percent, label }: { percent: number; label?: string }) {
   const clamped = Math.max(0, Math.min(100, percent));
   const radius = 26;
   const circumference = 2 * Math.PI * radius;
@@ -31,7 +31,7 @@ function Ring({ percent }: { percent: number }) {
           className={`transition-all duration-500 ${clamped >= 90 ? 'text-rose-500' : clamped >= 70 ? 'text-amber-500' : 'text-blue-600 dark:text-blue-400'}`}
         />
       </svg>
-      <span className="absolute text-xs font-extrabold text-slate-900 dark:text-white">{clamped}%</span>
+      <span className="absolute text-xs font-extrabold text-slate-900 dark:text-white">{label ?? `${clamped}%`}</span>
     </div>
   );
 }
@@ -115,13 +115,13 @@ export function HostingPlansView({
               </div>
               <div className="flex items-center justify-between gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
                 <div>
-                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">Websites</p>
+                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">Domains</p>
                   <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    {userDomains.length} {userDomains.length === 1 ? 'domain' : 'domains'} connected
+                    {userDomains.length} {userDomains.length === 1 ? 'domain' : 'domains'} on your plan
                     {pendingDomains > 0 ? ` • ${pendingDomains} pending` : ''}
                   </p>
                 </div>
-                <Ring percent={userDomains.length + pendingDomains > 0 ? Math.round((userDomains.length / (userDomains.length + pendingDomains)) * 100) : 0} />
+                <Ring percent={0} label={String(userDomains.length)} />
               </div>
               <div className="flex items-center justify-between gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
                 <div>
