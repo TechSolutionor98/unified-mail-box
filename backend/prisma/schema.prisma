@@ -89,6 +89,7 @@ model User {
   impersonationsTarget ImpersonationSession[] @relation("TargetImpersonation")
   domainAssignments    DomainAssignment[]
   domainRequests       DomainRequest[]
+  userPackages         UserPackage[]
 
   @@index([role, status])
   @@index([parentId])
@@ -365,4 +366,50 @@ model ImpersonationSession {
 
   @@index([adminId])
   @@index([targetUserId])
+}
+
+// ---- Super Admin: Packages / Subscriptions / Coupons ----
+// A package is a storage plan the admin defines and assigns to a user;
+// assigning sets the user's storageQuotaBytes. Price is a record only —
+// there is no payment gateway, payment is handled manually by the admin.
+model Package {
+  id            String        @id @default(uuid())
+  name          String
+  storageGB     Int
+  price         Float         @default(0)
+  currency      String        @default("USD")
+  durationDays  Int           @default(30)
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  subscriptions UserPackage[]
+}
+
+model UserPackage {
+  id              String    @id @default(uuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  packageId       String
+  package         Package   @relation(fields: [packageId], references: [id])
+  couponCode      String?
+  discountPercent Int?
+  startedAt       DateTime  @default(now())
+  expiresAt       DateTime?
+  status          String    @default("ACTIVE") // ACTIVE, EXPIRED, CANCELLED
+  createdAt       DateTime  @default(now())
+
+  @@index([userId, status])
+  @@index([packageId])
+}
+
+model Coupon {
+  id              String    @id @default(uuid())
+  code            String    @unique
+  discountPercent Int
+  maxUses         Int?
+  usedCount       Int       @default(0)
+  expiresAt       DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 }

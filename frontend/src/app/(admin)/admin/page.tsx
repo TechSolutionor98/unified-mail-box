@@ -31,12 +31,22 @@ import {
   Menu,
   X,
   UserPlus,
-  KeyRound
+  KeyRound,
+  UsersRound,
+  Package as PackageIcon,
+  Ban
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
 import { AdminDomainRequests } from '@/components/AdminDomainRequests';
 import { AssignDomainsModal, type CachedHostingerDomain } from '@/components/AssignDomainsModal';
+import {
+  PackagesSection,
+  SubscriptionsSection,
+  CouponsSection,
+  CommunicatorSection,
+  AssignPackageModal
+} from '@/components/AdminSuperSections';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 
@@ -45,10 +55,25 @@ interface UserItem {
   name?: string | null;
   email: string;
   role: string;
+  status?: string;
+  parentId?: string | null;
   storageQuotaBytes: string;
+  storageUsedBytes?: string;
+  subUsersCount?: number;
+  currentPackage?: {
+    id: string;
+    packageId: string;
+    name: string;
+    storageGB: number;
+    startedAt: string;
+    expiresAt: string | null;
+    couponCode: string | null;
+    discountPercent: number | null;
+  } | null;
   createdAt: string;
   _count: {
     emailAccounts: number;
+    subUsers?: number;
   };
   domainAssignments?: Array<{ id: string; domain: string }>;
 }
@@ -59,7 +84,7 @@ export default function AdminPage() {
   const { theme, toggleTheme } = useTheme();
 
   // Active Admin Sub-tab
-  const [activeTab, setActiveTab] = useState<'domainRequests' | 'mailboxes' | 'users' | 'system' | 'hostinger'>('domainRequests');
+  const [activeTab, setActiveTab] = useState<'domainRequests' | 'mailboxes' | 'users' | 'system' | 'hostinger' | 'subscriptions' | 'packages' | 'coupons' | 'communicator'>('domainRequests');
   const [pendingDomainRequests, setPendingDomainRequests] = useState(0);
   // Mobile sidebar drawer
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -103,6 +128,7 @@ export default function AdminPage() {
   const [syncingDomains, setSyncingDomains] = useState(false);
   const [domainsUser, setDomainsUser] = useState<UserItem | null>(null);
   const [userSearch, setUserSearch] = useState('');
+  const [packageUser, setPackageUser] = useState<UserItem | null>(null);
 
   // General Notification
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -138,7 +164,7 @@ export default function AdminPage() {
       // Deep link from the client portal (sidebar / profile dropdown):
       // /admin?tab=users opens User Management directly.
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests') {
+      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests' || tabParam === 'subscriptions' || tabParam === 'packages' || tabParam === 'coupons' || tabParam === 'communicator') {
         setActiveTab(tabParam);
       }
       fetchUsers();
@@ -363,6 +389,25 @@ export default function AdminPage() {
     }
   };
 
+  const toggleUserStatus = async (u: UserItem) => {
+    const disabling = u.status !== 'SUSPENDED';
+    if (
+      !window.confirm(
+        disabling
+          ? `Disable ${u.email}? They will be signed out and cannot sign in until you enable them again. Their mailboxes and data stay untouched.`
+          : `Enable ${u.email}? They will be able to sign in again.`
+      )
+    )
+      return;
+    try {
+      const res = await api.patch(`/admin/users/${u.id}/status`, { status: disabling ? 'SUSPENDED' : 'ACTIVE' });
+      showToast('success', res.data?.message || 'User status updated');
+      await fetchUsers();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Failed to update user status');
+    }
+  };
+
   const handleAdminLogout = async () => {
     await logout();
     router.push('/admin/login');
@@ -390,7 +435,11 @@ export default function AdminPage() {
   const tabMeta = {
     domainRequests: { title: 'Domain Requests', subtitle: 'Approve new business domains' },
     mailboxes: { title: 'Hostinger Mailboxes', subtitle: 'Synced mailboxes and domain assignments' },
-    users: { title: 'Users & Storage', subtitle: 'Storage quotas and domain assignments' },
+    users: { title: 'All Users', subtitle: 'Users, packages, storage quotas and domain assignments' },
+    subscriptions: { title: 'Package Subscription', subtitle: 'Who has which package and when it expires' },
+    packages: { title: 'Packages', subtitle: 'Storage plans you can assign to users' },
+    coupons: { title: 'Coupons', subtitle: 'Discount codes for package assignment' },
+    communicator: { title: 'Communicator', subtitle: 'Announcement email to users' },
     system: { title: 'Health & Access', subtitle: 'Role, health and audit permissions' },
     hostinger: { title: 'Hostinger Integration', subtitle: 'API token and auto-provisioning' }
   } as const;
@@ -686,6 +735,38 @@ export default function AdminPage() {
 
         {/* Main Content */}
         <main className="flex-1 w-full p-6 md:p-8 space-y-6">
+          {/* Superadmin top bar (client reference layout) */}
+          <div className="rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm px-4 py-3 overflow-x-auto">
+            <div className="flex items-center gap-5 min-w-max">
+              <span className="flex items-center gap-2 text-sm font-extrabold text-slate-500 dark:text-slate-400">
+                <UsersRound className="w-5 h-5" /> Superadmin
+              </span>
+              {(
+                [
+                  { tab: 'users', label: 'All Users' },
+                  { tab: 'subscriptions', label: 'Package Subscription' },
+                  { tab: 'packages', label: 'Packages' },
+                  { tab: 'coupons', label: 'Coupons' },
+                  { tab: 'system', label: 'Super Admin Settings' },
+                  { tab: 'communicator', label: 'Communicator' }
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.tab}
+                  type="button"
+                  onClick={() => setActiveTab(item.tab)}
+                  className={`text-sm whitespace-nowrap transition ${
+                    activeTab === item.tab
+                      ? 'font-extrabold text-slate-900 dark:text-white'
+                      : 'font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <AssignDomainsModal
             isOpen={Boolean(domainsUser)}
             onClose={() => setDomainsUser(null)}
@@ -707,19 +788,26 @@ export default function AdminPage() {
             }}
           />
 
+          <AssignPackageModal
+            user={packageUser}
+            onClose={() => setPackageUser(null)}
+            onAssigned={fetchUsers}
+            showToast={showToast}
+          />
+
           {/* Toast Alert */}
           {toast && (
             <div
-              className={`p-4 rounded-2xl border text-xs flex items-center justify-between shadow-lg ${toast.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
-                : 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-800 dark:text-red-300'
+              className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] animate-pop w-[min(92vw,560px)] p-4 rounded-2xl border text-xs flex items-center justify-between shadow-2xl ${toast.type === 'success'
+                ? 'bg-emerald-600 border-emerald-500 text-white'
+                : 'bg-rose-600 border-rose-500 text-white'
                 }`}
             >
               <div className="flex items-center gap-2.5">
-                {toast.type === 'success' ? <CheckCircle2 className="w-5 h-5 text-emerald-500" /> : <AlertTriangle className="w-5 h-5 text-red-500" />}
+                {toast.type === 'success' ? <CheckCircle2 className="w-5 h-5 text-white shrink-0" /> : <AlertTriangle className="w-5 h-5 text-white shrink-0" />}
                 <span className="font-bold">{toast.message}</span>
               </div>
-              <button onClick={() => setToast(null)} className="font-bold text-slate-400 hover:text-slate-700 dark:hover:text-white">
+              <button onClick={() => setToast(null)} className="font-bold text-white/80 hover:text-white shrink-0">
                 &times;
               </button>
             </div>
@@ -830,8 +918,9 @@ export default function AdminPage() {
                         <tr>
                           <th className="py-3 px-4">User</th>
                           <th className="py-3 px-4">Role</th>
+                          <th className="py-3 px-4">Package</th>
                           <th className="py-3 px-4">Assigned Domains</th>
-                          <th className="py-3 px-4">Total Storage Quota</th>
+                          <th className="py-3 px-4">Storage Used / Quota</th>
                           <th className="py-3 px-4">Mailboxes</th>
                           <th className="py-3 px-4">Joined</th>
                           <th className="py-3 px-4 text-right">Actions</th>
@@ -840,6 +929,8 @@ export default function AdminPage() {
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                         {filteredUsers.map((u) => {
                           const quotaGB = toGB(u.storageQuotaBytes);
+                          const usedGB = toGB(u.storageUsedBytes || '0');
+                          const usedPct = quotaGB > 0 ? Math.min(100, Math.round((usedGB / quotaGB) * 100)) : 0;
                           const userDomains = u.domainAssignments || [];
                           return (
                             <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition">
@@ -848,6 +939,27 @@ export default function AdminPage() {
                                   {u.name || 'Unnamed User'}
                                 </div>
                                 <div className="text-[11px] text-slate-400">{u.email}</div>
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border ${
+                                      u.status === 'SUSPENDED'
+                                        ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/30'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
+                                    }`}
+                                  >
+                                    {u.status === 'SUSPENDED' ? 'Disabled' : 'Active'}
+                                  </span>
+                                  {u.parentId && (
+                                    <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700">
+                                      Sub-user
+                                    </span>
+                                  )}
+                                  {(u.subUsersCount || 0) > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-500/30">
+                                      {u.subUsersCount} sub-user{(u.subUsersCount || 0) === 1 ? '' : 's'}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-3.5 px-4">
                                 <span
@@ -858,6 +970,22 @@ export default function AdminPage() {
                                 >
                                   {u.role}
                                 </span>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                {u.currentPackage ? (
+                                  <div>
+                                    <span className="font-extrabold text-slate-800 dark:text-slate-100">{u.currentPackage.name}</span>
+                                    <span className="text-slate-400"> · {u.currentPackage.storageGB} GB</span>
+                                    <div className="text-[11px] text-slate-400">
+                                      {u.currentPackage.expiresAt
+                                        ? `Expires ${new Date(u.currentPackage.expiresAt).toLocaleDateString()}`
+                                        : 'No expiry'}
+                                      {u.currentPackage.couponCode ? ` · ${u.currentPackage.couponCode}` : ''}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400 italic">No package</span>
+                                )}
                               </td>
                               <td className="py-3.5 px-4 max-w-xs">
                                 {userDomains.length === 0 ? (
@@ -899,10 +1027,16 @@ export default function AdminPage() {
                                   </div>
                                 )}
                               </td>
-                              <td className="py-3.5 px-4">
-                                <span className="font-mono font-extrabold text-indigo-600 dark:text-indigo-400 text-sm">
-                                  {quotaGB} GB
-                                </span>
+                              <td className="py-3.5 px-4 min-w-[140px]">
+                                <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                  {usedGB} / {quotaGB} GB · {usedPct}%
+                                </p>
+                                <div className="mt-1 h-1.5 w-32 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${usedPct >= 90 ? 'bg-red-500' : usedPct >= 70 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                    style={{ width: `${Math.max(usedPct, usedGB > 0 ? 2 : 0)}%` }}
+                                  />
+                                </div>
                               </td>
                               <td className="py-3.5 px-4 font-mono font-bold">
                                 {u._count?.emailAccounts || 0}
@@ -911,7 +1045,7 @@ export default function AdminPage() {
                                 {new Date(u.createdAt).toLocaleDateString()}
                               </td>
                               <td className="py-3.5 px-4 text-right">
-                                <div className="flex items-center justify-end gap-2">
+                                <div className="flex flex-wrap items-center justify-end gap-2">
                                   <button
                                     onClick={() => setDomainsUser(u)}
                                     className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 font-bold border border-purple-200 dark:border-purple-500/30 transition flex items-center gap-1.5 whitespace-nowrap"
@@ -934,6 +1068,27 @@ export default function AdminPage() {
                                   >
                                     <KeyRound className="w-3.5 h-3.5" /> Reset Password
                                   </button>
+                                  <button
+                                    onClick={() => setPackageUser(u)}
+                                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-500/30 transition flex items-center gap-1.5 whitespace-nowrap"
+                                    title={`Assign a package to ${u.email}`}
+                                  >
+                                    <PackageIcon className="w-3.5 h-3.5" /> Assign Package
+                                  </button>
+                                  {u.role !== 'SUPER_ADMIN' && u.id !== user.id && (
+                                    <button
+                                      onClick={() => toggleUserStatus(u)}
+                                      className={`px-3 py-1.5 rounded-xl font-bold border transition flex items-center gap-1.5 whitespace-nowrap ${
+                                        u.status === 'SUSPENDED'
+                                          ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                                          : 'bg-red-50 hover:bg-red-100 dark:bg-red-600/20 dark:hover:bg-red-600/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30'
+                                      }`}
+                                      title={u.status === 'SUSPENDED' ? `Enable ${u.email}` : `Disable ${u.email}`}
+                                    >
+                                      {u.status === 'SUSPENDED' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
+                                      {u.status === 'SUSPENDED' ? 'Enable' : 'Disable'}
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -945,6 +1100,20 @@ export default function AdminPage() {
                 </div>
               )}
             </div>
+          )}
+
+          {activeTab === 'subscriptions' && <SubscriptionsSection showToast={showToast} />}
+          {activeTab === 'packages' && <PackagesSection showToast={showToast} />}
+          {activeTab === 'coupons' && <CouponsSection showToast={showToast} />}
+          {activeTab === 'communicator' && (
+            <CommunicatorSection
+              showToast={showToast}
+              userCounts={{
+                all: usersList.length,
+                users: usersList.filter((u) => u.role === 'USER').length,
+                admins: usersList.filter((u) => u.role === 'SUPER_ADMIN' || u.role === 'ADMIN').length
+              }}
+            />
           )}
 
           {/* TAB 3: SYSTEM HEALTH & RBAC */}

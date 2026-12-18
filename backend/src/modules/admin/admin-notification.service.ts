@@ -489,6 +489,93 @@ export class AdminNotificationService {
     return item;
   }
 
+  /**
+   * Communicator: announcement email to users' login emails via the
+   * configured SMTP sender. Sends individually (recipients never see each
+   * other). Never fakes success: no SMTP -> error the caller surfaces.
+   */
+  public static async sendAnnouncement(params: {
+    adminId: string;
+    subject: string;
+    message: string;
+    audience: 'all' | 'users' | 'admins';
+  }): Promise<{ sent: number; failed: number; total: number; error?: string }> {
+    const roleFilter =
+      params.audience === 'admins'
+        ? { role: { in: [Role.SUPER_ADMIN, Role.ADMIN] } }
+        : params.audience === 'users'
+          ? { role: Role.USER }
+          : {};
+    const recipients = await prisma.user.findMany({
+      where: { ...roleFilter, status: 'ACTIVE' },
+      select: { email: true }
+    });
+    const emails = Array.from(
+      new Set(
+        recipients
+          .map((r) => r.email.trim().toLowerCase())
+          .filter((e) => !e.endsWith('.local') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+      )
+    );
+
+    // Record the announcement regardless of delivery outcome.
+    await prisma.announcement.create({
+      data: {
+        title: params.subject,
+        content: params.message,
+        type: 'INFO',
+        targetRole: params.audience === 'admins' ? Role.ADMIN : params.audience === 'users' ? Role.USER : null,
+        createdByUserId: params.adminId
+      }
+    });
+
+    if (emails.length === 0) {
+      return { sent: 0, failed: 0, total: 0, error: 'No active recipients with a deliverable login email for this audience.' };
+    }
+    if (env.NODE_ENV === 'test') {
+      return { sent: 0, failed: emails.length, total: emails.length, error: 'Skipped network SMTP in test environment' };
+    }
+    const smtp = await this.resolveSmtpConfig();
+    if (!smtp) {
+      return {
+        sent: 0,
+        failed: emails.length,
+        total: emails.length,
+        error: 'No SMTP sender configured yet (configure SMTP in Alerts Settings or connect an active mailbox). Announcement was saved but not emailed.'
+      };
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      auth: { user: smtp.user, pass: smtp.pass },
+      tls: { rejectUnauthorized: false },
+      connectionTimeout: 12000,
+      greetingTimeout: 12000
+    });
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    let sent = 0;
+    let failed = 0;
+    let firstError: string | undefined;
+    for (const to of emails) {
+      try {
+        await transporter.sendMail({
+          from: `"Unified Mail" <${smtp.from}>`,
+          to,
+          subject: params.subject,
+          text: params.message,
+          html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; padding: 24px;"><h2 style="margin: 0 0 10px; color: #1e293b; font-size: 18px;">${esc(params.subject)}</h2><p style="margin: 0; color: #334155; font-size: 14px; line-height: 1.6; white-space: pre-wrap;">${esc(params.message)}</p></div>`
+        });
+        sent++;
+      } catch (err: any) {
+        failed++;
+        if (!firstError) firstError = err.message || 'SMTP send failed';
+      }
+    }
+    return { sent, failed, total: emails.length, ...(failed > 0 && firstError ? { error: firstError } : {}) };
+  }
+
   public static async sendTestEmail(overrideRecipient?: string) {
     const result = await this.sendEmailAlert({
       overrideRecipient,

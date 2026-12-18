@@ -110,10 +110,26 @@ router.get(
           name: true,
           email: true,
           role: true,
+          status: true,
+          parentId: true,
           storageQuotaBytes: true,
           createdAt: true,
           _count: {
-            select: { emailAccounts: true }
+            select: { emailAccounts: true, subUsers: true }
+          },
+          emailAccounts: { select: { storageUsedBytes: true } },
+          userPackages: {
+            where: { status: 'ACTIVE' },
+            orderBy: { startedAt: 'desc' },
+            take: 1,
+            select: {
+              id: true,
+              startedAt: true,
+              expiresAt: true,
+              couponCode: true,
+              discountPercent: true,
+              package: { select: { id: true, name: true, storageGB: true } }
+            }
           },
           domainAssignments: {
             select: { id: true, domain: true },
@@ -125,10 +141,30 @@ router.get(
 
       res.status(200).json({
         success: true,
-        data: users.map((u) => ({
-          ...u,
-          storageQuotaBytes: u.storageQuotaBytes.toString()
-        }))
+        data: users.map((u) => {
+          const { emailAccounts, userPackages, ...rest } = u;
+          const current = userPackages[0] || null;
+          return {
+            ...rest,
+            storageQuotaBytes: u.storageQuotaBytes.toString(),
+            storageUsedBytes: emailAccounts
+              .reduce((sum, a) => sum + BigInt(a.storageUsedBytes || 0), BigInt(0))
+              .toString(),
+            subUsersCount: u._count.subUsers,
+            currentPackage: current
+              ? {
+                  id: current.id,
+                  packageId: current.package.id,
+                  name: current.package.name,
+                  storageGB: current.package.storageGB,
+                  startedAt: current.startedAt,
+                  expiresAt: current.expiresAt,
+                  couponCode: current.couponCode,
+                  discountPercent: current.discountPercent
+                }
+              : null
+          };
+        })
       });
     } catch (error) {
       next(error);
@@ -595,5 +631,279 @@ router.post(
     });
   }
 );
+
+
+// ---- Super Admin: Packages / Subscriptions / Coupons / Communicator ----
+
+const parsePackageInput = (body: any) => {
+  const name = String(body?.name || '').trim();
+  const storageGB = Math.floor(Number(body?.storageGB));
+  const price = Number(body?.price ?? 0);
+  const currency = String(body?.currency || 'USD').trim().toUpperCase().slice(0, 8) || 'USD';
+  const durationDays = Math.floor(Number(body?.durationDays ?? 30));
+  if (!name) return { error: 'Package name is required' };
+  if (!Number.isFinite(storageGB) || storageGB <= 0) return { error: 'Storage (GB) must be greater than 0' };
+  if (!Number.isFinite(price) || price < 0) return { error: 'Price cannot be negative' };
+  if (!Number.isFinite(durationDays) || durationDays <= 0) return { error: 'Duration (days) must be greater than 0' };
+  return { data: { name, storageGB, price, currency, durationDays, isActive: body?.isActive !== false } };
+};
+
+router.get('/packages', ...adminOnly, async (_req, res, next) => {
+  try {
+    const packages = await prisma.package.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: { _count: { select: { subscriptions: true } } }
+    });
+    res.status(200).json({ success: true, data: packages });
+  } catch (error) { next(error); }
+});
+
+router.post('/packages', ...adminOnly, async (req, res, next) => {
+  try {
+    const parsed = parsePackageInput(req.body);
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    const pkg = await prisma.package.create({ data: parsed.data! });
+    await AuditService.log({ actorId: req.user!.id, action: 'ADMIN_PACKAGE_CREATED', targetType: 'PACKAGE', targetId: pkg.id, metadata: { name: pkg.name, storageGB: pkg.storageGB }, req });
+    res.status(201).json({ success: true, message: `Package "${pkg.name}" created`, data: pkg });
+  } catch (error) { next(error); }
+});
+
+router.patch('/packages/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const existing = await prisma.package.findUnique({ where: { id: req.params.id } });
+    if (!existing) { res.status(404).json({ success: false, error: 'Package not found' }); return; }
+    // Allow activate/deactivate alone without resending every field.
+    const parsed = parsePackageInput({ ...existing, ...req.body });
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    const pkg = await prisma.package.update({ where: { id: existing.id }, data: parsed.data! });
+    res.status(200).json({ success: true, message: `Package "${pkg.name}" updated`, data: pkg });
+  } catch (error) { next(error); }
+});
+
+router.delete('/packages/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const existing = await prisma.package.findUnique({
+      where: { id: req.params.id },
+      include: { _count: { select: { subscriptions: true } } }
+    });
+    if (!existing) { res.status(404).json({ success: false, error: 'Package not found' }); return; }
+    if (existing._count.subscriptions > 0) {
+      res.status(409).json({
+        success: false,
+        error: `Cannot delete "${existing.name}": ${existing._count.subscriptions} subscription(s) use it. Deactivate it instead.`
+      });
+      return;
+    }
+    await prisma.package.delete({ where: { id: existing.id } });
+    res.status(200).json({ success: true, message: `Package "${existing.name}" deleted` });
+  } catch (error) { next(error); }
+});
+
+router.get('/subscriptions', ...adminOnly, async (_req, res, next) => {
+  try {
+    const subs = await prisma.userPackage.findMany({
+      orderBy: { startedAt: 'desc' },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        package: { select: { id: true, name: true, storageGB: true, price: true, currency: true } }
+      }
+    });
+    res.status(200).json({ success: true, data: subs });
+  } catch (error) { next(error); }
+});
+
+// Assign a package: sets the user's storage quota to the package size.
+// Coupon (optional) is validated and consumed; discount is recorded only
+// (no payment gateway — admin collects payment manually).
+router.post('/users/:id/package', ...adminOnly, async (req, res, next) => {
+  try {
+    const packageId = String(req.body?.packageId || '');
+    const couponCode = String(req.body?.couponCode || '').trim().toUpperCase();
+    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, email: true } });
+    if (!target) { res.status(404).json({ success: false, error: 'User not found' }); return; }
+    const pkg = await prisma.package.findUnique({ where: { id: packageId } });
+    if (!pkg) { res.status(404).json({ success: false, error: 'Package not found' }); return; }
+    if (!pkg.isActive) { res.status(400).json({ success: false, error: `Package "${pkg.name}" is inactive` }); return; }
+
+    let coupon: { id: string; code: string; discountPercent: number } | null = null;
+    if (couponCode) {
+      const found = await prisma.coupon.findUnique({ where: { code: couponCode } });
+      if (!found || !found.isActive) { res.status(400).json({ success: false, error: 'Coupon is not valid or inactive' }); return; }
+      if (found.expiresAt && found.expiresAt < new Date()) { res.status(400).json({ success: false, error: 'Coupon has expired' }); return; }
+      if (found.maxUses !== null && found.usedCount >= found.maxUses) { res.status(400).json({ success: false, error: 'Coupon usage limit reached' }); return; }
+      coupon = found;
+    }
+
+    const expiresAt = new Date(Date.now() + pkg.durationDays * 24 * 60 * 60 * 1000);
+    const subscription = await prisma.$transaction(async (tx) => {
+      // Previous active subscription is superseded by the new one.
+      await tx.userPackage.updateMany({
+        where: { userId: target.id, status: 'ACTIVE' },
+        data: { status: 'CANCELLED' }
+      });
+      const sub = await tx.userPackage.create({
+        data: {
+          userId: target.id,
+          packageId: pkg.id,
+          couponCode: coupon ? coupon.code : null,
+          discountPercent: coupon ? coupon.discountPercent : null,
+          expiresAt,
+          status: 'ACTIVE'
+        }
+      });
+      await tx.user.update({
+        where: { id: target.id },
+        data: { storageQuotaBytes: BigInt(pkg.storageGB) * BigInt(1024 * 1024 * 1024) }
+      });
+      if (coupon) {
+        await tx.coupon.update({ where: { id: coupon.id }, data: { usedCount: { increment: 1 } } });
+      }
+      return sub;
+    });
+
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'ADMIN_PACKAGE_ASSIGNED',
+      targetUserId: target.id,
+      targetType: 'USER',
+      targetId: target.id,
+      metadata: { email: target.email, package: pkg.name, storageGB: pkg.storageGB, couponCode: coupon?.code || null, discountPercent: coupon?.discountPercent || null },
+      req
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Package "${pkg.name}" (${pkg.storageGB} GB) assigned to ${target.email}${coupon ? ` with coupon ${coupon.code} (${coupon.discountPercent}% off)` : ''}. Storage quota updated.`,
+      data: subscription
+    });
+  } catch (error) { next(error); }
+});
+
+const parseCouponInput = (body: any) => {
+  const code = String(body?.code || '').trim().toUpperCase();
+  const discountPercent = Math.floor(Number(body?.discountPercent));
+  const maxUsesRaw = body?.maxUses;
+  const maxUses = maxUsesRaw === null || maxUsesRaw === undefined || maxUsesRaw === '' ? null : Math.floor(Number(maxUsesRaw));
+  const expiresAt = body?.expiresAt ? new Date(body.expiresAt) : null;
+  if (!code) return { error: 'Coupon code is required' };
+  if (!Number.isFinite(discountPercent) || discountPercent < 1 || discountPercent > 100) return { error: 'Discount must be between 1 and 100 percent' };
+  if (maxUses !== null && (!Number.isFinite(maxUses) || maxUses <= 0)) return { error: 'Max uses must be greater than 0, or empty for unlimited' };
+  if (expiresAt && isNaN(expiresAt.getTime())) return { error: 'Expiry date is invalid' };
+  return { data: { code, discountPercent, maxUses, expiresAt, isActive: body?.isActive !== false } };
+};
+
+router.get('/coupons', ...adminOnly, async (_req, res, next) => {
+  try {
+    const coupons = await prisma.coupon.findMany({ orderBy: { createdAt: 'desc' } });
+    res.status(200).json({ success: true, data: coupons });
+  } catch (error) { next(error); }
+});
+
+router.post('/coupons', ...adminOnly, async (req, res, next) => {
+  try {
+    const parsed = parseCouponInput(req.body);
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    const existing = await prisma.coupon.findUnique({ where: { code: parsed.data!.code } });
+    if (existing) { res.status(409).json({ success: false, error: `Coupon code ${parsed.data!.code} already exists` }); return; }
+    const coupon = await prisma.coupon.create({ data: parsed.data! });
+    res.status(201).json({ success: true, message: `Coupon ${coupon.code} created`, data: coupon });
+  } catch (error) { next(error); }
+});
+
+router.patch('/coupons/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const existing = await prisma.coupon.findUnique({ where: { id: req.params.id } });
+    if (!existing) { res.status(404).json({ success: false, error: 'Coupon not found' }); return; }
+    const parsed = parseCouponInput({ ...existing, ...req.body });
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    if (parsed.data!.code !== existing.code) {
+      const clash = await prisma.coupon.findUnique({ where: { code: parsed.data!.code } });
+      if (clash) { res.status(409).json({ success: false, error: `Coupon code ${parsed.data!.code} already exists` }); return; }
+    }
+    const coupon = await prisma.coupon.update({ where: { id: existing.id }, data: parsed.data! });
+    res.status(200).json({ success: true, message: `Coupon ${coupon.code} updated`, data: coupon });
+  } catch (error) { next(error); }
+});
+
+router.delete('/coupons/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const existing = await prisma.coupon.findUnique({ where: { id: req.params.id } });
+    if (!existing) { res.status(404).json({ success: false, error: 'Coupon not found' }); return; }
+    await prisma.coupon.delete({ where: { id: existing.id } });
+    res.status(200).json({ success: true, message: `Coupon ${existing.code} deleted` });
+  } catch (error) { next(error); }
+});
+
+// Disable / enable a user. Login already rejects SUSPENDED accounts.
+router.patch('/users/:id/status', ...adminOnly, async (req, res, next) => {
+  try {
+    const status = String(req.body?.status || '').toUpperCase();
+    if (status !== 'ACTIVE' && status !== 'SUSPENDED') {
+      res.status(400).json({ success: false, error: 'Status must be ACTIVE or SUSPENDED' });
+      return;
+    }
+    if (req.params.id === req.user!.id) {
+      res.status(400).json({ success: false, error: 'You cannot change your own account status' });
+      return;
+    }
+    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, email: true, role: true } });
+    if (!target) { res.status(404).json({ success: false, error: 'User not found' }); return; }
+    if (target.role === Role.SUPER_ADMIN) {
+      res.status(403).json({ success: false, error: 'A super admin account cannot be disabled' });
+      return;
+    }
+    await prisma.user.update({ where: { id: target.id }, data: { status: status as UserStatus } });
+    if (status === 'SUSPENDED') {
+      await prisma.session.deleteMany({ where: { userId: target.id } });
+    }
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: status === 'SUSPENDED' ? 'ADMIN_USER_DISABLED' : 'ADMIN_USER_ENABLED',
+      targetUserId: target.id,
+      targetType: 'USER',
+      targetId: target.id,
+      metadata: { email: target.email },
+      req
+    });
+    res.status(200).json({
+      success: true,
+      message: status === 'SUSPENDED' ? `${target.email} disabled — they can no longer sign in.` : `${target.email} enabled.`
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/communicator', ...adminOnly, async (req, res, next) => {
+  try {
+    const subject = String(req.body?.subject || '').trim();
+    const message = String(req.body?.message || '').trim();
+    const audience = ['all', 'users', 'admins'].includes(req.body?.audience) ? req.body.audience : 'all';
+    if (!subject || !message) {
+      res.status(400).json({ success: false, error: 'Subject and message are required' });
+      return;
+    }
+    const result = await AdminNotificationService.sendAnnouncement({
+      adminId: req.user!.id,
+      subject,
+      message,
+      audience
+    });
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'ADMIN_ANNOUNCEMENT_SENT',
+      targetType: 'ANNOUNCEMENT',
+      metadata: { subject, audience, sent: result.sent, failed: result.failed, total: result.total },
+      req
+    });
+    if (result.sent === 0) {
+      res.status(409).json({ success: false, error: result.error || 'Announcement could not be emailed', data: result });
+      return;
+    }
+    res.status(200).json({
+      success: true,
+      message: `Announcement emailed to ${result.sent} of ${result.total} recipient(s)${result.failed ? ` — ${result.failed} failed` : ''}.`,
+      data: result
+    });
+  } catch (error) { next(error); }
+});
 
 export const adminRoutes = router;

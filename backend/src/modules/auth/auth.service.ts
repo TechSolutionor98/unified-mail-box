@@ -289,6 +289,12 @@ export class AuthService {
       throw error;
     }
 
+    if (account.user.status === UserStatus.SUSPENDED || account.user.status === UserStatus.BANNED) {
+      const error = new Error('This account has been suspended. Please contact support.');
+      (error as any).statusCode = 403;
+      throw error;
+    }
+
     if ((account as any).loginSuspended) {
       const error = new Error('Login for this mailbox has been suspended by the administrator.');
       (error as any).statusCode = 403;
