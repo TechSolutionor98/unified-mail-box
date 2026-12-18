@@ -268,10 +268,12 @@ function PackageFormPage() {
       </header>
 
       <main className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">Packages</h1>
-          <span className="text-xs text-slate-500">{editId ? 'Edit package' : 'Add New package'}</span>
-          <Link href="/admin?tab=packages" className="ml-auto inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-extrabold text-slate-900 dark:text-white leading-tight">Packages</h1>
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">{editId ? 'Edit package' : 'Add New package'}</p>
+          </div>
+          <Link href="/admin?tab=packages" className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline shrink-0 mt-1">
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Packages
           </Link>
         </div>
