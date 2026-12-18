@@ -1,6 +1,7 @@
 import { prisma, Role } from '../../db';
 import { AuditService } from '../audit/audit.service';
 import { AdminHostingerService } from './admin-hostinger.service';
+import { getCurrentPackage } from './package-limits';
 
 const DOMAIN_PATTERN = /^(?=.{3,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,63}$/;
 
@@ -65,6 +66,14 @@ export class DomainAssignmentService {
     const existing = await prisma.domainAssignment.findUnique({ where: { userId_domain: { userId, domain } } });
     if (existing) throw httpError(`${domain} is already assigned to ${user.email}.`, 409);
 
+    const pkg = await getCurrentPackage(userId);
+    if (pkg && pkg.maxDomains > 0) {
+      const count = await prisma.domainAssignment.count({ where: { userId } });
+      if (count >= pkg.maxDomains) {
+        throw httpError(`Domain limit reached for ${user.email}. Their package "${pkg.name}" allows ${pkg.maxDomains} domain(s).`, 409);
+      }
+    }
+
     const row = await prisma.domainAssignment.create({
       data: { userId, domain, assignedById: adminId }
     });
@@ -101,6 +110,11 @@ export class DomainAssignmentService {
 
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
     if (!user) throw httpError('User not found', 404);
+
+    const pkg = await getCurrentPackage(userId);
+    if (pkg && pkg.maxDomains > 0 && wanted.length > pkg.maxDomains) {
+      throw httpError(`Domain limit exceeded for ${user.email}. Their package "${pkg.name}" allows ${pkg.maxDomains} domain(s), ${wanted.length} selected.`, 409);
+    }
 
     const current = await prisma.domainAssignment.findMany({ where: { userId }, select: { id: true, domain: true } });
     const currentSet = new Set(current.map((c) => c.domain));

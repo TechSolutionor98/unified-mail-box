@@ -17,18 +17,43 @@ import {
   Send
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useRouter } from 'next/navigation';
 
 export interface AdminPackage {
   id: string;
   name: string;
+  description?: string | null;
   storageGB: number;
   price: number;
   currency: string;
   durationDays: number;
+  maxDomains?: number;
+  maxSubUsers?: number;
+  mailboxesPerDomain?: number;
+  priceInterval?: string;
+  intervalCount?: number;
+  trialDays?: number;
+  sortOrder?: number;
+  isPrivate?: boolean;
+  customSubscriptionLink?: boolean;
+  oneTimeOnly?: boolean;
+  isPopular?: boolean;
+  modules?: { dnsManager?: boolean; subUsers?: boolean; forwarders?: boolean; communicator?: boolean } | null;
+  onlyForUsers?: string | null;
   isActive: boolean;
   createdAt: string;
   _count?: { subscriptions: number };
 }
+
+const intervalLabel = (p: AdminPackage) =>
+  `${p.currency} ${Number(p.price).toFixed(2)} / ${p.intervalCount ?? 1} ${(p.priceInterval || 'months').replace(/^./, (c) => c.toUpperCase())}`;
+const limitLabel = (n?: number) => (!n ? '∞' : String(n));
+const MODULE_LABELS: Array<[keyof NonNullable<AdminPackage['modules']>, string]> = [
+  ['dnsManager', 'DNS Manager'],
+  ['subUsers', 'Sub-Users'],
+  ['forwarders', 'Forwarders & Autoresponder'],
+  ['communicator', 'Communicator']
+];
 
 interface Subscription {
   id: string;
@@ -105,12 +130,9 @@ const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString() : '�
 /* ---------------- Packages ---------------- */
 
 export function PackagesSection({ showToast }: { showToast: ToastFn }) {
+  const router = useRouter();
   const [packages, setPackages] = useState<AdminPackage[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<AdminPackage | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ name: '', storageGB: '50', price: '0', currency: 'USD', durationDays: '30' });
-  const [saving, setSaving] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -128,45 +150,6 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const openCreate = () => {
-    setForm({ name: '', storageGB: '50', price: '0', currency: 'USD', durationDays: '30' });
-    setCreating(true);
-  };
-  const openEdit = (p: AdminPackage) => {
-    setForm({
-      name: p.name,
-      storageGB: String(p.storageGB),
-      price: String(p.price),
-      currency: p.currency,
-      durationDays: String(p.durationDays)
-    });
-    setEditing(p);
-  };
-
-  const save = async () => {
-    setSaving(true);
-    const payload = {
-      name: form.name.trim(),
-      storageGB: Number(form.storageGB),
-      price: Number(form.price),
-      currency: form.currency.trim() || 'USD',
-      durationDays: Number(form.durationDays)
-    };
-    try {
-      const res = editing
-        ? await api.patch(`/admin/packages/${editing.id}`, payload)
-        : await api.post('/admin/packages', payload);
-      showToast('success', res.data?.message || 'Package saved');
-      setCreating(false);
-      setEditing(null);
-      await load();
-    } catch (err: any) {
-      showToast('error', err.response?.data?.error || 'Failed to save package');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const toggleActive = async (p: AdminPackage) => {
     try {
@@ -205,8 +188,8 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
           <button type="button" onClick={load} className={ghostBtn}>
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
-          <button type="button" onClick={openCreate} className={primaryBtn}>
-            <Plus className="w-3.5 h-3.5" /> Create Package
+          <button type="button" onClick={() => router.push('/admin/packages/new')} className={primaryBtn}>
+            <Plus className="w-3.5 h-3.5" /> Add New Package
           </button>
         </div>
       </div>
@@ -215,7 +198,7 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
         <Loading text="Loading packages..." />
       ) : packages.length === 0 ? (
         <div className={`${cardClass} py-10 text-center text-xs text-slate-400`}>
-          No packages yet. Create your first package, then assign it from All Users.
+          No packages yet. Add your first package, then assign it from All Users.
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -226,6 +209,14 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
                   <p className="font-extrabold text-sm text-slate-900 dark:text-white">{p.name}</p>
                   <p className="text-[11px] text-slate-400">{p._count?.subscriptions ?? 0} subscription(s)</p>
                 </div>
+                <span className="flex flex-wrap gap-1 justify-end">
+                  {p.isPopular && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30">Popular</span>
+                  )}
+                  {p.isPrivate && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/30">Private</span>
+                  )}
+                </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
                     p.isActive
@@ -236,24 +227,61 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
                   {p.isActive ? 'Active' : 'Inactive'}
                 </span>
               </div>
+              {p.description && <p className="text-xs text-slate-500 dark:text-slate-400">{p.description}</p>}
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
                   <p className="text-sm font-extrabold text-slate-900 dark:text-white">{p.storageGB} GB</p>
                   <p className="text-[10px] font-bold text-slate-400">Storage</p>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2">
-                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    {p.currency} {Number(p.price).toFixed(2)}
-                  </p>
-                  <p className="text-[10px] font-bold text-slate-400">Price</p>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                  <p className="text-[13px] font-extrabold text-slate-900 dark:text-white">{intervalLabel(p)}</p>
+                  <p className="text-[10px] font-bold text-slate-400">Price{p.trialDays ? ` · ${p.trialDays}d trial` : ''}</p>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2">
-                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">{p.durationDays}d</p>
-                  <p className="text-[10px] font-bold text-slate-400">Duration</p>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">{limitLabel(p.maxDomains)}</p>
+                  <p className="text-[10px] font-bold text-slate-400">Domains</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">{limitLabel(p.maxSubUsers)}</p>
+                  <p className="text-[10px] font-bold text-slate-400">Sub-Users</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">{limitLabel(p.mailboxesPerDomain ?? 100)}</p>
+                  <p className="text-[10px] font-bold text-slate-400">Mailboxes / Domain</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">{p.sortOrder ?? 1}</p>
+                  <p className="text-[10px] font-bold text-slate-400">Sort Order</p>
                 </div>
               </div>
+              <div className="flex flex-wrap gap-1">
+                {MODULE_LABELS.map(([key, label]) => {
+                  const on = p.modules?.[key] !== false;
+                  return (
+                    <span
+                      key={key}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        on
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
+                          : 'bg-slate-100 text-slate-400 border-slate-200 dark:bg-slate-800 dark:border-slate-700 line-through'
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  );
+                })}
+                {p.oneTimeOnly && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/30">One time only</span>
+                )}
+                {p.customSubscriptionLink && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/30">Custom link</span>
+                )}
+              </div>
+              {p.onlyForUsers && (
+                <p className="text-[11px] text-slate-400 break-all">Only for: {p.onlyForUsers}</p>
+              )}
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => openEdit(p)} className={ghostBtn}>
+                <button type="button" onClick={() => router.push(`/admin/packages/new?id=${p.id}`)} className={ghostBtn}>
                   <Pencil className="w-3.5 h-3.5" /> Edit
                 </button>
                 <button type="button" onClick={() => toggleActive(p)} className={ghostBtn}>
@@ -273,43 +301,6 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
         </div>
       )}
 
-      {(creating || editing) && (
-        <Modal title={editing ? `Edit Package — ${editing.name}` : 'Create Package'} onClose={() => { setCreating(false); setEditing(null); }}>
-          <div className="space-y-3">
-            <div>
-              <label className={labelClass}>Package name</label>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Pro" className={inputClass} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass}>Storage (GB)</label>
-                <input type="number" min="1" value={form.storageGB} onChange={(e) => setForm({ ...form, storageGB: e.target.value })} className={inputClass} />
-              </div>
-              <div>
-                <label className={labelClass}>Duration (days)</label>
-                <input type="number" min="1" value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: e.target.value })} className={inputClass} />
-              </div>
-              <div>
-                <label className={labelClass}>Price</label>
-                <input type="number" min="0" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className={inputClass} />
-              </div>
-              <div>
-                <label className={labelClass}>Currency</label>
-                <input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} placeholder="USD" className={inputClass} />
-              </div>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <button type="button" onClick={() => { setCreating(false); setEditing(null); }} className={`${ghostBtn} flex-1 justify-center`}>
-                Cancel
-              </button>
-              <button type="button" onClick={save} disabled={saving || !form.name.trim()} className={`${primaryBtn} flex-1 justify-center`}>
-                {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
-                {editing ? 'Save Changes' : 'Create Package'}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }
@@ -873,7 +864,7 @@ export function AssignPackageModal({
               >
                 <span>
                   {selectedPkg
-                    ? `${selectedPkg.name} — ${selectedPkg.storageGB} GB · ${selectedPkg.currency} ${Number(selectedPkg.price).toFixed(2)} · ${selectedPkg.durationDays} days`
+                    ? `${selectedPkg.name} — ${selectedPkg.storageGB} GB · ${intervalLabel(selectedPkg)}${selectedPkg.trialDays ? ` · ${selectedPkg.trialDays}d trial` : ''}`
                     : 'Select a package'}
                 </span>
                 <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
@@ -896,7 +887,7 @@ export function AssignPackageModal({
                             : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        {p.name} — {p.storageGB} GB · {p.currency} {Number(p.price).toFixed(2)} · {p.durationDays} days
+                        {p.name} — {p.storageGB} GB · {intervalLabel(p)}{p.trialDays ? ` · ${p.trialDays}d trial` : ''}
                       </button>
                     ))}
                   </div>

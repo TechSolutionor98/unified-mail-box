@@ -373,16 +373,32 @@ model ImpersonationSession {
 // assigning sets the user's storageQuotaBytes. Price is a record only —
 // there is no payment gateway, payment is handled manually by the admin.
 model Package {
-  id            String        @id @default(uuid())
-  name          String
-  storageGB     Int
-  price         Float         @default(0)
-  currency      String        @default("USD")
-  durationDays  Int           @default(30)
-  isActive      Boolean       @default(true)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  subscriptions UserPackage[]
+  id                     String        @id @default(uuid())
+  name                   String
+  description            String?
+  storageGB              Int
+  price                  Float         @default(0)
+  currency               String        @default("AED")
+  durationDays           Int           @default(30)
+  // Limits: 0 = infinite (mailboxesPerDomain default 100, 0 = infinite)
+  maxDomains             Int           @default(0)
+  maxSubUsers            Int           @default(0)
+  mailboxesPerDomain     Int           @default(100)
+  // Billing interval: price is charged every intervalCount x priceInterval
+  priceInterval          String        @default("months") // days | months | years
+  intervalCount          Int           @default(1)
+  trialDays              Int           @default(0)
+  sortOrder              Int           @default(1)
+  isPrivate              Boolean       @default(false) // Superadmin only, hidden from non-admin listings
+  customSubscriptionLink Boolean       @default(false)
+  oneTimeOnly            Boolean       @default(false) // a user can take this package only once
+  isPopular              Boolean       @default(false)
+  modules                Json? // { dnsManager, subUsers, forwarders, communicator } booleans
+  onlyForUsers           String? // comma-separated login emails; empty = everyone
+  isActive               Boolean       @default(true)
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  subscriptions          UserPackage[]
 }
 
 model UserPackage {

@@ -635,23 +635,73 @@ router.post(
 
 // ---- Super Admin: Packages / Subscriptions / Coupons / Communicator ----
 
+const PACKAGE_MODULE_KEYS = ['dnsManager', 'subUsers', 'forwarders', 'communicator'] as const;
+
 const parsePackageInput = (body: any) => {
   const name = String(body?.name || '').trim();
+  const description = String(body?.description || '').trim() || null;
   const storageGB = Math.floor(Number(body?.storageGB));
   const price = Number(body?.price ?? 0);
-  const currency = String(body?.currency || 'USD').trim().toUpperCase().slice(0, 8) || 'USD';
-  const durationDays = Math.floor(Number(body?.durationDays ?? 30));
+  const currency = String(body?.currency || 'AED').trim().toUpperCase().slice(0, 8) || 'AED';
+  const priceInterval = ['days', 'months', 'years'].includes(String(body?.priceInterval || '').toLowerCase())
+    ? String(body.priceInterval).toLowerCase()
+    : 'months';
+  const intervalCount = Math.floor(Number(body?.intervalCount ?? 1));
+  const trialDays = Math.floor(Number(body?.trialDays ?? 0));
+  const sortOrder = Math.floor(Number(body?.sortOrder ?? 1));
+  const maxDomains = Math.floor(Number(body?.maxDomains ?? 0));
+  const maxSubUsers = Math.floor(Number(body?.maxSubUsers ?? 0));
+  const mailboxesPerDomain = Math.floor(Number(body?.mailboxesPerDomain ?? 100));
+  const onlyForUsers = String(body?.onlyForUsers || '')
+    .split(',')
+    .map((e: string) => e.trim().toLowerCase())
+    .filter(Boolean)
+    .join(', ') || null;
+  const rawModules = body?.modules && typeof body.modules === 'object' ? body.modules : {};
+  const modules: Record<string, boolean> = {};
+  for (const key of PACKAGE_MODULE_KEYS) modules[key] = rawModules[key] !== false;
+  // durationDays kept in sync for older displays: interval length in days.
+  const durationDays =
+    priceInterval === 'years' ? intervalCount * 365 : priceInterval === 'months' ? intervalCount * 30 : intervalCount;
   if (!name) return { error: 'Package name is required' };
   if (!Number.isFinite(storageGB) || storageGB <= 0) return { error: 'Storage (GB) must be greater than 0' };
   if (!Number.isFinite(price) || price < 0) return { error: 'Price cannot be negative' };
-  if (!Number.isFinite(durationDays) || durationDays <= 0) return { error: 'Duration (days) must be greater than 0' };
-  return { data: { name, storageGB, price, currency, durationDays, isActive: body?.isActive !== false } };
+  if (!Number.isFinite(intervalCount) || intervalCount <= 0) return { error: 'Interval must be greater than 0' };
+  if (!Number.isFinite(trialDays) || trialDays < 0) return { error: 'Trial days cannot be negative' };
+  if (!Number.isFinite(sortOrder) || sortOrder < 0) return { error: 'Sort order cannot be negative' };
+  if (!Number.isFinite(maxDomains) || maxDomains < 0) return { error: 'Number of domains cannot be negative (0 = infinite)' };
+  if (!Number.isFinite(maxSubUsers) || maxSubUsers < 0) return { error: 'Number of sub-users cannot be negative (0 = infinite)' };
+  if (!Number.isFinite(mailboxesPerDomain) || mailboxesPerDomain < 0) return { error: 'Mailboxes per domain cannot be negative (0 = infinite)' };
+  return {
+    data: {
+      name,
+      description,
+      storageGB,
+      price,
+      currency,
+      durationDays,
+      maxDomains,
+      maxSubUsers,
+      mailboxesPerDomain,
+      priceInterval,
+      intervalCount,
+      trialDays,
+      sortOrder,
+      isPrivate: body?.isPrivate === true,
+      customSubscriptionLink: body?.customSubscriptionLink === true,
+      oneTimeOnly: body?.oneTimeOnly === true,
+      isPopular: body?.isPopular === true,
+      modules,
+      onlyForUsers,
+      isActive: body?.isActive !== false
+    }
+  };
 };
 
 router.get('/packages', ...adminOnly, async (_req, res, next) => {
   try {
     const packages = await prisma.package.findMany({
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: { _count: { select: { subscriptions: true } } }
     });
     res.status(200).json({ success: true, data: packages });
@@ -724,6 +774,20 @@ router.post('/users/:id/package', ...adminOnly, async (req, res, next) => {
     const pkg = await prisma.package.findUnique({ where: { id: packageId } });
     if (!pkg) { res.status(404).json({ success: false, error: 'Package not found' }); return; }
     if (!pkg.isActive) { res.status(400).json({ success: false, error: `Package "${pkg.name}" is inactive` }); return; }
+    if (pkg.onlyForUsers) {
+      const allowed = pkg.onlyForUsers.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+      if (allowed.length && !allowed.includes(target.email.toLowerCase())) {
+        res.status(409).json({ success: false, error: `Package "${pkg.name}" is only for specific users and ${target.email} is not one of them.` });
+        return;
+      }
+    }
+    if (pkg.oneTimeOnly) {
+      const previous = await prisma.userPackage.findFirst({ where: { userId: target.id, packageId: pkg.id } });
+      if (previous) {
+        res.status(409).json({ success: false, error: `Package "${pkg.name}" is a one-time only subscription and ${target.email} has already taken it.` });
+        return;
+      }
+    }
 
     let coupon: { id: string; code: string; discountPercent: number } | null = null;
     if (couponCode) {
@@ -734,7 +798,11 @@ router.post('/users/:id/package', ...adminOnly, async (req, res, next) => {
       coupon = found;
     }
 
-    const expiresAt = new Date(Date.now() + pkg.durationDays * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date();
+    if (pkg.priceInterval === 'years') expiresAt.setFullYear(expiresAt.getFullYear() + pkg.intervalCount);
+    else if (pkg.priceInterval === 'months') expiresAt.setMonth(expiresAt.getMonth() + pkg.intervalCount);
+    else expiresAt.setDate(expiresAt.getDate() + pkg.intervalCount);
+    if (pkg.trialDays > 0) expiresAt.setDate(expiresAt.getDate() + pkg.trialDays);
     const subscription = await prisma.$transaction(async (tx) => {
       // Previous active subscription is superseded by the new one.
       await tx.userPackage.updateMany({
