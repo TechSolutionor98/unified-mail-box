@@ -13,6 +13,13 @@ describe('CryptoVault (AES-256-GCM)', () => {
     assert.equal(vault.decrypt<string>(encrypted), secret);
   });
 
+
+
+
+
+
+
+  
   it('should encrypt and decrypt complex JSON credential objects', () => {
     const credentials = {
       host: 'imap.gmail.com',
