@@ -376,7 +376,7 @@ model Package {
   id                     String        @id @default(uuid())
   name                   String
   description            String?
-  storageGB              Int
+  storageGB              Float
   price                  Float         @default(0)
   currency               String        @default("AED")
   durationDays           Int           @default(30)

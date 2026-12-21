@@ -160,10 +160,10 @@ export default function InboxPage() {
   const [folderCounts, setFolderCounts] = useState<Record<string, { total: number; unread: number }>>({});
   const [loadingAccounts, setLoadingAccounts] = useState(true);
 
-  // Per-mailbox Quota Inline Editing (MB / GB / TB + custom numeric input)
+  // Per-mailbox Quota Inline Editing (KB / MB / GB / TB + custom numeric input)
   const [editingMailboxId, setEditingMailboxId] = useState<string | null>(null);
   const [newQuotaValue, setNewQuotaValue] = useState<string>('1');
-  const [newQuotaUnit, setNewQuotaUnit] = useState<'MB' | 'GB' | 'TB'>('GB');
+  const [newQuotaUnit, setNewQuotaUnit] = useState<'KB' | 'MB' | 'GB' | 'TB'>('GB');
   const [savingQuota, setSavingQuota] = useState(false);
 
   // Webmail Inbox State
@@ -698,7 +698,9 @@ export default function InboxPage() {
     }
 
     const multiplier =
-      newQuotaUnit === 'MB'
+      newQuotaUnit === 'KB'
+        ? 1024
+        : newQuotaUnit === 'MB'
         ? 1024 * 1024
         : newQuotaUnit === 'TB'
         ? 1024 * 1024 * 1024 * 1024
@@ -2056,7 +2058,7 @@ export default function InboxPage() {
                                               className="flex-1 bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 shadow-xs"
                                             />
                                             <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] p-1 gap-1 shrink-0">
-                                              {(['MB', 'GB', 'TB'] as const).map((unit) => (
+                                              {(['KB', 'MB', 'GB', 'TB'] as const).map((unit) => (
                                                 <button
                                                   key={unit}
                                                   type="button"

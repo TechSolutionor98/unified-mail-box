@@ -24,6 +24,7 @@ import {
   Globe
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { StorageInput, formatStorage } from '@/components/StorageInput';
 
 interface ConnectAccountModalProps {
   isOpen: boolean;
@@ -61,7 +62,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [copiedPassword, setCopiedPassword] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [storageGB, setStorageGB] = useState<number>(1);
+  const [storageBytesInput, setStorageBytesInput] = useState<number>(1024 * 1024 * 1024);
   const [displayName, setDisplayName] = useState('');
 
   // Tab 2: Connect Existing Email State
@@ -69,7 +70,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
   const [existingPassword, setExistingPassword] = useState('');
   const [showExistingPassword, setShowExistingPassword] = useState(false);
   const [existingDisplayName, setExistingDisplayName] = useState('');
-  const [existingStorageGB, setExistingStorageGB] = useState<number>(1);
+  const [existingStorageBytes, setExistingStorageBytes] = useState<number>(1024 * 1024 * 1024);
 
   // Advanced IMAP/SMTP Customization for Tab 2
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
@@ -273,7 +274,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
     setSubmitting(true);
 
     try {
-      const storageBytes = Math.round(storageGB * 1024 * 1024 * 1024);
+      const storageBytes = Math.max(1024, Math.round(storageBytesInput));
       const notes = [
         'Provider: Business Cloud Mail',
         recoveryEmail ? `Recovery: ${recoveryEmail.trim()}` : null
@@ -326,7 +327,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
         email: emailClean,
         imapPassword: existingPassword,
         displayName: existingDisplayName.trim() || emailClean.split('@')[0],
-        storageQuotaBytes: Math.round(existingStorageGB * 1024 * 1024 * 1024)
+        storageQuotaBytes: Math.max(1024, Math.round(existingStorageBytes))
       };
 
       if (showAdvancedSettings && customImapHost.trim()) {
@@ -359,7 +360,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
             email: emailClean,
             password: existingPassword,
             displayName: existingDisplayName.trim() || emailClean.split('@')[0],
-            storageQuotaBytes: Math.round(existingStorageGB * 1024 * 1024 * 1024)
+            storageQuotaBytes: Math.max(1024, Math.round(existingStorageBytes))
           });
 
           if (res.data?.success) {
@@ -371,7 +372,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
             onAccountConnected();
             return;
           }
-        } catch { }
+        } catch {}
       }
 
       if (emailClean.includes('gmail.com')) {
@@ -392,7 +393,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
     setUsername('');
     setPassword('');
     setRecoveryEmail('');
-    setStorageGB(1);
+    setStorageBytesInput(1024 * 1024 * 1024);
     setDisplayName('');
     setExistingEmail('');
     setExistingPassword('');
@@ -460,10 +461,11 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                 setActiveTab('create_business');
                 setError(null);
               }}
-              className={`pb-3 px-3 text-xs font-extrabold transition-all border-b-2 flex items-center gap-2 ${activeTab === 'create_business'
-                ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
+              className={`pb-3 px-3 text-xs font-extrabold transition-all border-b-2 flex items-center gap-2 ${
+                activeTab === 'create_business'
+                  ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              }`}
             >
               <Globe className="w-4 h-4" />
               <span>Create Business Email</span>
@@ -475,10 +477,11 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                 setActiveTab('connect_existing');
                 setError(null);
               }}
-              className={`pb-3 px-3 text-xs font-extrabold transition-all border-b-2 flex items-center gap-2 ${activeTab === 'connect_existing'
-                ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
+              className={`pb-3 px-3 text-xs font-extrabold transition-all border-b-2 flex items-center gap-2 ${
+                activeTab === 'connect_existing'
+                  ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              }`}
             >
               <PlusCircle className="w-4 h-4" />
               <span>Connect Existing Email (Gmail / Any)</span>
@@ -808,20 +811,12 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                     Mailbox Storage Quota
                   </span>
                   <span className="font-extrabold font-mono text-indigo-600 dark:text-indigo-400">
-                    {storageGB} GB
+                    {formatStorage(storageBytesInput)}
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={Math.max(1, Math.floor(remainingFreeGB + storageGB))}
-                  step={1}
-                  value={storageGB}
-                  onChange={(e) => setStorageGB(Number(e.target.value))}
-                  className="w-full accent-indigo-600 cursor-pointer"
-                />
+                <StorageInput valueBytes={storageBytesInput} onChangeBytes={setStorageBytesInput} />
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>1 GB Standard</span>
+                  <span>KB / MB / GB / TB</span>
                   <span>Available from account: {remainingFreeGB} GB</span>
                 </div>
               </div>
@@ -936,7 +931,7 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                   type="text"
                   value={existingDisplayName}
                   onChange={(e) => setExistingDisplayName(e.target.value)}
-                  placeholder="e.g. John Doe or Support Team"
+                  placeholder="e.g. Salman Waris or Support Team"
                   className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm font-medium"
                 />
               </div>
@@ -949,18 +944,10 @@ export const ConnectAccountModal: React.FC<ConnectAccountModalProps> = ({
                     Mailbox Storage Allocation
                   </span>
                   <span className="font-extrabold font-mono text-indigo-600 dark:text-indigo-400">
-                    {existingStorageGB} GB
+                    {formatStorage(existingStorageBytes)}
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={100}
-                  step={1}
-                  value={existingStorageGB}
-                  onChange={(e) => setExistingStorageGB(Number(e.target.value))}
-                  className="w-full accent-indigo-600 cursor-pointer"
-                />
+                <StorageInput valueBytes={existingStorageBytes} onChangeBytes={setExistingStorageBytes} />
               </div>
 
               {/* Advanced Server Settings Toggle */}

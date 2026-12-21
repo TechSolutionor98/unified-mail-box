@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ChevronDown, RefreshCw, UsersRound } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { StorageInput } from '@/components/StorageInput';
 
 const inputClass =
   'w-full bg-white dark:bg-[#070b14] border border-slate-300 dark:border-slate-700 rounded-md px-3 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500';
@@ -298,8 +299,12 @@ function PackageFormPage() {
                   <p className={hintClass}>0 = infinite</p>
                 </div>
                 <div>
-                  <label className={labelClass}>Storage (GB):</label>
-                  <input type="number" min="1" value={form.storageGB} onChange={(e) => set({ storageGB: e.target.value })} className={inputClass} />
+                  <label className={labelClass}>Storage:</label>
+                  <StorageInput
+                    valueBytes={Math.round((Number(form.storageGB) || 0) * 1024 * 1024 * 1024)}
+                    onChangeBytes={(bytes) => set({ storageGB: String(bytes / (1024 * 1024 * 1024)) })}
+                    inputClassName={inputClass}
+                  />
                 </div>
                 <div className="flex items-center gap-3">
                   <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 shrink-0">Price Interval:</label>

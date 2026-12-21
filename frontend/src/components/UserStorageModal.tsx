@@ -14,6 +14,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { StorageInput, formatStorage } from '@/components/StorageInput';
 
 interface UserQuotaInfo {
   totalBytes: string;
@@ -49,7 +50,7 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
   const [quotaInfo, setQuotaInfo] = useState<UserQuotaInfo | null>(null);
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [newQuotaGB, setNewQuotaGB] = useState<number>(1);
+  const [newQuotaBytesInput, setNewQuotaBytesInput] = useState<number>(1024 * 1024 * 1024);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -103,7 +104,7 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
 
   const handleStartEdit = (acc: AccountItem) => {
     setEditingId(acc.id);
-    setNewQuotaGB(Math.max(1, Math.round(toGB(acc.storageQuotaBytes))));
+    setNewQuotaBytesInput(Math.max(1024, Number(acc.storageQuotaBytes || 0)));
     setFeedback(null);
   };
 
@@ -111,7 +112,7 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
     try {
       setSaving(true);
       setFeedback(null);
-      const newQuotaBytes = Math.round(newQuotaGB * 1024 * 1024 * 1024);
+      const newQuotaBytes = Math.max(1024, Math.round(newQuotaBytesInput));
 
       const res = await api.patch(`/accounts/${accountId}/quota`, {
         storageQuotaBytes: newQuotaBytes
@@ -120,7 +121,7 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
       if (res.data?.success) {
         setFeedback({
           type: 'success',
-          message: `Storage quota updated to ${newQuotaGB} GB!`
+          message: `Storage quota updated to ${formatStorage(newQuotaBytes)}!`
         });
         setEditingId(null);
         await loadStorageData();
@@ -309,22 +310,14 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                                   Adjust Mailbox Quota:
                                 </span>
                                 <span className="font-extrabold text-indigo-600 dark:text-indigo-400 font-mono text-sm">
-                                  {newQuotaGB} GB
+                                  {formatStorage(newQuotaBytesInput)}
                                 </span>
                               </div>
 
-                              <input
-                                type="range"
-                                min={1}
-                                max={Math.max(1, Math.floor(maxAllowedForThis))}
-                                step={1}
-                                value={newQuotaGB}
-                                onChange={(e) => setNewQuotaGB(Number(e.target.value))}
-                                className="w-full accent-indigo-600 cursor-pointer"
-                              />
+                              <StorageInput valueBytes={newQuotaBytesInput} onChangeBytes={setNewQuotaBytesInput} />
 
                               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                <span>Min: 1 GB</span>
+                                <span>KB / MB / GB / TB</span>
                                 <span>Max Available: {Math.floor(maxAllowedForThis)} GB</span>
                               </div>
 

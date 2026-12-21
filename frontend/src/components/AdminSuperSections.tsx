@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useRouter } from 'next/navigation';
+import { formatStorage } from '@/components/StorageInput';
 
 export interface AdminPackage {
   id: string;
@@ -230,7 +231,7 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
               {p.description && <p className="text-xs text-slate-500 dark:text-slate-400">{p.description}</p>}
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
-                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">{p.storageGB} GB</p>
+                  <p className="text-sm font-extrabold text-slate-900 dark:text-white">{formatStorage(p.storageGB * 1024 * 1024 * 1024)}</p>
                   <p className="text-[10px] font-bold text-slate-400">Storage</p>
                 </div>
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
@@ -394,7 +395,7 @@ export function SubscriptionsSection({ showToast }: { showToast: ToastFn }) {
                       </td>
                       <td className="py-3.5 px-4">
                         <span className="font-bold text-slate-800 dark:text-slate-100">{s.package.name}</span>
-                        <span className="text-slate-400"> · {s.package.storageGB} GB · {s.package.currency} {Number(s.package.price).toFixed(2)}</span>
+                        <span className="text-slate-400"> · {formatStorage(s.package.storageGB * 1024 * 1024 * 1024)} · {s.package.currency} {Number(s.package.price).toFixed(2)}</span>
                       </td>
                       <td className="py-3.5 px-4">
                         {s.couponCode ? (
@@ -864,7 +865,7 @@ export function AssignPackageModal({
               >
                 <span>
                   {selectedPkg
-                    ? `${selectedPkg.name} — ${selectedPkg.storageGB} GB · ${intervalLabel(selectedPkg)}${selectedPkg.trialDays ? ` · ${selectedPkg.trialDays}d trial` : ''}`
+                    ? `${selectedPkg.name} — ${formatStorage(selectedPkg.storageGB * 1024 * 1024 * 1024)} · ${intervalLabel(selectedPkg)}${selectedPkg.trialDays ? ` · ${selectedPkg.trialDays}d trial` : ''}`
                     : 'Select a package'}
                 </span>
                 <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
@@ -887,7 +888,7 @@ export function AssignPackageModal({
                             : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        {p.name} — {p.storageGB} GB · {intervalLabel(p)}{p.trialDays ? ` · ${p.trialDays}d trial` : ''}
+                        {p.name} — {formatStorage(p.storageGB * 1024 * 1024 * 1024)} · {intervalLabel(p)}{p.trialDays ? ` · ${p.trialDays}d trial` : ''}
                       </button>
                     ))}
                   </div>

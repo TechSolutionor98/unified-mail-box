@@ -640,7 +640,7 @@ const PACKAGE_MODULE_KEYS = ['dnsManager', 'subUsers', 'forwarders', 'communicat
 const parsePackageInput = (body: any) => {
   const name = String(body?.name || '').trim();
   const description = String(body?.description || '').trim() || null;
-  const storageGB = Math.floor(Number(body?.storageGB));
+  const storageGB = Number(body?.storageGB);
   const price = Number(body?.price ?? 0);
   const currency = String(body?.currency || 'AED').trim().toUpperCase().slice(0, 8) || 'AED';
   const priceInterval = ['days', 'months', 'years'].includes(String(body?.priceInterval || '').toLowerCase())
@@ -664,7 +664,7 @@ const parsePackageInput = (body: any) => {
   const durationDays =
     priceInterval === 'years' ? intervalCount * 365 : priceInterval === 'months' ? intervalCount * 30 : intervalCount;
   if (!name) return { error: 'Package name is required' };
-  if (!Number.isFinite(storageGB) || storageGB <= 0) return { error: 'Storage (GB) must be greater than 0' };
+  if (!Number.isFinite(storageGB) || storageGB * 1024 * 1024 * 1024 < 1024) return { error: 'Storage must be at least 1 KB' };
   if (!Number.isFinite(price) || price < 0) return { error: 'Price cannot be negative' };
   if (!Number.isFinite(intervalCount) || intervalCount <= 0) return { error: 'Interval must be greater than 0' };
   if (!Number.isFinite(trialDays) || trialDays < 0) return { error: 'Trial days cannot be negative' };
@@ -821,7 +821,7 @@ router.post('/users/:id/package', ...adminOnly, async (req, res, next) => {
       });
       await tx.user.update({
         where: { id: target.id },
-        data: { storageQuotaBytes: BigInt(pkg.storageGB) * BigInt(1024 * 1024 * 1024) }
+        data: { storageQuotaBytes: BigInt(Math.round(pkg.storageGB * 1024 * 1024 * 1024)) }
       });
       if (coupon) {
         await tx.coupon.update({ where: { id: coupon.id }, data: { usedCount: { increment: 1 } } });

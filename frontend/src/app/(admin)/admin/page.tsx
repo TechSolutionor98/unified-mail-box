@@ -49,6 +49,7 @@ import {
 } from '@/components/AdminSuperSections';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
+import { StorageInput, formatStorage } from '@/components/StorageInput';
 
 interface UserItem {
   id: string;
@@ -104,7 +105,7 @@ export default function AdminPage() {
   const [usersList, setUsersList] = useState<UserItem[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
-  const [newUserStorageGB, setNewUserStorageGB] = useState(10);
+  const [newUserStorageBytes, setNewUserStorageBytes] = useState(10 * 1024 * 1024 * 1024);
   const [updatingUserStorage, setUpdatingUserStorage] = useState(false);
 
   // Add user (admin creates a client-portal account, domains optional)
@@ -326,7 +327,7 @@ export default function AdminPage() {
     setToast(null);
 
     try {
-      const bytes = Math.round(newUserStorageGB * 1024 * 1024 * 1024);
+      const bytes = Math.max(1024, Math.round(newUserStorageBytes));
       const res = await api.patch(`/admin/users/${editingUser.id}/storage`, {
         storageQuotaBytes: bytes
       });
@@ -334,7 +335,7 @@ export default function AdminPage() {
       if (res.data?.success) {
         setToast({
           type: 'success',
-          message: `Storage for ${editingUser.email} updated to ${newUserStorageGB} GB!`
+          message: `Storage for ${editingUser.email} updated to ${formatStorage(bytes)}!`
         });
         setEditingUser(null);
         await fetchUsers();
@@ -1055,7 +1056,7 @@ export default function AdminPage() {
                                   <button
                                     onClick={() => {
                                       setEditingUser(u);
-                                      setNewUserStorageGB(Math.max(1, Math.round(quotaGB)));
+                                      setNewUserStorageBytes(Math.max(1024, Number(u.storageQuotaBytes || 0)));
                                     }}
                                     className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-200 dark:border-indigo-500/30 transition flex items-center gap-1.5 whitespace-nowrap"
                                   >
@@ -1520,17 +1521,11 @@ export default function AdminPage() {
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                   Total Allowed Account Storage:
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={1000}
-                    value={newUserStorageGB}
-                    onChange={(e) => setNewUserStorageGB(Number(e.target.value))}
-                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm font-extrabold text-slate-900 dark:text-white"
+                <StorageInput
+                    valueBytes={newUserStorageBytes}
+                    onChangeBytes={setNewUserStorageBytes}
+                    inputClassName="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm font-extrabold text-slate-900 dark:text-white"
                   />
-                  <span className="text-sm font-bold text-slate-500 dark:text-slate-400 font-mono">GB</span>
-                </div>
               </div>
 
               {/* Preset GB buttons */}
@@ -1539,8 +1534,8 @@ export default function AdminPage() {
                   <button
                     key={gb}
                     type="button"
-                    onClick={() => setNewUserStorageGB(gb)}
-                    className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition ${newUserStorageGB === gb
+                    onClick={() => setNewUserStorageBytes(gb * 1024 * 1024 * 1024)}
+                    className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition ${newUserStorageBytes === gb * 1024 * 1024 * 1024
                       ? 'bg-indigo-600 text-white border-indigo-600'
                       : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
                       }`}
