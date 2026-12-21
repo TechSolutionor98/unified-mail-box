@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Bold, Italic, Underline, Link2, Image as ImageIcon, Eye, EyeOff, ALargeSmall, X, Check } from 'lucide-react';
+import { sanitizeHtml } from '@/lib/sanitize-html';
 
 /**
  * Rich-text editor used by the compose boxes (inbox + webmail).
@@ -26,7 +27,7 @@ export function textToHtml(text: string): string {
 export function htmlToPlainText(html: string): string {
   if (typeof document === 'undefined') return html.replace(/<[^>]*>/g, '');
   const tmp = document.createElement('div');
-  tmp.innerHTML = html;
+  tmp.innerHTML = sanitizeHtml(html);
   tmp.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
   tmp.querySelectorAll('p, div').forEach((el) => {
     el.append(document.createTextNode('\n'));
@@ -71,8 +72,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   // (new mail, reply, forward, or opening a saved draft).
   useEffect(() => {
     const el = editorRef.current;
-    if (el && el.innerHTML !== value) {
-      el.innerHTML = value;
+    const safeValue = sanitizeHtml(value);
+    if (el && el.innerHTML !== safeValue) {
+      el.innerHTML = safeValue;
     }
     setIsEmpty(!value || htmlToPlainText(value).length === 0);
   }, [value]);
@@ -80,7 +82,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const emitChange = () => {
     const el = editorRef.current;
     if (!el) return;
-    onChange(el.innerHTML);
+    onChange(sanitizeHtml(el.innerHTML));
     setIsEmpty(!htmlToPlainText(el.innerHTML));
     refreshToolbarState();
   };
@@ -150,11 +152,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     if (sel && !sel.isCollapsed) {
       document.execCommand('createLink', false, url);
     } else {
-      document.execCommand(
-        'insertHTML',
-        false,
-        `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
-      );
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = url;
+      document.execCommand('insertHTML', false, sanitizeHtml(link.outerHTML));
     }
     setShowLinkInput(false);
     setLinkUrl('');
@@ -447,7 +450,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <div
             className={`w-full min-h-[180px] p-4 text-xs leading-relaxed overflow-y-auto max-h-[320px] rounded-b-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#090d16] [&_a]:text-indigo-500 [&_a]:underline [&_img]:max-w-full [&_img]:h-auto ${className}`}
             style={{ wordBreak: 'break-word' }}
-            dangerouslySetInnerHTML={{ __html: value || '<p class="text-slate-400">Nothing to preview yet.</p>' }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(value || '<p class="text-slate-400">Nothing to preview yet.</p>') }}
           />
         ) : (
           <>
@@ -456,6 +459,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               contentEditable={!disabled}
               suppressContentEditableWarning
               onInput={emitChange}
+              onPaste={(event) => {
+                event.preventDefault();
+                if (disabled) return;
+                const html = event.clipboardData.getData('text/html') || textToHtml(event.clipboardData.getData('text/plain'));
+                document.execCommand('insertHTML', false, sanitizeHtml(html));
+                emitChange();
+              }}
+              onDrop={(event) => event.preventDefault()}
               onKeyUp={refreshToolbarState}
               onMouseUp={refreshToolbarState}
               onClick={refreshToolbarState}

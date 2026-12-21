@@ -7,6 +7,7 @@ dist/
 */dist/
 .next/
 */.next/
+*/.next-test/
 .turbo/
 build/
 
@@ -24,4 +25,6 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 coverage/
+playwright-report/
+test-results/
 .local-postgres/

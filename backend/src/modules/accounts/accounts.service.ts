@@ -463,11 +463,11 @@ export class AccountsService {
   /**
    * List all accounts for a specific user (stripped of secrets).
    */
-  public static async listUserAccounts(userId: string) {
-    await this.autoActivatePendingHostingerAccounts(userId);
+  public static async listUserAccounts(userId: string, mailboxId?: string) {
+    if (!mailboxId) await this.autoActivatePendingHostingerAccounts(userId);
 
     const accounts = await prisma.emailAccount.findMany({
-      where: { userId },
+      where: { userId, ...(mailboxId ? { id: mailboxId } : {}) },
       include: {
         _count: {
           select: { emails: true, folders: true }

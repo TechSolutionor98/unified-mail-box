@@ -54,6 +54,7 @@ import {
   Route
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { sanitizeHtml } from '@/lib/sanitize-html';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { ConnectAccountModal } from '@/components/ConnectAccountModal';
@@ -2450,7 +2451,7 @@ export default function InboxPage() {
 
                       <div className="text-xs sm:text-sm leading-relaxed text-slate-800 dark:text-slate-200">
                         {selectedEmail.bodyHtml ? (
-                          <div dangerouslySetInnerHTML={{ __html: selectedEmail.bodyHtml }} />
+                          <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(selectedEmail.bodyHtml) }} />
                         ) : (
                           <pre className="font-sans whitespace-pre-wrap">{selectedEmail.bodyText || ''}</pre>
                         )}

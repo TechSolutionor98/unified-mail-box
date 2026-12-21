@@ -34,6 +34,7 @@ import {
   KeyRound
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { sanitizeHtml } from '@/lib/sanitize-html';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { DomainDnsModal } from '@/components/DomainDnsModal';
@@ -186,6 +187,22 @@ export default function DedicatedWebmailPage() {
     }
   }, [activeAccount, selectedFolder]);
 
+  // Folder listings contain previews. Load the complete selected message separately.
+  useEffect(() => {
+    const id = selectedEmail?.id;
+    if (!id) return;
+    let cancelled = false;
+    api.get(`/emails/${id}`).then((res) => {
+      if (cancelled || !res.data?.success) return;
+      setSelectedEmail((current) => current?.id === id ? res.data.data : current);
+      setEmails((current) => current.map((email) => email.id === id ? { ...email, isRead: true } : email));
+      if (activeAccount) fetchFolderCounts(activeAccount.id);
+    }).catch((error) => {
+      if (!cancelled) setNotification({ type: 'error', message: error.response?.data?.error || 'Could not load this message.' });
+    });
+    return () => { cancelled = true; };
+  }, [selectedEmail?.id]);
+
   // ESC closes the open email (Hostinger-style) — but never while the
   // compose box or DNS modal is open, so a half-written mail is not lost.
   // If the "more actions" menu is open, ESC closes just the menu first.
@@ -313,7 +330,7 @@ export default function DedicatedWebmailPage() {
 
   const handleMoveToFolder = async (emailId: string, targetFolder: 'TRASH' | 'SPAM' | 'ARCHIVE', message: string) => {
     try {
-      await api.patch(`/emails/${emailId}/folder`, { targetFolder });
+      await api.patch(`/emails/${emailId}/folder`, { folder: targetFolder });
       setEmails(prev => prev.filter(e => e.id !== emailId));
       setSelectedIds(prev => {
         const next = new Set(prev);
@@ -339,7 +356,7 @@ export default function DedicatedWebmailPage() {
     let moved = 0;
     for (const id of ids) {
       try {
-        await api.patch(`/emails/${id}/folder`, { targetFolder: 'TRASH' });
+        await api.patch(`/emails/${id}/folder`, { folder: 'TRASH' });
         moved += 1;
       } catch {}
     }
@@ -838,9 +855,6 @@ export default function DedicatedWebmailPage() {
                     onClick={() => {
                       setSelectedEmail(email);
                       setShowMoreMenu(false);
-                      if (!email.isRead) {
-                        handleToggleRead(email.id, false);
-                      }
                     }}
                     className={`animate-list-in flex items-center gap-2 px-3 py-2.5 cursor-pointer transition border-b border-slate-100 dark:border-slate-800/60 ${
                       isSelected
@@ -1074,7 +1088,7 @@ export default function DedicatedWebmailPage() {
                   <div className="rounded-b-2xl px-4 sm:px-5 py-5 prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed font-sans">
                     {selectedEmail.bodyHtml ? (
                       <div
-                        dangerouslySetInnerHTML={{ __html: selectedEmail.bodyHtml }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(selectedEmail.bodyHtml) }}
                         className="overflow-x-auto"
                       />
                     ) : (

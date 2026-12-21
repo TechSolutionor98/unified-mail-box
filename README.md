@@ -57,9 +57,9 @@ cd unified-mail-box
 pnpm install
 
 # Setup backend environment
-cp backend/.env.example backend/.env
+cp .env.example backend/.env
 
-# Run database migrations
+# Create/update the MySQL schema (review changes before using an existing database)
 pnpm --dir backend run db:push
 pnpm --dir backend run db:generate
 
@@ -67,6 +67,25 @@ pnpm --dir backend run db:generate
 pnpm --dir backend run dev
 pnpm --dir frontend run dev
 ```
+
+Use the frontend origin for OAuth redirect URLs, as shown in `.env.example`, so the callback receives the browser's state cookie. Register the same URLs with Google/Microsoft.
+
+### Verification
+
+```bash
+# Isolated backend unit tests; no live database or mail delivery
+pnpm --dir backend test
+
+# Frontend type checking and production browser checks (requires Chrome)
+pnpm --dir frontend typecheck
+pnpm --dir frontend test:browser
+
+# Optional database integration tests: set TEST_DATABASE_URL to a separate
+# disposable MySQL database with the current schema before running this
+pnpm --dir backend test:integration
+```
+
+The integration suite modifies its database and has known outdated assertions; see `CODE_REVIEW.md`. Browser checks use fixture API responses and build into `.next-test`. See the review for remaining implementation gaps and live-service checks that have not been performed.
 
 ### 3. Application URLs
 * **Website / Home:** `http://localhost:3000`

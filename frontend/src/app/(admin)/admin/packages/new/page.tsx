@@ -119,7 +119,7 @@ function DownwardSelect({
   );
 }
 
-function Check({
+function CheckboxField({
   label,
   checked,
   onChange
@@ -364,13 +364,13 @@ function PackageFormPage() {
                 <div className={sectionCardClass}>
                   <p className={sectionHeadingClass}><Shield className="w-4 h-4" /> Options &amp; Modules</p>
                 <div className="space-y-2.5">
-                  <Check label="Private Superadmin only" checked={form.isPrivate} onChange={(v) => set({ isPrivate: v })} />
-                  <Check label="Enable custom subscription link" checked={form.customSubscriptionLink} onChange={(v) => set({ customSubscriptionLink: v })} />
+                  <CheckboxField label="Private Superadmin only" checked={form.isPrivate} onChange={(v) => set({ isPrivate: v })} />
+                  <CheckboxField label="Enable custom subscription link" checked={form.customSubscriptionLink} onChange={(v) => set({ customSubscriptionLink: v })} />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Check label="DNS Manager Module" checked={form.modules.dnsManager} onChange={(v) => setModule('dnsManager', v)} />
-                    <Check label="Sub-Users Module" checked={form.modules.subUsers} onChange={(v) => setModule('subUsers', v)} />
+                    <CheckboxField label="DNS Manager Module" checked={form.modules.dnsManager} onChange={(v) => setModule('dnsManager', v)} />
+                    <CheckboxField label="Sub-Users Module" checked={form.modules.subUsers} onChange={(v) => setModule('subUsers', v)} />
                   </div>
-                  <Check label="Is active" checked={form.isActive} onChange={(v) => set({ isActive: v })} />
+                  <CheckboxField label="Is active" checked={form.isActive} onChange={(v) => set({ isActive: v })} />
                 </div>
                 </div>
               </div>
@@ -426,12 +426,12 @@ function PackageFormPage() {
                 <div className={sectionCardClass}>
                   <p className={sectionHeadingClass}><Megaphone className="w-4 h-4" /> Options &amp; Modules</p>
                 <div className="space-y-2.5">
-                  <Check label="One time only subscription" checked={form.oneTimeOnly} onChange={(v) => set({ oneTimeOnly: v })} />
+                  <CheckboxField label="One time only subscription" checked={form.oneTimeOnly} onChange={(v) => set({ oneTimeOnly: v })} />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Check label="Forwarders & Autoresponder Module" checked={form.modules.forwarders} onChange={(v) => setModule('forwarders', v)} />
-                    <Check label="Communicator Module" checked={form.modules.communicator} onChange={(v) => setModule('communicator', v)} />
+                    <CheckboxField label="Forwarders & Autoresponder Module" checked={form.modules.forwarders} onChange={(v) => setModule('forwarders', v)} />
+                    <CheckboxField label="Communicator Module" checked={form.modules.communicator} onChange={(v) => setModule('communicator', v)} />
                   </div>
-                  <Check label="Mark Package as Popular" checked={form.isPopular} onChange={(v) => set({ isPopular: v })} />
+                  <CheckboxField label="Mark Package as Popular" checked={form.isPopular} onChange={(v) => set({ isPopular: v })} />
                 </div>
                 <div>
                   <label className={labelClass}>Only for Users:</label>

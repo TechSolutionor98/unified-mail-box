@@ -4,6 +4,7 @@ import { EmailSenderService } from './email-sender.service';
 import { EmailsService } from './emails.service';
 import { SyncService } from './sync.service';
 import { FolderType } from '../../db';
+import { z } from 'zod';
 
 export class EmailsController {
   public static async send(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -83,11 +84,7 @@ export class EmailsController {
 
   public static async moveToFolder(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { folder } = req.body as { folder: FolderType };
-      if (!folder) {
-        res.status(400).json({ success: false, error: 'folder is required' });
-        return;
-      }
+      const { folder } = z.object({ folder: z.nativeEnum(FolderType) }).parse(req.body);
       const updated = await EmailsService.moveToFolder(req.user!.id, req.params.id, folder);
       res.status(200).json({ success: true, message: `Moved to ${folder}`, data: updated });
     } catch (error) {

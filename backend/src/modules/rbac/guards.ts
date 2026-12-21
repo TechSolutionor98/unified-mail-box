@@ -4,6 +4,7 @@ import { prisma, Role, UserStatus } from '../../db';
 import type { JwtTokenPayload, AuthenticatedUser } from '../../types';
 import { env } from '../../config/env';
 import { RbacService } from './rbac.service';
+import { authorizeMailboxSession } from './mailbox-scope';
 
 declare global {
   namespace Express {
@@ -44,7 +45,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       where: { id: decoded.sessionId }
     });
 
-    if (!session || session.isRevoked || session.expiresAt < new Date()) {
+    if (!session || session.userId !== decoded.userId || session.isRevoked || session.expiresAt < new Date()) {
       res.status(401).json({
         success: false,
         error: 'Unauthorized: Session has been revoked or expired'
@@ -80,11 +81,16 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       return;
     }
 
+    if (decoded.mailboxId) {
+      await authorizeMailboxSession(req, user.id, decoded.mailboxId);
+    }
+
     req.user = {
       id: user.id,
       email: user.email,
       name: user.name,
-      role: user.role,
+      role: decoded.mailboxId ? Role.USER : user.role,
+      mailboxId: decoded.mailboxId,
       status: user.status,
       twoFactorEnabled: user.twoFactorEnabled,
       maxAccounts: user.maxAccounts,

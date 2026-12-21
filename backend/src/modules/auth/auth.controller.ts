@@ -96,7 +96,9 @@ export class AuthController {
 
   public static async getMe(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const profile = await AuthService.getProfile(req.user!.id);
+      const profile = req.user!.mailboxId
+        ? { ...req.user!, connectedAccountsCount: 1 }
+        : await AuthService.getProfile(req.user!.id);
       res.status(200).json({
         success: true,
         data: profile

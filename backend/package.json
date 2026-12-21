@@ -7,13 +7,13 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "postinstall": "prisma generate",
-    "worker": "tsx watch src/worker/worker.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "test": "node --test --test-reporter spec dist/**/*.test.js"
+    "test": "pnpm run build && node scripts/run-tests.cjs unit",
+    "test:integration": "pnpm run build && node scripts/run-tests.cjs integration"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",

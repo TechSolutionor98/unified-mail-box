@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { HostingerService } from './hostinger.service';
 import { HostingerDomainSettingsService } from './hostinger-domain-settings.service';
+import { requireDomainAccess } from './domain-access';
 
 export class HostingerController {
   public static async getDomainDns(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -10,7 +11,8 @@ export class HostingerController {
         res.status(400).json({ success: false, error: 'Domain parameter is required' });
         return;
       }
-      const data = await HostingerService.getDomainDnsStatus(domain);
+      const clean = await requireDomainAccess(req.user!.id, req.user!.role, domain, true);
+      const data = await HostingerService.getDomainDnsStatus(clean);
       res.status(200).json({ success: true, data });
     } catch (error) {
       next(error);
@@ -24,7 +26,8 @@ export class HostingerController {
         res.status(400).json({ success: false, error: 'Domain is required in request body' });
         return;
       }
-      const result = await HostingerService.syncDomainDns(domain);
+      const clean = await requireDomainAccess(req.user!.id, req.user!.role, domain);
+      const result = await HostingerService.syncDomainDns(clean);
       res.status(200).json({ success: true, data: result });
     } catch (error) {
       next(error);
@@ -39,7 +42,8 @@ export class HostingerController {
         res.status(400).json({ success: false, error: 'Domain, record type, and content are required' });
         return;
       }
-      const result = await HostingerService.addDnsRecord(domain, {
+      const clean = await requireDomainAccess(req.user!.id, req.user!.role, domain);
+      const result = await HostingerService.addDnsRecord(clean, {
         type,
         name: name || '@',
         content,
@@ -124,7 +128,8 @@ export class HostingerController {
         res.status(400).json({ success: false, error: 'Domain is required' });
         return;
       }
-      const result = await HostingerService.verifyAndOnboardDomain(domain, customToken);
+      const clean = await requireDomainAccess(req.user!.id, req.user!.role, domain, true);
+      const result = await HostingerService.verifyAndOnboardDomain(clean, customToken);
       res.status(200).json({ success: true, data: result });
     } catch (error) {
       next(error);

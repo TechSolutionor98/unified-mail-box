@@ -392,7 +392,8 @@ export class AuthService {
       userId: account.userId,
       email: account.user.email,
       role: account.user.role,
-      sessionId: session.id
+      sessionId: session.id,
+      mailboxId: account.id
     };
 
     const token = jwt.sign(payload, env.JWT_SECRET, {
@@ -401,7 +402,7 @@ export class AuthService {
 
     return {
       token,
-      user: this.sanitizeUser(account.user),
+      user: { ...this.sanitizeUser(account.user), role: Role.USER, mailboxId: account.id },
       mailbox: {
         id: account.id,
         email: account.email,

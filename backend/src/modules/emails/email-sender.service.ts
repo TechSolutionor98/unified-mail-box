@@ -144,6 +144,8 @@ export class EmailSenderService {
       return;
     }
 
+    if (email.status === EmailStatus.SENT || email.folder === FolderType.DRAFTS) return;
+
     // Update status to SENDING
     await prisma.email.update({
       where: { id: emailId },
@@ -222,6 +224,8 @@ export class EmailSenderService {
           recipientCount: (Array.isArray(email.to) ? email.to.length : 1),
           subject: email.subject
         }
+      }).catch((err) => {
+        console.error(`[EmailSender] Could not audit sent email ${email.id}:`, err.message);
       });
     } catch (err: any) {
       console.error(`[EmailSender] Failed transmitting email ${email.id}:`, err.message);

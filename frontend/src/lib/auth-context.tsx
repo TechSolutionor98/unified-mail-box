@@ -13,6 +13,7 @@ export interface User {
   maxAccounts: number;
   dailySendLimit: number;
   storageQuotaBytes: string;
+  mailboxId?: string;
 }
 
 interface AuthContextType {
@@ -70,6 +71,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    const mailboxSession = Boolean(user?.mailboxId) || window.location.pathname.startsWith('/webmail');
+    const adminPortal = window.location.pathname.startsWith('/admin');
     try {
       await api.post('/auth/logout');
     } catch {
@@ -79,7 +82,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      window.location.href = '/login';
+      localStorage.removeItem('webmail_active_account_id');
+      localStorage.removeItem('webmail_mailbox_email');
+      window.location.href = mailboxSession ? '/webmail/login' : adminPortal ? '/admin/login' : '/login';
     }
   };
 

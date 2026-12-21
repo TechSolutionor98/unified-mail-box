@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
@@ -25,11 +25,15 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401 && typeof window !== 'undefined') {
-      // If token expired or session revoked, redirect to login
-      if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
+      const pathname = window.location.pathname;
+      const publicAuth = ['/login', '/register', '/admin/login', '/webmail/login'].some((route) => pathname === route || pathname.startsWith(`${route}/`));
+      // Password confirmation failures must remain visible in the current form.
+      const passwordConfirmation = ['/auth/reauth', '/auth/change-email'].includes(error.config?.url) || error.response.data?.reauthRequired;
+      if (!publicAuth && !passwordConfirmation) {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
-        window.location.href = '/login';
+        window.location.href = pathname.startsWith('/webmail') ? '/webmail/login'
+          : pathname.startsWith('/admin') ? '/admin/login' : '/login';
       }
     }
     return Promise.reject(error);

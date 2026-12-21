@@ -18,6 +18,7 @@ export interface AuthenticatedUser {
   dailySendLimit: number;
   storageQuotaBytes: string;
   forcePasswordReset: boolean;
+  mailboxId?: string;
   impersonatedBy?: {
     adminId: string;
     sessionId: string;
@@ -29,6 +30,7 @@ export interface JwtTokenPayload {
   email: string;
   role: Role;
   sessionId: string;
+  mailboxId?: string;
   impersonationId?: string;
   iat?: number;
   exp?: number;
@@ -110,7 +112,7 @@ export type ConnectImapSmtpInput = z.infer<typeof connectImapSmtpSchema>;
 
 export const sendEmailSchema = z.object({
   accountId: z.string().uuid('Invalid account ID'),
-  to: z.union([z.string().email(), z.array(z.string().email())]).transform((val) => Array.isArray(val) ? val : [val]),
+  to: z.union([z.string().email(), z.array(z.string().email()).min(1, 'At least one recipient is required')]).transform((val) => Array.isArray(val) ? val : [val]),
   cc: z.union([z.string().email(), z.array(z.string().email())]).optional().transform((val) => val ? (Array.isArray(val) ? val : [val]) : []),
   bcc: z.union([z.string().email(), z.array(z.string().email())]).optional().transform((val) => val ? (Array.isArray(val) ? val : [val]) : []),
   subject: z.string().default('(No Subject)'),

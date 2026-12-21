@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from 'next';
-import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import { AuthProvider } from '@/lib/auth-context';
 import { ThemeProvider } from '@/lib/theme-context';
 
-const sans = Plus_Jakarta_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700', '800'], variable: '--font-sans', display: 'swap' });
-const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' });
+const sans = localFont({ src: './fonts/PlusJakartaSans-Variable.ttf', weight: '400 800', variable: '--font-sans', display: 'swap' });
+const mono = localFont({ src: './fonts/JetBrainsMono-Variable.ttf', weight: '100 800', variable: '--font-mono', display: 'swap' });
 
 export const metadata: Metadata = {
   title: 'Unified Mail — Business email on your own domain',
