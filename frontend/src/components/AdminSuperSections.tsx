@@ -14,7 +14,8 @@ import {
   Trash2,
   Ban,
   CheckCircle2,
-  Send
+  Send,
+  ReceiptText
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useRouter } from 'next/navigation';
@@ -81,14 +82,21 @@ interface Coupon {
 type ToastFn = (type: 'success' | 'error', message: string) => void;
 
 const cardClass =
-  'p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm';
+  'p-5 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03]';
+const sectionTitleClass = 'font-extrabold text-base text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5';
+const sectionIconClass =
+  'w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/25 shrink-0';
+const theadClass =
+  'sticky top-0 z-10 bg-slate-50/95 dark:bg-[#090d16]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-extrabold';
+const tableWrapClass =
+  'animate-rise bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm shadow-slate-900/[0.03]';
 const inputClass =
-  'w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500';
-const labelClass = 'block text-[11px] font-extrabold text-slate-600 dark:text-slate-300 mb-1';
+  'w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white placeholder:font-normal placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition';
+const labelClass = 'block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5';
 const primaryBtn =
-  'px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold transition disabled:opacity-50 inline-flex items-center gap-1.5';
+  'press px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-extrabold transition shadow-md shadow-indigo-600/25 disabled:opacity-50 disabled:shadow-none inline-flex items-center justify-center gap-1.5';
 const ghostBtn =
-  'px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition inline-flex items-center gap-1.5 whitespace-nowrap';
+  'press px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-transparent text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 hover:border-slate-300 dark:hover:bg-slate-800 dark:hover:border-slate-600 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap';
 
 function Modal({
   title,
@@ -102,11 +110,11 @@ function Modal({
   return (
     <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4" onClick={onClose}>
       <div
-        className="animate-pop w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
+        className="animate-pop w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
-          <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">{title}</h3>
+          <h3 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">{title}</h3>
           <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
             <X className="w-4 h-4" />
           </button>
@@ -175,12 +183,12 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
 
   return (
     <div className="space-y-4">
-      <div className={`${cardClass} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+      <div className={`${cardClass} animate-rise flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
         <div>
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-            <PackageIcon className="w-4 h-4 text-indigo-500" /> Packages
+          <h3 className={sectionTitleClass}>
+            <span className={sectionIconClass}><PackageIcon className="w-4 h-4" /></span> Packages
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
             Define storage plans and assign them to users from All Users. Assigning sets the user&apos;s storage quota.
             Price is recorded only — payment is collected manually.
           </p>
@@ -198,17 +206,31 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
       {loading ? (
         <Loading text="Loading packages..." />
       ) : packages.length === 0 ? (
-        <div className={`${cardClass} py-10 text-center text-xs text-slate-400`}>
-          No packages yet. Add your first package, then assign it from All Users.
+        <div className={`${cardClass} animate-rise py-14 px-6 text-center flex flex-col items-center gap-3`}>
+          <span className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
+            <PackageIcon className="w-7 h-7" />
+          </span>
+          <div>
+            <p className="text-sm font-extrabold text-slate-900 dark:text-white">No packages yet</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Add your first package, then assign it to a user from All Users.</p>
+          </div>
+          <button type="button" onClick={() => router.push('/admin/packages/new')} className={primaryBtn}>
+            <Plus className="w-3.5 h-3.5" /> Add New Package
+          </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-          {packages.map((p) => (
-            <div key={p.id} className={`${cardClass} space-y-3 ${p.isActive ? '' : 'opacity-60'}`}>
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-5 items-stretch">
+          {packages.map((p, i) => (
+            <div key={p.id} style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }} className={`${cardClass} card-hover animate-rise flex flex-col gap-4 ${p.isActive ? '' : 'opacity-70'} ${p.isPopular ? 'ring-1 ring-amber-300/70 dark:ring-amber-500/30' : ''}`}>
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-extrabold text-sm text-slate-900 dark:text-white">{p.name}</p>
-                  <p className="text-[11px] text-slate-400">{p._count?.subscriptions ?? 0} subscription(s)</p>
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <PackageIcon className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-[15px] text-slate-900 dark:text-white tracking-tight truncate">{p.name}</p>
+                    <p className="text-[11px] font-semibold text-slate-400 mt-0.5">{p._count?.subscriptions ?? 0} subscription(s)</p>
+                  </div>
                 </div>
                 <span className="flex flex-wrap gap-1 justify-end">
                   {p.isPopular && (
@@ -228,29 +250,34 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
                   {p.isActive ? 'Active' : 'Inactive'}
                 </span>
               </div>
-              {p.description && <p className="text-xs text-slate-500 dark:text-slate-400">{p.description}</p>}
+              {p.description && <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{p.description}</p>}
+              <div className="flex items-end gap-2">
+                <span className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-none">
+                  {Number(p.price) === 0 ? 'Free' : `${p.currency} ${Number(p.price).toFixed(2)}`}
+                </span>
+                <span className="text-[11px] font-bold text-slate-400 pb-0.5">
+                  / {p.intervalCount ?? 1} {(p.priceInterval || 'months').replace(/^./, (c) => c.toUpperCase())}
+                  {p.trialDays ? ` · ${p.trialDays}d trial` : ''}
+                </span>
+              </div>
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/70 py-2.5 px-1.5">
                   <p className="text-sm font-extrabold text-slate-900 dark:text-white">{formatStorage(p.storageGB * 1024 * 1024 * 1024)}</p>
                   <p className="text-[10px] font-bold text-slate-400">Storage</p>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
-                  <p className="text-[13px] font-extrabold text-slate-900 dark:text-white">{intervalLabel(p)}</p>
-                  <p className="text-[10px] font-bold text-slate-400">Price{p.trialDays ? ` · ${p.trialDays}d trial` : ''}</p>
-                </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/70 py-2.5 px-1.5">
                   <p className="text-sm font-extrabold text-slate-900 dark:text-white">{limitLabel(p.maxDomains)}</p>
                   <p className="text-[10px] font-bold text-slate-400">Domains</p>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/70 py-2.5 px-1.5">
                   <p className="text-sm font-extrabold text-slate-900 dark:text-white">{limitLabel(p.maxSubUsers)}</p>
                   <p className="text-[10px] font-bold text-slate-400">Sub-Users</p>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/70 py-2.5 px-1.5">
                   <p className="text-sm font-extrabold text-slate-900 dark:text-white">{limitLabel(p.mailboxesPerDomain ?? 100)}</p>
                   <p className="text-[10px] font-bold text-slate-400">Mailboxes / Domain</p>
                 </div>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 py-2 px-1">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800/70 py-2.5 px-1.5">
                   <p className="text-sm font-extrabold text-slate-900 dark:text-white">{p.sortOrder ?? 1}</p>
                   <p className="text-[10px] font-bold text-slate-400">Sort Order</p>
                 </div>
@@ -281,8 +308,8 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
               {p.onlyForUsers && (
                 <p className="text-[11px] text-slate-400 break-all">Only for: {p.onlyForUsers}</p>
               )}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => router.push(`/admin/packages/new?id=${p.id}`)} className={ghostBtn}>
+              <div className="flex flex-wrap gap-2 mt-auto pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                <button type="button" onClick={() => router.push(`/admin/packages/new?id=${p.id}`)} className="press px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 border border-indigo-200 dark:border-indigo-500/30 text-xs font-extrabold text-indigo-700 dark:text-indigo-300 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
                   <Pencil className="w-3.5 h-3.5" /> Edit
                 </button>
                 <button type="button" onClick={() => toggleActive(p)} className={ghostBtn}>
@@ -292,7 +319,7 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
                 <button
                   type="button"
                   onClick={() => remove(p)}
-                  className="px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-500/30 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition inline-flex items-center gap-1.5"
+                  className="press px-3.5 py-2 rounded-xl border border-red-200 dark:border-red-500/30 bg-white dark:bg-transparent text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <Trash2 className="w-3.5 h-3.5" /> Delete
                 </button>
@@ -342,10 +369,10 @@ export function SubscriptionsSection({ showToast }: { showToast: ToastFn }) {
 
   return (
     <div className="space-y-4">
-      <div className={`${cardClass} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+      <div className={`${cardClass} animate-rise flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
         <div>
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">Package Subscription</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <h3 className={sectionTitleClass}><span className={sectionIconClass}><ReceiptText className="w-4 h-4" /></span> Package Subscription</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
             Which user has which package, when it started and when it expires. Assign packages from All Users.
           </p>
         </div>
@@ -363,10 +390,10 @@ export function SubscriptionsSection({ showToast }: { showToast: ToastFn }) {
       {loading ? (
         <Loading text="Loading subscriptions..." />
       ) : (
-        <div className="bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
+        <div className={tableWrapClass}>
+          <div className="overflow-x-auto max-h-[calc(100dvh-19rem)] overflow-y-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider font-bold">
+              <thead className={theadClass}>
                 <tr>
                   <th className="py-3 px-4">User</th>
                   <th className="py-3 px-4">Package</th>
@@ -379,7 +406,7 @@ export function SubscriptionsSection({ showToast }: { showToast: ToastFn }) {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-400">
+                    <td colSpan={6} className="py-14 px-6 text-center text-xs font-semibold text-slate-400">
                       No subscriptions yet. Assign a package to a user from All Users.
                     </td>
                   </tr>
@@ -388,10 +415,17 @@ export function SubscriptionsSection({ showToast }: { showToast: ToastFn }) {
                   const expired = s.expiresAt ? new Date(s.expiresAt) < new Date() : false;
                   const statusLabel = s.status === 'ACTIVE' && expired ? 'EXPIRED' : s.status;
                   return (
-                    <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition">
+                    <tr key={s.id} className="odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors">
                       <td className="py-3.5 px-4">
-                        <div className="font-extrabold text-slate-900 dark:text-white">{s.user.name}</div>
-                        <div className="text-[11px] text-slate-400">{s.user.email}</div>
+                        <div className="flex items-center gap-3">
+                          <span className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm shadow-indigo-600/20">
+                            {(s.user.name || s.user.email || 'U').trim().slice(0, 1).toUpperCase()}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-slate-900 dark:text-white truncate">{s.user.name}</div>
+                            <div className="text-[11px] text-slate-400 truncate">{s.user.email}</div>
+                          </div>
+                        </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <span className="font-bold text-slate-800 dark:text-slate-100">{s.package.name}</span>
@@ -517,12 +551,12 @@ export function CouponsSection({ showToast }: { showToast: ToastFn }) {
 
   return (
     <div className="space-y-4">
-      <div className={`${cardClass} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+      <div className={`${cardClass} animate-rise flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
         <div>
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-            <TicketPercent className="w-4 h-4 text-indigo-500" /> Coupons
+          <h3 className={sectionTitleClass}>
+            <span className={sectionIconClass}><TicketPercent className="w-4 h-4" /></span> Coupons
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
             Discount codes applied when assigning a package. The discount is recorded on the subscription — payment is collected manually.
           </p>
         </div>
@@ -539,10 +573,10 @@ export function CouponsSection({ showToast }: { showToast: ToastFn }) {
       {loading ? (
         <Loading text="Loading coupons..." />
       ) : (
-        <div className="bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
+        <div className={tableWrapClass}>
+          <div className="overflow-x-auto max-h-[calc(100dvh-19rem)] overflow-y-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider font-bold">
+              <thead className={theadClass}>
                 <tr>
                   <th className="py-3 px-4">Code</th>
                   <th className="py-3 px-4">Discount</th>
@@ -555,7 +589,7 @@ export function CouponsSection({ showToast }: { showToast: ToastFn }) {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {coupons.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-400">
+                    <td colSpan={6} className="py-14 px-6 text-center text-xs font-semibold text-slate-400">
                       No coupons yet.
                     </td>
                   </tr>
@@ -563,8 +597,8 @@ export function CouponsSection({ showToast }: { showToast: ToastFn }) {
                 {coupons.map((c) => {
                   const expired = c.expiresAt ? new Date(c.expiresAt) < new Date() : false;
                   return (
-                    <tr key={c.id} className={`hover:bg-slate-50 dark:hover:bg-slate-900/40 transition ${c.isActive && !expired ? '' : 'opacity-60'}`}>
-                      <td className="py-3.5 px-4 font-mono font-extrabold text-slate-900 dark:text-white">{c.code}</td>
+                    <tr key={c.id} className={`odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors ${c.isActive && !expired ? '' : 'opacity-60'}`}>
+                      <td className="py-3.5 px-4"><span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 border border-dashed border-indigo-300 dark:border-indigo-500/40 font-mono font-extrabold text-indigo-700 dark:text-indigo-300"><TicketPercent className="w-3.5 h-3.5" />{c.code}</span></td>
                       <td className="py-3.5 px-4 font-bold text-indigo-600 dark:text-indigo-400">{c.discountPercent}%</td>
                       <td className="py-3.5 px-4 font-mono">
                         {c.usedCount} / {c.maxUses === null ? '∞' : c.maxUses}
@@ -594,7 +628,7 @@ export function CouponsSection({ showToast }: { showToast: ToastFn }) {
                           <button
                             type="button"
                             onClick={() => remove(c)}
-                            className="px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-500/30 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition inline-flex items-center gap-1.5"
+                            className="press px-3.5 py-2 rounded-xl border border-red-200 dark:border-red-500/30 bg-white dark:bg-transparent text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                           >
                             <Trash2 className="w-3.5 h-3.5" /> Delete
                           </button>
@@ -699,13 +733,13 @@ export function CommunicatorSection({
   };
 
   return (
-    <div className="space-y-4 max-w-2xl">
-      <div className={`${cardClass} space-y-4`}>
+    <div className="space-y-4 max-w-3xl">
+      <div className={`${cardClass} animate-rise space-y-5 sm:p-6`}>
         <div>
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-            <Megaphone className="w-4 h-4 text-indigo-500" /> Communicator
+          <h3 className={sectionTitleClass}>
+            <span className={sectionIconClass}><Megaphone className="w-4 h-4" /></span> Communicator
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
             Send an announcement email to users&apos; login emails through the configured SMTP sender. Each recipient gets
             their own email. If SMTP is not configured you will see an error — nothing is faked.
           </p>
@@ -727,7 +761,7 @@ export function CommunicatorSection({
             {audienceOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setAudienceOpen(false)} />
-                <div className="animate-pop absolute left-0 right-0 top-full mt-1.5 z-50 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 space-y-0.5">
+                <div className="animate-pop absolute left-0 right-0 top-full mt-1.5 z-50 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl shadow-slate-900/10 p-1.5 space-y-0.5">
                   {audienceOptions.map((o) => (
                     <button
                       key={o.value}
@@ -777,7 +811,7 @@ export function CommunicatorSection({
           type="button"
           onClick={send}
           disabled={sending || !subject.trim() || !message.trim()}
-          className={`${primaryBtn} w-full justify-center py-2.5`}
+          className={`${primaryBtn} w-full justify-center py-3 text-[13px]`}
         >
           {sending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
           {sending ? 'Sending…' : `Send Announcement to ${selected.label}`}
@@ -873,7 +907,7 @@ export function AssignPackageModal({
               {pickerOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setPickerOpen(false)} />
-                  <div className="animate-pop absolute left-0 right-0 top-full mt-1.5 z-50 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 space-y-0.5">
+                  <div className="animate-pop absolute left-0 right-0 top-full mt-1.5 z-50 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl shadow-slate-900/10 p-1.5 space-y-0.5">
                     {packages.map((p) => (
                       <button
                         key={p.id}

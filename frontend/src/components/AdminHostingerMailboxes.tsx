@@ -70,9 +70,9 @@ const kbToHuman = (kb: number) => {
 };
 
 const selectCls =
-  'bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 min-w-0';
+  'bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition min-w-0';
 const smallBtn =
-  'px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0';
+  'press px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 shadow-md shadow-indigo-600/20 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0';
 
 const statusBadge = (status: string) =>
   status === 'active'
@@ -212,7 +212,7 @@ export const AdminHostingerMailboxes: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 animate-rise p-5 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03]">
         <div className="flex flex-wrap items-center gap-4 text-xs">
           <span className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
             <Globe className="w-4 h-4 text-blue-500" /> {overview?.totals.domains ?? 0} domains
@@ -231,7 +231,7 @@ export const AdminHostingerMailboxes: React.FC = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search domain or mailbox…"
-              className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+              className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition"
             />
           </div>
           <button
@@ -280,7 +280,7 @@ export const AdminHostingerMailboxes: React.FC = () => {
             const isOpen = expanded.has(d.orderId) || Boolean(search);
             const assignedIds = d.assignedUsers.map((u) => u.id);
             return (
-              <div key={d.orderId} className="rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+              <div key={d.orderId} className="card-hover rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] overflow-hidden">
                 {/* Domain header */}
                 <div className="p-4 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -435,7 +435,7 @@ export const AdminHostingerMailboxes: React.FC = () => {
       )}
 
       {/* Manual domain assignment & domains not on Hostinger */}
-      <div className="p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+      <div className="animate-rise p-5 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] space-y-3">
         <div>
           <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Assign any domain</h3>
           <p className="text-[11px] text-slate-500">
