@@ -769,7 +769,7 @@ export default function AdminPage() {
 
         {/* Main Content */}
         <main className="ambient-mesh flex-1 min-h-0 overflow-y-auto w-full px-4 py-5 sm:px-6 lg:px-8 lg:py-7"><div className="mx-auto w-full max-w-[1440px] space-y-5">
-          {/* Superadmin segmented tabs (client reference layout) */}
+          {/* SUPERADMIN TOP BAR COMMENTED OUT (2026-12-21, Muhammad) — sections are in the sidebar; uncomment to restore
           <div className="animate-rise rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] p-1.5 overflow-x-auto">
             <div className="flex items-center gap-1 min-w-max" role="tablist" aria-label="Superadmin sections">
               <span className="flex items-center gap-2 pl-3 pr-2 py-2 text-sm font-extrabold text-slate-700 dark:text-slate-200">
@@ -807,6 +807,7 @@ export default function AdminPage() {
               ))}
             </div>
           </div>
+          */}
 
           <AssignDomainsModal
             isOpen={Boolean(domainsUser)}

@@ -266,6 +266,7 @@ function PackageFormPage() {
         </div>
       )}
 
+      {/* SUPERADMIN TOP BAR COMMENTED OUT (2026-12-21, Muhammad) — uncomment to restore
       <header className="sticky top-0 z-30 bg-white/85 dark:bg-[#0b1120]/85 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 overflow-x-auto">
           <div className="flex items-center gap-1 min-w-max rounded-2xl bg-slate-100/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 p-1.5">
@@ -300,6 +301,7 @@ function PackageFormPage() {
           </div>
         </div>
       </header>
+      */}
 
       <main className="max-w-6xl mx-auto px-4 py-6 sm:px-6 sm:py-8 space-y-5">
         <div className="flex items-start justify-between gap-3">
