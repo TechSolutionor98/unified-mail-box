@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Mail, Menu, Moon, Sun, Shield, Users, LogOut, ChevronDown, AtSign, UserRound } from 'lucide-react';
+import { Mail, Menu, Moon, Sun, Shield, Users, LogOut, ChevronDown, UserRound } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { DashboardSidebar } from '@/components/DashboardSidebar';
@@ -139,14 +139,6 @@ export function DashboardShell({
                       <span>Admin Console</span>
                     </Link>
                   )}
-                  <Link
-                    href="/profile"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
-                  >
-                    <AtSign className="w-4 h-4 shrink-0" />
-                    <span>Change Login Email</span>
-                  </Link>
                   <button
                     type="button"
                     onClick={() => { setProfileOpen(false); logout(); }}
