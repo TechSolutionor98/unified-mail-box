@@ -368,20 +368,50 @@ export class HostingerService {
     }
   }
 
-  /** Delete one DNS record value (DELETE /api/dns/v1/zones/{domain} with content filter). */
+  /**
+   * Delete one DNS record value. Hostinger's DELETE filter matches only
+   * name + type (there is no content filter), so deleting one of several
+   * values sharing a name/type (e.g. the two MX records at @) would wipe
+   * them all. When sibling values exist, rewrite that name/type set with
+   * only the remaining values via PUT overwrite instead.
+   */
   public static async deleteDnsRecord(domain: string, input: { name: string; type: string; content: string }): Promise<void> {
     const config = await this.getConfig();
     if (!config.apiToken || config.apiToken.trim().length <= 10) {
       throw httpError('Hostinger API token is not configured.', 409);
     }
     const cleanDomain = domain.trim().toLowerCase();
+    const name = input.name || '@';
+    const type = input.type.toUpperCase();
     try {
+      const existing = await this.getDnsRecords(cleanDomain);
+      const siblings = existing.filter((r) => r.name === name && r.type === type);
+      const remaining = siblings.filter((r) => r.content !== input.content);
+      if (siblings.length > 1 && remaining.length > 0 && remaining.length < siblings.length) {
+        await axios.put(
+          `${config.apiUrl}/dns/v1/zones/${encodeURIComponent(cleanDomain)}`,
+          {
+            overwrite: true,
+            zone: [
+              {
+                name,
+                type,
+                ttl: siblings[0].ttl ?? 14400,
+                records: remaining.map((r) => ({ content: r.content }))
+              }
+            ]
+          },
+          { headers: { Authorization: `Bearer ${config.apiToken.trim()}`, 'Content-Type': 'application/json' }, timeout: 15000 }
+        );
+        return;
+      }
       await axios.delete(`${config.apiUrl}/dns/v1/zones/${encodeURIComponent(cleanDomain)}`, {
-        data: { filters: [{ name: input.name || '@', type: input.type.toUpperCase(), content: input.content }] },
+        data: { filters: [{ name, type }] },
         headers: { Authorization: `Bearer ${config.apiToken.trim()}`, 'Content-Type': 'application/json' },
         timeout: 15000
       });
     } catch (err: any) {
+      if (err?.statusCode) throw err;
       throw hostingerApiError(err, `delete the DNS record from ${cleanDomain}`);
     }
   }

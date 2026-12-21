@@ -1,9 +1,38 @@
 import { Router } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { AccountsController } from './accounts.controller';
 import { authenticate } from '../rbac/guards';
 import { HostingerMailboxController } from '../hostinger/hostinger-mailbox.controller';
+import { prisma } from '../../db';
+import { getCurrentPackage, moduleEnabled } from '../admin/package-limits';
 
 const router = Router();
+
+/**
+ * Forwarders & Autoresponder module gate: the owner's package can switch
+ * it off (sub-users inherit the parent's package, admins are exempt).
+ * Deleting an existing forwarder/autoreply stays allowed.
+ */
+const requireForwardersModule = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) return next();
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { parentId: true, role: true } });
+    if (!user || user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return next();
+    const pkg = await getCurrentPackage(user.parentId || userId);
+    if (!moduleEnabled(pkg, 'forwarders')) {
+      res.status(403).json({
+        success: false,
+        error: 'Forwarders & Autoresponder are not included in your current package. Please contact your administrator to upgrade.'
+      });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+};
+
 
 // Public detection endpoint (or authenticated)
 router.get('/detect', AccountsController.detect);
@@ -41,12 +70,12 @@ router.patch('/:id/password', authenticate, HostingerMailboxController.changePas
 router.post('/:id/save-password', authenticate, HostingerMailboxController.savePassword);
 router.post('/:id/aliases', authenticate, HostingerMailboxController.createAlias);
 router.delete('/:id/aliases/:aliasId', authenticate, HostingerMailboxController.deleteAlias);
-router.post('/:id/forwarders', authenticate, HostingerMailboxController.createForwarder);
+router.post('/:id/forwarders', authenticate, requireForwardersModule, HostingerMailboxController.createForwarder);
 router.delete('/:id/forwarders/:forwarderId', authenticate, HostingerMailboxController.deleteForwarder);
-router.patch('/:id/forwarders/:forwarderId/keep-copy', authenticate, HostingerMailboxController.setForwarderKeepCopy);
-router.post('/:id/forwarders/:forwarderId/resend', authenticate, HostingerMailboxController.resendForwarderConfirmation);
-router.post('/:id/autoreplies', authenticate, HostingerMailboxController.createAutoreply);
-router.put('/:id/autoreplies/:autoreplyId', authenticate, HostingerMailboxController.updateAutoreply);
+router.patch('/:id/forwarders/:forwarderId/keep-copy', authenticate, requireForwardersModule, HostingerMailboxController.setForwarderKeepCopy);
+router.post('/:id/forwarders/:forwarderId/resend', authenticate, requireForwardersModule, HostingerMailboxController.resendForwarderConfirmation);
+router.post('/:id/autoreplies', authenticate, requireForwardersModule, HostingerMailboxController.createAutoreply);
+router.put('/:id/autoreplies/:autoreplyId', authenticate, requireForwardersModule, HostingerMailboxController.updateAutoreply);
 router.delete('/:id/autoreplies/:autoreplyId', authenticate, HostingerMailboxController.deleteAutoreply);
 
 // Authenticated account management

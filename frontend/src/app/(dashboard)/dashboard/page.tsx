@@ -463,6 +463,9 @@ export default function DashboardPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-3">
+                      {r.available && r.premium && (
+                        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">Premium price on request</span>
+                      )}
                       {r.available && r.price !== null && (
                         <span className="text-sm font-extrabold text-slate-900 dark:text-white">
                           {r.currency} {r.price.toFixed(2)}<span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">/year</span>

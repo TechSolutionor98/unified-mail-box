@@ -1012,8 +1012,10 @@ export class AccountsService {
       const p = prices.get(tld);
       return {
         ...r,
-        price: p ? Math.round(p.amount * (1 + markup / 100) * 100) / 100 : null,
-        currency: p?.currency || null
+        // Premium domains cost more than the standard TLD catalog price,
+        // so never show that price for them — it would mislead the client.
+        price: !r.premium && p ? Math.round(p.amount * (1 + markup / 100) * 100) / 100 : null,
+        currency: !r.premium && p ? p.currency : null
       };
     });
     // Searched name first (not alternatives), available before taken.
@@ -1048,11 +1050,13 @@ export class AccountsService {
       throw error;
     }
     const prices = await HostingerService.getDomainCatalogPrices();
-    const p = prices.get(tld);
+    const p = hit.premium ? undefined : prices.get(tld);
     const shown = p ? (p.amount * (1 + this.domainMarkupPercent() / 100)).toFixed(2) : null;
-    const note = shown
-      ? `Buy request — price shown to client: ${p!.currency} ${shown}/year${hit.premium ? ' (premium domain)' : ''}`
-      : `Buy request${hit.premium ? ' (premium domain)' : ''}`;
+    const note = hit.premium
+      ? 'Buy request — PREMIUM domain: no price shown to client, confirm the premium price with the client before buying'
+      : shown
+        ? `Buy request — price shown to client: ${p!.currency} ${shown}/year`
+        : 'Buy request';
     const domainRequest = await DomainRequestService.upsertPending(userId, domain, note, null, 'BUY', null, null);
     return {
       alreadyAssigned: false,
