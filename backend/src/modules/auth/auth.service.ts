@@ -13,6 +13,7 @@ import { env } from '../../config/env';
 import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
 import { ConnectionTester } from '../accounts/connection-tester';
+import { AdminNotificationService } from '../admin/admin-notification.service';
 
 export class AuthService {
   public static async register(input: RegisterInput, req?: Request) {
@@ -208,6 +209,208 @@ export class AuthService {
     }
     const updated = await prisma.user.update({ where: { id: userId }, data: { email: newEmail } });
     return this.sanitizeUser(updated);
+  }
+
+
+  /**
+   * Dual-OTP login-email change, step 1: the user types their full current
+   * login email plus the new email. One 6-digit OTP is emailed to the
+   * current address and a different one to the new address; the email only
+   * changes when BOTH codes verify (step 2). Codes are stored SHA-256
+   * hashed, expire in 10 minutes, allow 5 attempts, resend cooldown 60s.
+   */
+  public static async requestEmailChangeOtp(userId: string, currentEmailRaw: string, newEmailRaw: string) {
+    const fail = (message: string, statusCode: number): never => {
+      throw Object.assign(new Error(message), { statusCode });
+    };
+    const currentEmail = String(currentEmailRaw || '').trim().toLowerCase();
+    const newEmail = String(newEmailRaw || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(currentEmail)) fail('Please enter your full current login email', 400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) fail('Please enter a valid new email address', 400);
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) fail('User not found', 404);
+    if (currentEmail !== user!.email.toLowerCase()) {
+      fail('The current email you entered does not match your login email', 400);
+    }
+    if (newEmail === user!.email.toLowerCase()) fail('This is already your login email', 400);
+    const existing = await prisma.user.findUnique({ where: { email: newEmail } });
+    if (existing) fail('This email is already used by another account', 409);
+
+    const pending = await prisma.emailChangeOtp.findFirst({
+      where: { userId },
+      orderBy: { createdAt: 'desc' }
+    });
+    if (pending && Date.now() - pending.lastSentAt.getTime() < 60 * 1000) {
+      const wait = Math.ceil((60 * 1000 - (Date.now() - pending.lastSentAt.getTime())) / 1000);
+      fail(`Please wait ${wait} seconds before requesting new codes`, 429);
+    }
+
+    const makeOtp = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    const hashOtp = (otp: string) => crypto.createHash('sha256').update(otp).digest('hex');
+    const currentOtp = makeOtp();
+    let newOtp = makeOtp();
+    while (newOtp === currentOtp) newOtp = makeOtp();
+
+    const otpEmail = (to: string, otp: string, which: string) => ({
+      to,
+      subject: `[Unified Mail] Your email-change code: ${otp}`,
+      text: [
+        `Hello ${user!.name},`,
+        ``,
+        `Use this code to confirm changing your Unified Mail login email from ${user!.email} to ${newEmail}.`,
+        `This code was sent to your ${which} email address.`,
+        ``,
+        `Code: ${otp}`,
+        ``,
+        `It expires in 10 minutes. If you did not request this change, ignore this email — your login email will not change.`
+      ].join('\n'),
+      html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; padding: 24px;">
+        <h2 style="margin: 0 0 10px; color: #1e293b; font-size: 18px;">Confirm your login email change</h2>
+        <p style="margin: 0 0 6px; color: #334155; font-size: 14px; line-height: 1.6;">Hello ${user!.name}, use this code to confirm changing your Unified Mail login email from <strong>${user!.email}</strong> to <strong>${newEmail}</strong>. This code was sent to your ${which} email address.</p>
+        <p style="margin: 16px 0; text-align: center;"><span style="display: inline-block; font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; background: #eef2ff; border-radius: 12px; padding: 10px 22px;">${otp}</span></p>
+        <p style="margin: 0; color: #64748b; font-size: 13px; line-height: 1.6;">It expires in 10 minutes. If you did not request this change, ignore this email — your login email will not change.</p>
+      </div>`
+    });
+
+    const sentCurrent = await AdminNotificationService.sendSystemEmail(otpEmail(user!.email, currentOtp, 'current'));
+    if (!sentCurrent.sent) {
+      fail(`Could not send the code to your current email: ${sentCurrent.error || 'SMTP is not configured'}`, 409);
+    }
+    const sentNew = await AdminNotificationService.sendSystemEmail(otpEmail(newEmail, newOtp, 'new'));
+    if (!sentNew.sent) {
+      fail(`Could not send the code to the new email: ${sentNew.error || 'SMTP is not configured'}`, 409);
+    }
+
+    await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+    await prisma.emailChangeOtp.create({
+      data: {
+        userId,
+        currentEmail: user!.email.toLowerCase(),
+        newEmail,
+        currentOtpHash: hashOtp(currentOtp),
+        newOtpHash: hashOtp(newOtp),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        lastSentAt: new Date()
+      }
+    });
+
+    return { currentEmail: user!.email, newEmail, expiresInSeconds: 600, resendCooldownSeconds: 60 };
+  }
+
+  /**
+   * Dual-OTP login-email change, step 2: both codes must match the pending
+   * request. Wrong codes count towards a 5-attempt lock. On success only
+   * User.email changes — mailboxes/domains and the current session stay.
+   */
+  public static async verifyEmailChangeOtp(userId: string, currentOtpRaw: string, newOtpRaw: string, req?: Request) {
+    const fail = (message: string, statusCode: number): never => {
+      throw Object.assign(new Error(message), { statusCode });
+    };
+    const currentOtp = String(currentOtpRaw || '').trim();
+    const newOtp = String(newOtpRaw || '').trim();
+    if (!/^\d{6}$/.test(currentOtp) || !/^\d{6}$/.test(newOtp)) {
+      fail('Enter both 6-digit codes', 400);
+    }
+
+    const pending = await prisma.emailChangeOtp.findFirst({
+      where: { userId },
+      orderBy: { createdAt: 'desc' }
+    });
+    if (!pending) fail('No email change is in progress. Request new codes first.', 400);
+    if (pending!.expiresAt.getTime() < Date.now()) {
+      await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      fail('These codes have expired. Request new codes.', 400);
+    }
+    if (pending!.attempts >= 5) {
+      await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      fail('Too many wrong attempts. Request new codes.', 429);
+    }
+
+    const hashOtp = (otp: string) => crypto.createHash('sha256').update(otp).digest('hex');
+    const match = (otp: string, hash: string) =>
+      crypto.timingSafeEqual(Buffer.from(hashOtp(otp)), Buffer.from(hash));
+    const currentOk = match(currentOtp, pending!.currentOtpHash);
+    const newOk = match(newOtp, pending!.newOtpHash);
+
+    if (!currentOk || !newOk) {
+      const updated = await prisma.emailChangeOtp.update({
+        where: { id: pending!.id },
+        data: { attempts: { increment: 1 } }
+      });
+      const left = Math.max(0, 5 - updated.attempts);
+      if (left === 0) await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      const which = !currentOk && !newOk
+        ? 'Both codes are incorrect'
+        : !currentOk
+          ? 'The code sent to your current email is incorrect'
+          : 'The code sent to your new email is incorrect';
+      fail(`${which}. ${left} attempt(s) left.`, 400);
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) fail('User not found', 404);
+    if (user!.email.toLowerCase() !== pending!.currentEmail) {
+      await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      fail('Your login email has already changed. Request new codes.', 409);
+    }
+    const existing = await prisma.user.findUnique({ where: { email: pending!.newEmail } });
+    if (existing && existing.id !== userId) {
+      await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      fail('This email is now used by another account', 409);
+    }
+
+    const updatedUser = await prisma.user.update({
+      where: { id: userId },
+      data: { email: pending!.newEmail }
+    });
+    await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+    await AuditService.log({
+      actorId: userId,
+      action: 'USER_EMAIL_CHANGED_OTP',
+      targetUserId: userId,
+      targetType: 'USER',
+      targetId: userId,
+      metadata: { from: pending!.currentEmail, to: pending!.newEmail },
+      req
+    });
+    return this.sanitizeUser(updatedUser);
+  }
+
+  /** Update own profile fields (name). Email changes go through the OTP flow. */
+  public static async updateProfile(userId: string, nameRaw: string) {
+    const name = String(nameRaw || '').trim();
+    if (name.length < 2 || name.length > 80) {
+      throw Object.assign(new Error('Please enter a name (2–80 characters)'), { statusCode: 400 });
+    }
+    const updated = await prisma.user.update({ where: { id: userId }, data: { name } });
+    return this.sanitizeUser(updated);
+  }
+
+  /** Change own password; current session stays valid. */
+  public static async changePassword(userId: string, currentPassword: string, newPassword: string, req?: Request) {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    const isValid = await bcrypt.compare(currentPassword || '', user!.passwordHash);
+    if (!isValid) throw Object.assign(new Error('Current password is incorrect'), { statusCode: 401 });
+    if (!newPassword || newPassword.length < 8) {
+      throw Object.assign(new Error('New password must be at least 8 characters'), { statusCode: 400 });
+    }
+    if (newPassword === currentPassword) {
+      throw Object.assign(new Error('New password must be different from the current password'), { statusCode: 400 });
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    await AuditService.log({
+      actorId: userId,
+      action: 'USER_PASSWORD_CHANGED',
+      targetUserId: userId,
+      targetType: 'USER',
+      targetId: userId,
+      metadata: {},
+      req
+    });
+    return { changed: true };
   }
 
   public static async reauthenticate(userId: string, password: string): Promise<string> {
@@ -426,7 +629,8 @@ export class AuthService {
       maxAccounts: user.maxAccounts,
       dailySendLimit: user.dailySendLimit,
       storageQuotaBytes: user.storageQuotaBytes.toString(),
-      forcePasswordReset: user.forcePasswordReset
+      forcePasswordReset: user.forcePasswordReset,
+      createdAt: user.createdAt ? new Date(user.createdAt).toISOString() : undefined
     };
   }
 }

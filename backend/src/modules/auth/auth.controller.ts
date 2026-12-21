@@ -80,6 +80,54 @@ export class AuthController {
     }
   }
 
+  public static async requestEmailChangeOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { currentEmail, newEmail } = req.body || {};
+      const result = await AuthService.requestEmailChangeOtp(req.user!.id, currentEmail, newEmail);
+      res.status(200).json({
+        success: true,
+        message: 'Codes sent to both email addresses. Enter both to confirm the change.',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async verifyEmailChangeOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { currentOtp, newOtp } = req.body || {};
+      const profile = await AuthService.verifyEmailChangeOtp(req.user!.id, currentOtp, newOtp, req);
+      res.status(200).json({
+        success: true,
+        message: 'Login email updated. Use the new email next time you sign in.',
+        data: profile
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { name } = req.body || {};
+      const profile = await AuthService.updateProfile(req.user!.id, name);
+      res.status(200).json({ success: true, message: 'Profile updated', data: profile });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async changePassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { currentPassword, newPassword } = req.body || {};
+      await AuthService.changePassword(req.user!.id, currentPassword, newPassword, req);
+      res.status(200).json({ success: true, message: 'Password changed' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (req.sessionRecord?.id) {

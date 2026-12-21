@@ -90,6 +90,7 @@ model User {
   domainAssignments    DomainAssignment[]
   domainRequests       DomainRequest[]
   userPackages         UserPackage[]
+  emailChangeOtps      EmailChangeOtp[]
 
   @@index([role, status])
   @@index([parentId])
@@ -428,4 +429,23 @@ model Coupon {
   isActive        Boolean   @default(true)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+}
+
+// Dual-OTP login-email change: one OTP is emailed to the current login
+// email and a different one to the new email; both must verify before
+// User.email changes. Only SHA-256 hashes are stored, never the codes.
+model EmailChangeOtp {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentEmail   String
+  newEmail       String
+  currentOtpHash String
+  newOtpHash     String
+  attempts       Int      @default(0)
+  expiresAt      DateTime
+  lastSentAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

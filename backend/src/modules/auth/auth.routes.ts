@@ -10,6 +10,10 @@ router.post('/webmail/login', AuthController.webmailLogin);
 router.get('/me', authenticate, AuthController.getMe);
 router.post('/reauth', authenticate, AuthController.reauthenticate);
 router.post('/change-email', authenticate, AuthController.changeEmail);
+router.post('/change-email/request', authenticate, AuthController.requestEmailChangeOtp);
+router.post('/change-email/verify', authenticate, AuthController.verifyEmailChangeOtp);
+router.patch('/profile', authenticate, AuthController.updateProfile);
+router.post('/change-password', authenticate, AuthController.changePassword);
 router.post('/logout', authenticate, AuthController.logout);
 
 export const authRoutes = router;

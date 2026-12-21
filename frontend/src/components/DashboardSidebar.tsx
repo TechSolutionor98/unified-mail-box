@@ -13,7 +13,8 @@ import {
   ChevronDown,
   ChevronRight,
   X,
-  Users
+  Users,
+  UserRound
 } from 'lucide-react';
 
 interface DashboardSidebarProps {
@@ -173,6 +174,17 @@ export function DashboardSidebar({
             <span className="flex items-center gap-2.5">
               <Users className="w-4 h-4 shrink-0" />
               <span>User Management</span>
+            </span>
+          </Link>
+
+          <Link
+            href="/profile"
+            onClick={onCloseMobile}
+            className={navItemClass(isActive('/profile'))}
+          >
+            <span className="flex items-center gap-2.5">
+              <UserRound className="w-4 h-4 shrink-0" />
+              <span>My Profile</span>
             </span>
           </Link>
         </div>

@@ -18,6 +18,7 @@ export interface AuthenticatedUser {
   dailySendLimit: number;
   storageQuotaBytes: string;
   forcePasswordReset: boolean;
+  createdAt?: string;
   mailboxId?: string;
   impersonatedBy?: {
     adminId: string;

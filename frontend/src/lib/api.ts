@@ -28,7 +28,7 @@ api.interceptors.response.use(
       const pathname = window.location.pathname;
       const publicAuth = ['/login', '/register', '/admin/login', '/webmail/login'].some((route) => pathname === route || pathname.startsWith(`${route}/`));
       // Password confirmation failures must remain visible in the current form.
-      const passwordConfirmation = ['/auth/reauth', '/auth/change-email'].includes(error.config?.url) || error.response.data?.reauthRequired;
+      const passwordConfirmation = ['/auth/reauth', '/auth/change-email', '/auth/change-password'].includes(error.config?.url) || error.response.data?.reauthRequired;
       if (!publicAuth && !passwordConfirmation) {
         localStorage.removeItem('token');
         localStorage.removeItem('user');

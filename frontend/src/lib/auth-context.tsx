@@ -13,6 +13,8 @@ export interface User {
   maxAccounts: number;
   dailySendLimit: number;
   storageQuotaBytes: string;
+  createdAt?: string;
+  connectedAccountsCount?: number;
   mailboxId?: string;
 }
 

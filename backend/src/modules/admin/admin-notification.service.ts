@@ -383,6 +383,51 @@ export class AdminNotificationService {
   }
 
   /**
+   * Sends one system email (e.g. an OTP) through the configured SMTP
+   * sender. Returns sent:false with an honest error when no SMTP sender
+   * is configured — callers must not claim success in that case.
+   */
+  public static async sendSystemEmail(payload: {
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+  }): Promise<{ sent: boolean; error: string | null }> {
+    if (env.NODE_ENV === 'test') {
+      return { sent: false, error: 'Skipped network SMTP in test environment' };
+    }
+    const smtp = await this.resolveSmtpConfig();
+    if (!smtp) {
+      return {
+        sent: false,
+        error: 'No SMTP sender configured yet (configure SMTP in Alerts Settings or connect an active mailbox).'
+      };
+    }
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtp.host,
+        port: smtp.port,
+        secure: smtp.secure,
+        auth: { user: smtp.user, pass: smtp.pass },
+        tls: { rejectUnauthorized: false },
+        connectionTimeout: 12000,
+        greetingTimeout: 12000
+      });
+      await transporter.sendMail({
+        from: `"Unified Mail" <${smtp.from}>`,
+        to: payload.to.trim().toLowerCase(),
+        subject: payload.subject,
+        text: payload.text,
+        html: payload.html
+      });
+      return { sent: true, error: null };
+    } catch (err: any) {
+      console.warn('[SystemEmail] Failed sending email:', err.message);
+      return { sent: false, error: err.message || 'SMTP send failed' };
+    }
+  }
+
+  /**
    * Saves an in-app Admin notification and sends an email alert when a user requests a new domain.
    */
   public static async notifyNewDomainRequest(params: {
