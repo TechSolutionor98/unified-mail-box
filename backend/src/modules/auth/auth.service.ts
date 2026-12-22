@@ -42,11 +42,21 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(input.password, 12);
 
+    const clean = (v?: string) => (v && v.trim() ? v.trim() : null);
     const user = await prisma.user.create({
       data: {
         email: input.email.toLowerCase(),
         passwordHash,
         name: input.name,
+        // Public registration is business registration: the top-level
+        // account is the business, name above is the contact person.
+        isBusiness: true,
+        businessName: clean(input.businessName) || input.name.trim(),
+        businessPhone: clean(input.businessPhone),
+        businessAddress: clean(input.businessAddress),
+        businessCity: clean(input.businessCity),
+        businessCountry: clean(input.businessCountry),
+        businessWebsite: clean(input.businessWebsite),
         role: Role.USER,
         status: UserStatus.ACTIVE,
         maxAccounts: 5,
@@ -377,13 +387,66 @@ export class AuthService {
     return this.sanitizeUser(updatedUser);
   }
 
-  /** Update own profile fields (name). Email changes go through the OTP flow. */
-  public static async updateProfile(userId: string, nameRaw: string) {
-    const name = String(nameRaw || '').trim();
-    if (name.length < 2 || name.length > 80) {
-      throw Object.assign(new Error('Please enter a name (2–80 characters)'), { statusCode: 400 });
+  /**
+   * Update own profile: contact name and (for business accounts) the
+   * business details. Only fields present in the input are changed;
+   * empty strings clear optional business fields. Email changes go
+   * through the OTP flow, never here.
+   */
+  public static async updateProfile(
+    userId: string,
+    input: {
+      name?: string;
+      businessName?: string;
+      businessPhone?: string;
+      businessAddress?: string;
+      businessCity?: string;
+      businessCountry?: string;
+      businessWebsite?: string;
     }
-    const updated = await prisma.user.update({ where: { id: userId }, data: { name } });
+  ) {
+    const data: Record<string, string | boolean | null> = {};
+    if (input.name !== undefined) {
+      const name = String(input.name || '').trim();
+      if (name.length < 2 || name.length > 80) {
+        throw Object.assign(new Error('Please enter a name (2–80 characters)'), { statusCode: 400 });
+      }
+      data.name = name;
+    }
+    const limits: Record<string, number> = {
+      businessName: 160,
+      businessPhone: 40,
+      businessAddress: 300,
+      businessCity: 100,
+      businessCountry: 100,
+      businessWebsite: 300
+    };
+    for (const field of Object.keys(limits)) {
+      const raw = (input as Record<string, unknown>)[field];
+      if (raw === undefined) continue;
+      const value = String(raw || '').trim();
+      if (value.length > limits[field]) {
+        throw Object.assign(new Error(`${field} is too long (max ${limits[field]} characters)`), { statusCode: 400 });
+      }
+      if (field === 'businessName' && value && value.length < 2) {
+        throw Object.assign(new Error('Business name must be at least 2 characters'), { statusCode: 400 });
+      }
+      data[field] = value || null;
+    }
+    if (Object.keys(data).length === 0) {
+      throw Object.assign(new Error('Nothing to update'), { statusCode: 400 });
+    }
+    // Saving business details marks a top-level account as a business
+    // (legacy accounts become explicit). Sub-users keep parent's business.
+    const existing = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { parentId: true, role: true }
+    });
+    if (!existing) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    if (!existing.parentId && existing.role === Role.USER && data.businessName) {
+      data.isBusiness = true;
+    }
+    const updated = await prisma.user.update({ where: { id: userId }, data });
     return this.sanitizeUser(updated);
   }
 
@@ -630,6 +693,14 @@ export class AuthService {
       dailySendLimit: user.dailySendLimit,
       storageQuotaBytes: user.storageQuotaBytes.toString(),
       forcePasswordReset: user.forcePasswordReset,
+      parentId: user.parentId ?? null,
+      isBusiness: user.isBusiness ?? false,
+      businessName: user.businessName ?? null,
+      businessPhone: user.businessPhone ?? null,
+      businessAddress: user.businessAddress ?? null,
+      businessCity: user.businessCity ?? null,
+      businessCountry: user.businessCountry ?? null,
+      businessWebsite: user.businessWebsite ?? null,
       createdAt: user.createdAt ? new Date(user.createdAt).toISOString() : undefined
     };
   }

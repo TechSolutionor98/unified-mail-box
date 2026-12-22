@@ -9,7 +9,7 @@ export class AuthController {
       const result = await AuthService.register(validated, req);
       res.status(201).json({
         success: true,
-        message: 'Account registered successfully',
+        message: 'Business account registered successfully',
         data: result
       });
     } catch (error) {
@@ -110,8 +110,17 @@ export class AuthController {
 
   public static async updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { name } = req.body || {};
-      const profile = await AuthService.updateProfile(req.user!.id, name);
+      const { name, businessName, businessPhone, businessAddress, businessCity, businessCountry, businessWebsite } =
+        req.body || {};
+      const profile = await AuthService.updateProfile(req.user!.id, {
+        name,
+        businessName,
+        businessPhone,
+        businessAddress,
+        businessCity,
+        businessCountry,
+        businessWebsite
+      });
       res.status(200).json({ success: true, message: 'Profile updated', data: profile });
     } catch (error) {
       next(error);

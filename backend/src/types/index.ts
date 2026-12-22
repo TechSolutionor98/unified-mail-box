@@ -18,6 +18,14 @@ export interface AuthenticatedUser {
   dailySendLimit: number;
   storageQuotaBytes: string;
   forcePasswordReset: boolean;
+  parentId?: string | null;
+  isBusiness?: boolean;
+  businessName?: string | null;
+  businessPhone?: string | null;
+  businessAddress?: string | null;
+  businessCity?: string | null;
+  businessCountry?: string | null;
+  businessWebsite?: string | null;
   createdAt?: string;
   mailboxId?: string;
   impersonatedBy?: {
@@ -84,7 +92,16 @@ export const registerSchema = z.object({
     .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
     .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
     .regex(/[0-9]/, 'Password must contain at least one number'),
-  name: z.string().trim().min(2, 'Name must be at least 2 characters long')
+  name: z.string().trim().min(2, 'Name must be at least 2 characters long'),
+  // Business registration: the register page requires businessName; kept
+  // optional at the API layer so older clients/tests keep working (the
+  // account is still created as a business, name used as fallback).
+  businessName: z.string().trim().min(2, 'Business name must be at least 2 characters long').max(160).optional(),
+  businessPhone: z.string().trim().max(40).optional(),
+  businessAddress: z.string().trim().max(300).optional(),
+  businessCity: z.string().trim().max(100).optional(),
+  businessCountry: z.string().trim().max(100).optional(),
+  businessWebsite: z.string().trim().max(300).optional()
 });
 
 export const reauthSchema = z.object({

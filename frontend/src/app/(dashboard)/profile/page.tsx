@@ -16,7 +16,8 @@ import {
   AlertCircle,
   ArrowLeft,
   Send,
-  Lock
+  Lock,
+  Building2
 } from 'lucide-react';
 
 const cardClass =
@@ -80,6 +81,53 @@ export default function ProfilePage() {
       showToast(false, errText(err, 'Could not update your profile.'));
     } finally {
       setSavingName(false);
+    }
+  };
+
+  // --- Business details (top-level business account) ---
+  const [business, setBusiness] = useState({
+    businessName: '',
+    businessPhone: '',
+    businessAddress: '',
+    businessCity: '',
+    businessCountry: '',
+    businessWebsite: ''
+  });
+  const [savingBusiness, setSavingBusiness] = useState(false);
+  useEffect(() => {
+    if (!user) return;
+    setBusiness({
+      businessName: user.businessName || '',
+      businessPhone: user.businessPhone || '',
+      businessAddress: user.businessAddress || '',
+      businessCity: user.businessCity || '',
+      businessCountry: user.businessCountry || '',
+      businessWebsite: user.businessWebsite || ''
+    });
+  }, [user?.businessName, user?.businessPhone, user?.businessAddress, user?.businessCity, user?.businessCountry, user?.businessWebsite]);
+
+  const saveBusiness = async () => {
+    if (savingBusiness) return;
+    if (business.businessName.trim().length < 2) {
+      showToast(false, 'Please enter your business name.');
+      return;
+    }
+    setSavingBusiness(true);
+    try {
+      await api.patch('/auth/profile', {
+        businessName: business.businessName.trim(),
+        businessPhone: business.businessPhone.trim(),
+        businessAddress: business.businessAddress.trim(),
+        businessCity: business.businessCity.trim(),
+        businessCountry: business.businessCountry.trim(),
+        businessWebsite: business.businessWebsite.trim()
+      });
+      await refreshProfile();
+      showToast(true, 'Business details updated.');
+    } catch (err: any) {
+      showToast(false, errText(err, 'Could not update business details.'));
+    } finally {
+      setSavingBusiness(false);
     }
   };
 
@@ -209,7 +257,7 @@ export default function ProfilePage() {
       <div className="animate-rise">
         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">My Profile</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Update your name, login email and password.
+          Update your business details, name, login email and password.
         </p>
       </div>
 
@@ -242,6 +290,11 @@ export default function ProfilePage() {
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-500/30">
                     <ShieldCheck className="w-3 h-3" /> {(user?.role || 'USER').replace('_', ' ')}
                   </span>
+                  {user?.businessName && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30">
+                      <Building2 className="w-3 h-3" /> {user.businessName}
+                    </span>
+                  )}
                   {memberSince && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
                       <CalendarDays className="w-3 h-3" /> Member since {memberSince}
@@ -286,6 +339,104 @@ export default function ProfilePage() {
               </button>
             </div>
           </section>
+
+          {/* Business details card — top-level business account only */}
+          {!user?.parentId && user?.role === 'USER' && (
+            <section className={cardClass}>
+              <SectionHeader
+                Icon={Building2}
+                title="Business Details"
+                subtitle="Your business information as shown to the admin team. Keep it up to date."
+              />
+              <div className="space-y-4">
+                <div>
+                  <label className={labelClass} htmlFor="business-name">Business name</label>
+                  <input
+                    id="business-name"
+                    type="text"
+                    value={business.businessName}
+                    onChange={(e) => setBusiness((p) => ({ ...p, businessName: e.target.value }))}
+                    placeholder="Acme Trading LLC"
+                    autoComplete="organization"
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className={labelClass} htmlFor="business-phone">Business phone</label>
+                    <input
+                      id="business-phone"
+                      type="tel"
+                      value={business.businessPhone}
+                      onChange={(e) => setBusiness((p) => ({ ...p, businessPhone: e.target.value }))}
+                      placeholder="+971 50 000 0000"
+                      autoComplete="tel"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass} htmlFor="business-website">Website</label>
+                    <input
+                      id="business-website"
+                      type="text"
+                      value={business.businessWebsite}
+                      onChange={(e) => setBusiness((p) => ({ ...p, businessWebsite: e.target.value }))}
+                      placeholder="www.example.com"
+                      autoComplete="url"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="business-address">Business address</label>
+                  <input
+                    id="business-address"
+                    type="text"
+                    value={business.businessAddress}
+                    onChange={(e) => setBusiness((p) => ({ ...p, businessAddress: e.target.value }))}
+                    placeholder="Street, building, area"
+                    autoComplete="street-address"
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className={labelClass} htmlFor="business-city">City</label>
+                    <input
+                      id="business-city"
+                      type="text"
+                      value={business.businessCity}
+                      onChange={(e) => setBusiness((p) => ({ ...p, businessCity: e.target.value }))}
+                      placeholder="Dubai"
+                      autoComplete="address-level2"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass} htmlFor="business-country">Country</label>
+                    <input
+                      id="business-country"
+                      type="text"
+                      value={business.businessCountry}
+                      onChange={(e) => setBusiness((p) => ({ ...p, businessCountry: e.target.value }))}
+                      placeholder="United Arab Emirates"
+                      autoComplete="country-name"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={saveBusiness}
+                  disabled={savingBusiness || business.businessName.trim().length < 2}
+                  className={primaryBtn}
+                >
+                  {savingBusiness ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Building2 className="w-3.5 h-3.5" />}
+                  {savingBusiness ? 'Saving…' : 'Save Business Details'}
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* Change email card */}
           <section className={cardClass}>

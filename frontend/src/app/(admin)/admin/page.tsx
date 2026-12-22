@@ -37,11 +37,13 @@ import {
   Ban,
   TicketPercent,
   Megaphone,
-  ReceiptText
+  ReceiptText,
+  Building2
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
 import { AdminDomainRequests } from '@/components/AdminDomainRequests';
+import { AdminBusinesses, type BusinessItem } from '@/components/AdminBusinesses';
 import { AssignDomainsModal, type CachedHostingerDomain } from '@/components/AssignDomainsModal';
 import {
   PackagesSection,
@@ -61,6 +63,13 @@ interface UserItem {
   role: string;
   status?: string;
   parentId?: string | null;
+  isBusiness?: boolean;
+  businessName?: string | null;
+  businessPhone?: string | null;
+  businessAddress?: string | null;
+  businessCity?: string | null;
+  businessCountry?: string | null;
+  businessWebsite?: string | null;
   storageQuotaBytes: string;
   storageUsedBytes?: string;
   subUsersCount?: number;
@@ -88,7 +97,7 @@ export default function AdminPage() {
   const { theme, toggleTheme } = useTheme();
 
   // Active Admin Sub-tab
-  const [activeTab, setActiveTab] = useState<'domainRequests' | 'mailboxes' | 'users' | 'system' | 'hostinger' | 'subscriptions' | 'packages' | 'coupons' | 'communicator'>('domainRequests');
+  const [activeTab, setActiveTab] = useState<'domainRequests' | 'mailboxes' | 'users' | 'system' | 'hostinger' | 'subscriptions' | 'packages' | 'coupons' | 'communicator' | 'businesses'>('domainRequests');
   const [pendingDomainRequests, setPendingDomainRequests] = useState(0);
   // Mobile sidebar drawer
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -133,6 +142,7 @@ export default function AdminPage() {
   const [domainsUser, setDomainsUser] = useState<UserItem | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [packageUser, setPackageUser] = useState<UserItem | null>(null);
+  const [businessesRefreshKey, setBusinessesRefreshKey] = useState(0);
 
   // General Notification
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -168,7 +178,7 @@ export default function AdminPage() {
       // Deep link from the client portal (sidebar / profile dropdown):
       // /admin?tab=users opens User Management directly.
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests' || tabParam === 'subscriptions' || tabParam === 'packages' || tabParam === 'coupons' || tabParam === 'communicator') {
+      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests' || tabParam === 'subscriptions' || tabParam === 'packages' || tabParam === 'coupons' || tabParam === 'communicator' || tabParam === 'businesses') {
         setActiveTab(tabParam);
       }
       fetchUsers();
@@ -308,6 +318,7 @@ export default function AdminPage() {
       const res = await api.get('/admin/users');
       if (res.data?.success) {
         setUsersList(res.data.data);
+        setBusinessesRefreshKey((k) => k + 1);
       }
     } catch (err) {
       console.error('Failed to load users:', err);
@@ -444,6 +455,7 @@ export default function AdminPage() {
     packages: { title: 'Packages', subtitle: 'Storage plans you can assign to users' },
     coupons: { title: 'Coupons', subtitle: 'Discount codes for package assignment' },
     communicator: { title: 'Communicator', subtitle: 'Announcement email to users' },
+    businesses: { title: 'All Businesses', subtitle: 'Business accounts, packages, domains and storage' },
     system: { title: 'Health & Access', subtitle: 'Role, health and audit permissions' },
     hostinger: { title: 'Hostinger Integration', subtitle: 'API token and auto-provisioning' }
   } as const;
@@ -564,6 +576,7 @@ export default function AdminPage() {
             <p className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-[0.16em] px-2.5 pb-2">Superadmin</p>
             <div className="space-y-1.5">
               {([
+                { tab: 'businesses', label: 'All Businesses', Icon: Building2 },
                 { tab: 'subscriptions', label: 'Package Subscription', Icon: ReceiptText },
                 { tab: 'packages', label: 'Packages', Icon: PackageIcon },
                 { tab: 'coupons', label: 'Coupons', Icon: TicketPercent },
@@ -582,6 +595,11 @@ export default function AdminPage() {
                     <Icon className={`w-[18px] h-[18px] shrink-0 transition-colors ${activeTab === tab ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'}`} />
                     <span className="truncate">{label}</span>
                   </span>
+                  {tab === 'businesses' && usersList.filter((u) => u.role === 'USER' && !u.parentId).length > 0 && (
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${activeTab === tab ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
+                      {usersList.filter((u) => u.role === 'USER' && !u.parentId).length}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -1151,6 +1169,22 @@ export default function AdminPage() {
             </div>
           )}
 
+          {activeTab === 'businesses' && (
+            <AdminBusinesses
+              showToast={showToast}
+              refreshKey={businessesRefreshKey}
+              currentUserId={user.id}
+              onChanged={fetchUsers}
+              onAssignPackage={(b: BusinessItem) => setPackageUser(b as UserItem)}
+              onAssignDomains={(b: BusinessItem) => setDomainsUser(b as UserItem)}
+              onAdjustStorage={(b: BusinessItem) => {
+                setEditingUser(b as UserItem);
+                setNewUserStorageBytes(Math.max(1024, Number(b.storageQuotaBytes || 0)));
+              }}
+              onResetPassword={(b: BusinessItem) => { setResetUser(b as UserItem); setResetPassword(''); setResetError(null); }}
+              onToggleStatus={(b: BusinessItem) => toggleUserStatus(b as UserItem)}
+            />
+          )}
           {activeTab === 'subscriptions' && <SubscriptionsSection showToast={showToast} />}
           {activeTab === 'packages' && <PackagesSection showToast={showToast} />}
           {activeTab === 'coupons' && <CouponsSection showToast={showToast} />}

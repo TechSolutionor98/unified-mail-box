@@ -97,6 +97,14 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       dailySendLimit: user.dailySendLimit,
       storageQuotaBytes: user.storageQuotaBytes.toString(),
       forcePasswordReset: user.forcePasswordReset,
+      parentId: user.parentId ?? null,
+      isBusiness: user.isBusiness ?? false,
+      businessName: user.businessName ?? null,
+      businessPhone: user.businessPhone ?? null,
+      businessAddress: user.businessAddress ?? null,
+      businessCity: user.businessCity ?? null,
+      businessCountry: user.businessCountry ?? null,
+      businessWebsite: user.businessWebsite ?? null,
       impersonatedBy: decoded.impersonationId
         ? { adminId: decoded.userId, sessionId: decoded.sessionId }
         : undefined

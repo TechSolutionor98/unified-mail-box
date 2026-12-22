@@ -13,6 +13,14 @@ export interface User {
   maxAccounts: number;
   dailySendLimit: number;
   storageQuotaBytes: string;
+  parentId?: string | null;
+  isBusiness?: boolean;
+  businessName?: string | null;
+  businessPhone?: string | null;
+  businessAddress?: string | null;
+  businessCity?: string | null;
+  businessCountry?: string | null;
+  businessWebsite?: string | null;
   createdAt?: string;
   connectedAccountsCount?: number;
   mailboxId?: string;

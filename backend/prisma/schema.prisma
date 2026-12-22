@@ -76,6 +76,17 @@ model User {
   // Sub-users: a regular user creates sub-users under themselves and
   // shares mailbox access with them. Null = top-level account.
   parentId             String?
+  // Businesses: a top-level USER account IS a business account (the same
+  // row, no parallel system). isBusiness marks accounts registered/added
+  // explicitly as a business; older top-level users are businesses too
+  // and appear in All Businesses even with isBusiness=false (legacy).
+  isBusiness           Boolean                @default(false)
+  businessName         String?
+  businessPhone        String?
+  businessAddress      String?
+  businessCity         String?
+  businessCountry      String?
+  businessWebsite      String?
   parent               User?                  @relation("SubUsers", fields: [parentId], references: [id], onDelete: Cascade)
   subUsers             User[]                 @relation("SubUsers")
   createdAt            DateTime               @default(now())
@@ -94,6 +105,7 @@ model User {
 
   @@index([role, status])
   @@index([parentId])
+  @@index([isBusiness, parentId])
 }
 
 // Admin-controlled: which business domains a user may create/manage Hostinger mailboxes in.
