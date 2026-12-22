@@ -364,7 +364,8 @@ function PackageFormPage() {
                 <div className={sectionCardClass}>
                   <p className={sectionHeadingClass}><Shield className="w-4 h-4" /> Options &amp; Modules</p>
                 <div className="space-y-2.5">
-                  <CheckboxField label="Private Superadmin only" checked={form.isPrivate} onChange={(v) => set({ isPrivate: v })} />
+                  <CheckboxField label="Show to users" checked={!form.isPrivate} onChange={(v) => set({ isPrivate: !v })} />
+                  <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 -mt-1 px-1">On: package landing page aur user dashboard mein dikhega. Off: sirf admin ko dikhega, users ko nahi.</p>
                   <CheckboxField label="Enable custom subscription link" checked={form.customSubscriptionLink} onChange={(v) => set({ customSubscriptionLink: v })} />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <CheckboxField label="DNS Manager Module" checked={form.modules.dnsManager} onChange={(v) => setModule('dnsManager', v)} />

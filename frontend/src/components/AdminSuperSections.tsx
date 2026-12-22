@@ -237,7 +237,7 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30">Popular</span>
                   )}
                   {p.isPrivate && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/30">Private</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/30">Hidden from users</span>
                   )}
                 </span>
                 <span
