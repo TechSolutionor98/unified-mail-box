@@ -1,4 +1,5 @@
 import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
 import { prisma } from '../../db';
 import { HostingerService } from '../hostinger/hostinger.service';
 
@@ -266,8 +267,9 @@ export class StorageService {
 
       // If near quota threshold or mailbox has more than 100 messages, prune vaulted emails
       if (isNearQuota || status.exists > 100) {
-        for await (const msg of client.fetch('1:*', { envelope: true, uid: true, size: true })) {
-          if (!msg.envelope || !msg.uid) continue;
+        const candidates: Array<{ uid: number; size: number }> = [];
+        for await (const msg of client.fetch('1:*', { envelope: true, uid: true, size: true, source: true })) {
+          if (!msg.envelope || !msg.uid || !msg.source) continue;
 
           const rawId = msg.envelope.messageId || '';
           if (!rawId) continue;
@@ -276,22 +278,29 @@ export class StorageService {
           const vaultedEmail = await prisma.email.findFirst({
             where: {
               accountId,
-              messageId: { contains: rawId.substring(0, 50) }
+              messageId: rawId
             }
           });
 
           // If safely vaulted and stored on our platform:
           if (vaultedEmail) {
-            try {
-              await client.messageDelete(String(msg.uid), { uid: true });
-              prunedCount++;
-              freedBytes += msg.size || 0;
-            } catch (delErr: any) {
-              console.warn(`[StorageService] Could not prune UID ${msg.uid} from Hostinger:`, delErr.message);
-            }
+            // Sync currently stores message bodies only. Keep the server's copy
+            // when it contains attachments, including inline images.
+            const parsed = await simpleParser(msg.source);
+            if (parsed.attachments.length > 0) continue;
+            candidates.push({ uid: msg.uid, size: msg.size || 0 });
+            if (candidates.length >= 50) break;
+          }
+        }
 
-            // Prune in batches of up to 50 per sync to avoid IMAP timeouts
-            if (prunedCount >= 50) break;
+        // ImapFlow cannot issue another command while a FETCH iterator is open.
+        for (const candidate of candidates) {
+          try {
+            await client.messageDelete(String(candidate.uid), { uid: true });
+            prunedCount++;
+            freedBytes += candidate.size;
+          } catch (delErr: any) {
+            console.warn(`[StorageService] Could not prune UID ${candidate.uid} from Hostinger:`, delErr.message);
           }
         }
 

@@ -18,9 +18,23 @@ export interface AuthenticatedUser {
   dailySendLimit: number;
   storageQuotaBytes: string;
   forcePasswordReset: boolean;
+  parentId?: string | null;
+  isBusiness?: boolean;
+  businessName?: string | null;
+  ownerPhone?: string | null;
+  businessPhone?: string | null;
+  businessAddress?: string | null;
+  businessCity?: string | null;
+  businessCountry?: string | null;
+  businessWebsite?: string | null;
+  createdAt?: string;
+  mailboxId?: string;
   impersonatedBy?: {
     adminId: string;
+    adminName?: string;
+    adminEmail?: string;
     sessionId: string;
+    expiresAt?: string;
   };
 }
 
@@ -29,6 +43,7 @@ export interface JwtTokenPayload {
   email: string;
   role: Role;
   sessionId: string;
+  mailboxId?: string;
   impersonationId?: string;
   iat?: number;
   exp?: number;
@@ -81,7 +96,18 @@ export const registerSchema = z.object({
     .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
     .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
     .regex(/[0-9]/, 'Password must contain at least one number'),
-  name: z.string().trim().min(2, 'Name must be at least 2 characters long')
+  name: z.string().trim().min(2, 'Name must be at least 2 characters long'),
+  // Business registration: the register page requires businessName; kept
+  // optional at the API layer so older clients/tests keep working (the
+  // account is still created as a business, name used as fallback).
+  businessName: z.string().trim().min(2, 'Business name must be at least 2 characters long').max(160).optional(),
+  ownerPhone: z.string().trim().max(40).optional(),
+  // Business contact numbers — may hold several, comma-separated.
+  businessPhone: z.string().trim().max(120).optional(),
+  businessAddress: z.string().trim().max(300).optional(),
+  businessCity: z.string().trim().max(100).optional(),
+  businessCountry: z.string().trim().max(100).optional(),
+  businessWebsite: z.string().trim().max(300).optional()
 });
 
 export const reauthSchema = z.object({
@@ -110,7 +136,7 @@ export type ConnectImapSmtpInput = z.infer<typeof connectImapSmtpSchema>;
 
 export const sendEmailSchema = z.object({
   accountId: z.string().uuid('Invalid account ID'),
-  to: z.union([z.string().email(), z.array(z.string().email())]).transform((val) => Array.isArray(val) ? val : [val]),
+  to: z.union([z.string().email(), z.array(z.string().email()).min(1, 'At least one recipient is required')]).transform((val) => Array.isArray(val) ? val : [val]),
   cc: z.union([z.string().email(), z.array(z.string().email())]).optional().transform((val) => val ? (Array.isArray(val) ? val : [val]) : []),
   bcc: z.union([z.string().email(), z.array(z.string().email())]).optional().transform((val) => val ? (Array.isArray(val) ? val : [val]) : []),
   subject: z.string().default('(No Subject)'),

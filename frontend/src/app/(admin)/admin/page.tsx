@@ -18,7 +18,6 @@ import {
   Moon,
   Sparkles,
   Check,
-  Sliders,
   HardDrive,
   Search,
   Filter,
@@ -31,24 +30,62 @@ import {
   Menu,
   X,
   UserPlus,
-  KeyRound
+  KeyRound,
+  UsersRound,
+  Package as PackageIcon,
+  Ban,
+  TicketPercent,
+  Megaphone,
+  ReceiptText,
+  Building2
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
 import { AdminDomainRequests } from '@/components/AdminDomainRequests';
+import { AdminBusinesses, type BusinessItem } from '@/components/AdminBusinesses';
 import { AssignDomainsModal, type CachedHostingerDomain } from '@/components/AssignDomainsModal';
+import {
+  PackagesSection,
+  SubscriptionsSection,
+  CouponsSection,
+  CommunicatorSection,
+  AssignPackageModal
+} from '@/components/AdminSuperSections';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
+import { StorageInput, formatStorage } from '@/components/StorageInput';
 
 interface UserItem {
   id: string;
   name?: string | null;
   email: string;
   role: string;
+  status?: string;
+  parentId?: string | null;
+  isBusiness?: boolean;
+  businessName?: string | null;
+  businessPhone?: string | null;
+  businessAddress?: string | null;
+  businessCity?: string | null;
+  businessCountry?: string | null;
+  businessWebsite?: string | null;
   storageQuotaBytes: string;
+  storageUsedBytes?: string;
+  subUsersCount?: number;
+  currentPackage?: {
+    id: string;
+    packageId: string;
+    name: string;
+    storageGB: number;
+    startedAt: string;
+    expiresAt: string | null;
+    couponCode: string | null;
+    discountPercent: number | null;
+  } | null;
   createdAt: string;
   _count: {
     emailAccounts: number;
+    subUsers?: number;
   };
   domainAssignments?: Array<{ id: string; domain: string }>;
 }
@@ -59,7 +96,7 @@ export default function AdminPage() {
   const { theme, toggleTheme } = useTheme();
 
   // Active Admin Sub-tab
-  const [activeTab, setActiveTab] = useState<'domainRequests' | 'mailboxes' | 'users' | 'system' | 'hostinger'>('domainRequests');
+  const [activeTab, setActiveTab] = useState<'domainRequests' | 'mailboxes' | 'users' | 'system' | 'hostinger' | 'subscriptions' | 'packages' | 'coupons' | 'communicator' | 'businesses'>('domainRequests');
   const [pendingDomainRequests, setPendingDomainRequests] = useState(0);
   // Mobile sidebar drawer
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -79,7 +116,7 @@ export default function AdminPage() {
   const [usersList, setUsersList] = useState<UserItem[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
-  const [newUserStorageGB, setNewUserStorageGB] = useState(10);
+  const [newUserStorageBytes, setNewUserStorageBytes] = useState(10 * 1024 * 1024 * 1024);
   const [updatingUserStorage, setUpdatingUserStorage] = useState(false);
 
   // Add user (admin creates a client-portal account, domains optional)
@@ -103,6 +140,8 @@ export default function AdminPage() {
   const [syncingDomains, setSyncingDomains] = useState(false);
   const [domainsUser, setDomainsUser] = useState<UserItem | null>(null);
   const [userSearch, setUserSearch] = useState('');
+  const [packageUser, setPackageUser] = useState<UserItem | null>(null);
+  const [businessesRefreshKey, setBusinessesRefreshKey] = useState(0);
 
   // General Notification
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -138,7 +177,7 @@ export default function AdminPage() {
       // Deep link from the client portal (sidebar / profile dropdown):
       // /admin?tab=users opens User Management directly.
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests') {
+      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests' || tabParam === 'subscriptions' || tabParam === 'packages' || tabParam === 'coupons' || tabParam === 'communicator' || tabParam === 'businesses') {
         setActiveTab(tabParam);
       }
       fetchUsers();
@@ -278,6 +317,7 @@ export default function AdminPage() {
       const res = await api.get('/admin/users');
       if (res.data?.success) {
         setUsersList(res.data.data);
+        setBusinessesRefreshKey((k) => k + 1);
       }
     } catch (err) {
       console.error('Failed to load users:', err);
@@ -292,7 +332,7 @@ export default function AdminPage() {
     return Number((num / (1024 * 1024 * 1024)).toFixed(2));
   };
 
-  // Update User Storage Quota
+  // Update business storage quota (business accounts only; backend enforces)
   const handleSaveUserStorage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
@@ -300,7 +340,7 @@ export default function AdminPage() {
     setToast(null);
 
     try {
-      const bytes = Math.round(newUserStorageGB * 1024 * 1024 * 1024);
+      const bytes = Math.max(1024, Math.round(newUserStorageBytes));
       const res = await api.patch(`/admin/users/${editingUser.id}/storage`, {
         storageQuotaBytes: bytes
       });
@@ -308,7 +348,7 @@ export default function AdminPage() {
       if (res.data?.success) {
         setToast({
           type: 'success',
-          message: `Storage for ${editingUser.email} updated to ${newUserStorageGB} GB!`
+          message: `Business storage for ${editingUser.businessName || editingUser.name || editingUser.email} updated to ${formatStorage(bytes)}!`
         });
         setEditingUser(null);
         await fetchUsers();
@@ -316,7 +356,7 @@ export default function AdminPage() {
     } catch (err: any) {
       setToast({
         type: 'error',
-        message: err.response?.data?.error || 'Failed to update user storage'
+        message: err.response?.data?.error || 'Failed to update business storage'
       });
     } finally {
       setUpdatingUserStorage(false);
@@ -363,6 +403,25 @@ export default function AdminPage() {
     }
   };
 
+  const toggleUserStatus = async (u: UserItem) => {
+    const disabling = u.status !== 'SUSPENDED';
+    if (
+      !window.confirm(
+        disabling
+          ? `Disable ${u.email}? They will be signed out and cannot sign in until you enable them again. Their mailboxes and data stay untouched.`
+          : `Enable ${u.email}? They will be able to sign in again.`
+      )
+    )
+      return;
+    try {
+      const res = await api.patch(`/admin/users/${u.id}/status`, { status: disabling ? 'SUSPENDED' : 'ACTIVE' });
+      showToast('success', res.data?.message || 'User status updated');
+      await fetchUsers();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Failed to update user status');
+    }
+  };
+
   const handleAdminLogout = async () => {
     await logout();
     router.push('/admin/login');
@@ -390,7 +449,12 @@ export default function AdminPage() {
   const tabMeta = {
     domainRequests: { title: 'Domain Requests', subtitle: 'Approve new business domains' },
     mailboxes: { title: 'Hostinger Mailboxes', subtitle: 'Synced mailboxes and domain assignments' },
-    users: { title: 'Users & Storage', subtitle: 'Storage quotas and domain assignments' },
+    users: { title: 'All Users', subtitle: 'All accounts and domain assignments — storage and packages belong to the business (All Businesses)' },
+    subscriptions: { title: 'Package Subscription', subtitle: 'Who has which package and when it expires' },
+    packages: { title: 'Packages', subtitle: 'Storage plans you assign to businesses' },
+    coupons: { title: 'Coupons', subtitle: 'Discount codes for package assignment' },
+    communicator: { title: 'Communicator', subtitle: 'Announcement email to users' },
+    businesses: { title: 'All Businesses', subtitle: 'Business accounts, packages, domains and storage' },
     system: { title: 'Health & Access', subtitle: 'Role, health and audit permissions' },
     hostinger: { title: 'Hostinger Integration', subtitle: 'API token and auto-provisioning' }
   } as const;
@@ -405,7 +469,7 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="animate-page-fade min-h-screen bg-slate-50 dark:bg-[#070a13] text-slate-900 dark:text-slate-100 flex relative overflow-hidden transition-colors duration-200">
+    <div className="animate-page-fade h-screen h-[100dvh] bg-slate-100 dark:bg-[#070a13] text-slate-900 dark:text-slate-100 flex relative overflow-hidden transition-colors duration-200">
       {/* Mobile sidebar backdrop */}
       {sidebarOpen && (
         <div
@@ -416,20 +480,20 @@ export default function AdminPage() {
 
       {/* Sidebar — same pattern as the webmail sidebar in inbox */}
       <aside
-        className={`fixed md:relative z-50 inset-y-0 left-0 w-64 bg-white dark:bg-[#0c121e] border-r border-slate-200 dark:border-slate-800/80 flex flex-col shrink-0 shadow-sm transition-transform duration-200 ease-in-out ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        className={`fixed md:relative z-50 inset-y-0 left-0 w-72 max-w-[85vw] bg-white dark:bg-[#0b1120] border-r border-slate-200/90 dark:border-slate-800/80 flex flex-col shrink-0 shadow-[8px_0_30px_-18px_rgba(15,23,42,0.35)] transition-transform duration-200 ease-in-out ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           }`}
       >
         {/* Brand */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="px-5 pt-5 pb-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-600/25">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 text-white flex items-center justify-center shadow-lg shadow-indigo-600/30 ring-1 ring-white/20">
               <Shield className="w-5 h-5" />
             </div>
             <div>
-              <p className="font-extrabold text-sm text-slate-900 dark:text-white tracking-tight leading-none">
+              <p className="font-extrabold text-[15px] text-slate-900 dark:text-white tracking-tight leading-none">
                 Unified Mail Box
               </p>
-              <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold tracking-wide uppercase mt-1">
+              <p className="inline-flex items-center gap-1 text-[10px] text-indigo-600 dark:text-indigo-400 font-extrabold tracking-[0.14em] uppercase mt-1.5"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 Super Admin
               </p>
             </div>
@@ -445,20 +509,20 @@ export default function AdminPage() {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        <nav className="flex-1 min-h-0 overflow-y-auto px-3.5 py-5 space-y-6">
           <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 pb-1.5">Requests</p>
-            <div className="space-y-1">
+            <p className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-[0.16em] px-2.5 pb-2">Requests</p>
+            <div className="space-y-1.5">
               <button
                 type="button"
                 onClick={() => { setActiveTab('domainRequests'); setSidebarOpen(false); }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'domainRequests'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'domainRequests'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
                   }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Globe className={`w-4 h-4 ${activeTab === 'domainRequests' ? 'text-white' : 'text-slate-400'}`} />
+                <span className="flex items-center gap-3 min-w-0">
+                  <Globe className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'domainRequests' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
                   <span>Domain Requests</span>
                 </span>
                 {pendingDomainRequests > 0 && (
@@ -471,32 +535,33 @@ export default function AdminPage() {
           </div>
 
           <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 pb-1.5">Management</p>
-            <div className="space-y-1">
+            <p className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-[0.16em] px-2.5 pb-2">Management</p>
+            <div className="space-y-1.5">
               <button
                 type="button"
                 onClick={() => { setActiveTab('mailboxes'); setSidebarOpen(false); }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'mailboxes'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'mailboxes'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
                   }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Server className={`w-4 h-4 ${activeTab === 'mailboxes' ? 'text-white' : 'text-slate-400'}`} />
+                <span className="flex items-center gap-3 min-w-0">
+                  <Server className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'mailboxes' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
                   <span>Hostinger Mailboxes</span>
                 </span>
               </button>
+              {/* ALL USERS SIDEBAR ITEM COMMENTED OUT (2026-12-22, Muhammad) — businesses are managed from All Businesses; uncomment to restore
               <button
                 type="button"
                 onClick={() => { setActiveTab('users'); setSidebarOpen(false); }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'users'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'users'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
                   }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Users className={`w-4 h-4 ${activeTab === 'users' ? 'text-white' : 'text-slate-400'}`} />
-                  <span>Users &amp; Storage</span>
+                <span className="flex items-center gap-3 min-w-0">
+                  <Users className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'users' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
+                  <span>All Users</span>
                 </span>
                 {usersList.length > 0 && (
                   <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${activeTab === 'users' ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
@@ -504,35 +569,69 @@ export default function AdminPage() {
                   </span>
                 )}
               </button>
+              */}
             </div>
           </div>
 
           <div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 pb-1.5">System</p>
-            <div className="space-y-1">
+            <p className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-[0.16em] px-2.5 pb-2">Superadmin</p>
+            <div className="space-y-1.5">
+              {([
+                { tab: 'businesses', label: 'All Businesses', Icon: Building2 },
+                { tab: 'subscriptions', label: 'Package Subscription', Icon: ReceiptText },
+                { tab: 'packages', label: 'Packages', Icon: PackageIcon },
+                { tab: 'coupons', label: 'Coupons', Icon: TicketPercent },
+                { tab: 'communicator', label: 'Communicator', Icon: Megaphone }
+              ] as const).map(({ tab, label, Icon }) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => { setActiveTab(tab); setSidebarOpen(false); }}
+                  className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === tab
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
+                    }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon className={`w-[18px] h-[18px] shrink-0 transition-colors ${activeTab === tab ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'}`} />
+                    <span className="truncate">{label}</span>
+                  </span>
+                  {tab === 'businesses' && usersList.filter((u) => u.role === 'USER' && !u.parentId).length > 0 && (
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${activeTab === tab ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
+                      {usersList.filter((u) => u.role === 'USER' && !u.parentId).length}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-[0.16em] px-2.5 pb-2">System</p>
+            <div className="space-y-1.5">
               <button
                 type="button"
                 onClick={() => { setActiveTab('hostinger'); setSidebarOpen(false); }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'hostinger'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'hostinger'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
                   }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Globe className={`w-4 h-4 ${activeTab === 'hostinger' ? 'text-white' : 'text-slate-400'}`} />
+                <span className="flex items-center gap-3 min-w-0">
+                  <Globe className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'hostinger' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
                   <span>Hostinger Integration</span>
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => { setActiveTab('system'); setSidebarOpen(false); }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'system'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60'
+                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'system'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
                   }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Shield className={`w-4 h-4 ${activeTab === 'system' ? 'text-white' : 'text-slate-400'}`} />
+                <span className="flex items-center gap-3 min-w-0">
+                  <Shield className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'system' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
                   <span>Health &amp; Access</span>
                 </span>
               </button>
@@ -541,12 +640,15 @@ export default function AdminPage() {
         </nav>
 
         {/* Sidebar footer: account + links */}
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-          <div className="flex items-center gap-2 px-2 py-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-            <div className="overflow-hidden">
-              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{user.email}</p>
-              <p className="text-[10px] text-slate-400 font-bold uppercase">{user.role}</p>
+        <div className="p-3.5 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5 shrink-0 bg-slate-50/70 dark:bg-slate-900/30">
+          <div className="flex items-center gap-3 px-2.5 py-2 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200/80 dark:border-slate-800 shadow-sm">
+            <span className="relative w-9 h-9 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+              {(user.name || user.email || 'A').trim().slice(0, 1).toUpperCase()}
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0c121e]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{user.email}</p>
+              <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-extrabold uppercase tracking-wider mt-0.5">{user.role.replace('_', ' ')}</p>
             </div>
           </div>
           {/* <Link
@@ -557,7 +659,7 @@ export default function AdminPage() {
           </Link> */}
           <button
             onClick={handleAdminLogout}
-            className="w-full px-3 py-2 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition flex items-center gap-2"
+            className="press w-full px-3 py-2.5 rounded-xl text-xs font-extrabold text-red-600 dark:text-red-400 bg-white dark:bg-transparent border border-red-100 dark:border-red-500/20 hover:bg-red-50 dark:hover:bg-red-500/10 transition flex items-center justify-center gap-2"
           >
             <LogOut className="w-3.5 h-3.5" /> Logout
           </button>
@@ -565,9 +667,9 @@ export default function AdminPage() {
       </aside>
 
       {/* Main column */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Header */}
-        <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] px-4 md:px-6 flex items-center justify-between shrink-0">
+        <header className="sticky top-0 z-30 min-h-16 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[#0b1120]/85 backdrop-blur-xl px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -578,10 +680,10 @@ export default function AdminPage() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="font-extrabold text-sm md:text-base text-slate-900 dark:text-white tracking-tight leading-none truncate">
+              <h1 className="font-extrabold text-lg md:text-xl text-slate-900 dark:text-white tracking-tight leading-tight truncate">
                 {tabMeta[activeTab].title}
               </h1>
-              <p className="text-[11px] text-slate-400 mt-1 truncate">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                 {tabMeta[activeTab].subtitle}
               </p>
             </div>
@@ -594,7 +696,7 @@ export default function AdminPage() {
                 type="button"
                 onClick={() => setShowNotifMenu(!showNotifMenu)}
                 title="Domain Request Notifications"
-                className="relative p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition shadow-sm"
+                className="press relative w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-200 hover:text-indigo-600 hover:border-indigo-200 dark:hover:border-indigo-500/40 transition shadow-sm flex items-center justify-center"
               >
                 <Bell className={`w-4 h-4 ${unreadNotifications > 0 ? 'text-amber-500' : ''}`} />
                 {(unreadNotifications > 0 || pendingDomainRequests > 0) && (
@@ -605,7 +707,7 @@ export default function AdminPage() {
               </button>
 
               {showNotifMenu && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl z-50 overflow-hidden">
+                <div className="animate-pop absolute right-0 top-full mt-2 w-[min(92vw,24rem)] rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl z-50 overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-[#090d16]">
                     <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
                       <Bell className="w-3.5 h-3.5 text-amber-500" />
@@ -676,7 +778,7 @@ export default function AdminPage() {
             <button
               onClick={toggleTheme}
               title={`Switch to ${theme === 'light' ? 'Dark Mode' : 'Light Mode'}`}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition shadow-sm"
+              className="press w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-200 hover:text-indigo-600 hover:border-indigo-200 dark:hover:border-indigo-500/40 transition shadow-sm flex items-center justify-center"
             >
               {theme === 'light' ? <Moon className="w-3.5 h-3.5 text-indigo-600" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
             </button>
@@ -685,7 +787,47 @@ export default function AdminPage() {
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 w-full p-6 md:p-8 space-y-6">
+        <main className="ambient-mesh flex-1 min-h-0 overflow-y-auto w-full px-4 py-5 sm:px-6 lg:px-8 lg:py-7"><div className="mx-auto w-full max-w-[1440px] space-y-5">
+          {/* SUPERADMIN TOP BAR COMMENTED OUT (2026-12-21, Muhammad) — sections are in the sidebar; uncomment to restore
+          <div className="animate-rise rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] p-1.5 overflow-x-auto">
+            <div className="flex items-center gap-1 min-w-max" role="tablist" aria-label="Superadmin sections">
+              <span className="flex items-center gap-2 pl-3 pr-2 py-2 text-sm font-extrabold text-slate-700 dark:text-slate-200">
+                <span className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <UsersRound className="w-4 h-4" />
+                </span>
+                Superadmin
+              </span>
+              <span className="w-px h-6 bg-slate-200 dark:bg-slate-800 mx-1 shrink-0" />
+              {(
+                [
+                  { tab: 'users', label: 'All Users', Icon: Users },
+                  { tab: 'subscriptions', label: 'Package Subscription', Icon: ReceiptText },
+                  { tab: 'packages', label: 'Packages', Icon: PackageIcon },
+                  { tab: 'coupons', label: 'Coupons', Icon: TicketPercent },
+                  { tab: 'system', label: 'Super Admin Settings', Icon: Shield },
+                  { tab: 'communicator', label: 'Communicator', Icon: Megaphone }
+                ] as const
+              ).map(({ tab, label, Icon }) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={`press inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[13px] whitespace-nowrap transition-all duration-200 ${
+                    activeTab === tab
+                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-extrabold shadow-md shadow-indigo-600/25'
+                      : 'font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          */}
+
           <AssignDomainsModal
             isOpen={Boolean(domainsUser)}
             onClose={() => setDomainsUser(null)}
@@ -707,19 +849,26 @@ export default function AdminPage() {
             }}
           />
 
+          <AssignPackageModal
+            user={packageUser}
+            onClose={() => setPackageUser(null)}
+            onAssigned={fetchUsers}
+            showToast={showToast}
+          />
+
           {/* Toast Alert */}
           {toast && (
             <div
-              className={`p-4 rounded-2xl border text-xs flex items-center justify-between shadow-lg ${toast.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
-                : 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-800 dark:text-red-300'
+              className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] animate-pop w-[min(92vw,560px)] p-4 rounded-2xl border text-xs flex items-center justify-between shadow-2xl ${toast.type === 'success'
+                ? 'bg-emerald-600 border-emerald-500 text-white'
+                : 'bg-rose-600 border-rose-500 text-white'
                 }`}
             >
               <div className="flex items-center gap-2.5">
-                {toast.type === 'success' ? <CheckCircle2 className="w-5 h-5 text-emerald-500" /> : <AlertTriangle className="w-5 h-5 text-red-500" />}
+                {toast.type === 'success' ? <CheckCircle2 className="w-5 h-5 text-white shrink-0" /> : <AlertTriangle className="w-5 h-5 text-white shrink-0" />}
                 <span className="font-bold">{toast.message}</span>
               </div>
-              <button onClick={() => setToast(null)} className="font-bold text-slate-400 hover:text-slate-700 dark:hover:text-white">
+              <button onClick={() => setToast(null)} className="font-bold text-white/80 hover:text-white shrink-0">
                 &times;
               </button>
             </div>
@@ -730,10 +879,10 @@ export default function AdminPage() {
             <button
               type="button"
               onClick={() => setActiveTab('domainRequests')}
-              className="w-full p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 text-left flex items-center justify-between gap-3 hover:shadow-md transition"
+              className="animate-rise card-hover w-full p-4 rounded-2xl bg-gradient-to-r from-indigo-50 via-white to-violet-50 dark:from-indigo-500/10 dark:via-[#0c121e] dark:to-violet-500/10 border border-indigo-200/80 dark:border-indigo-500/30 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm transition"
             >
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-indigo-600/25">
                   <Bell className="w-4 h-4 animate-bounce" />
                 </div>
                 <div>
@@ -745,7 +894,7 @@ export default function AdminPage() {
                   </p>
                 </div>
               </div>
-              <span className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-extrabold shrink-0">
+              <span className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-extrabold shrink-0 shadow-md shadow-indigo-600/25 text-center">
                 Review Now &rarr;
               </span>
             </button>
@@ -767,13 +916,15 @@ export default function AdminPage() {
           {/* TAB 2: USER STORAGE MANAGEMENT */}
           {activeTab === 'users' && (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="animate-rise p-5 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                    Registered Users, Domains &amp; Storage Quotas
+                  <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight">
+                    All Users
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Assign business domains to users (one domain can go to many users) and manage storage (default 10 GB).
+                    Every account — businesses, their sub-users and admins. Storage and packages are assigned to the
+                    business, not individual users: manage them in All Businesses. Sub-users share their business
+                    storage pool.
                   </p>
                   <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
                     <Globe className="w-3 h-3" />
@@ -784,17 +935,17 @@ export default function AdminPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
                       placeholder="Search user or domain…"
-                      className="w-52 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                      className="w-full sm:w-60 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:font-normal focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition"
                     />
                   </div>
                   <button
                     onClick={() => { setShowAddUser(true); setAddUserError(null); }}
-                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
                     title="Create a client-portal user and assign domains"
                   >
                     <UserPlus className="w-3.5 h-3.5" /> Add User
@@ -802,7 +953,7 @@ export default function AdminPage() {
                   <button
                     onClick={handleSyncDomains}
                     disabled={syncingDomains}
-                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
                     title="Fetch all email domains from your Hostinger account"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${syncingDomains ? 'animate-spin' : ''}`} />
@@ -810,7 +961,7 @@ export default function AdminPage() {
                   </button>
                   <button
                     onClick={fetchUsers}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5"
+                    className="press px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-transparent text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5 transition"
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Refresh
                   </button>
@@ -823,15 +974,16 @@ export default function AdminPage() {
                   <p className="text-xs">Loading registered users...</p>
                 </div>
               ) : (
-                <div className="bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm">
-                  <div className="overflow-x-auto">
+                <div className="animate-rise bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm shadow-slate-900/[0.03]">
+                  <div className="overflow-x-auto max-h-[calc(100dvh-19rem)] overflow-y-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase tracking-wider font-bold">
+                      <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#090d16]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-extrabold">
                         <tr>
                           <th className="py-3 px-4">User</th>
                           <th className="py-3 px-4">Role</th>
+                          <th className="py-3 px-4">Package</th>
                           <th className="py-3 px-4">Assigned Domains</th>
-                          <th className="py-3 px-4">Total Storage Quota</th>
+                          <th className="py-3 px-4">Business Storage</th>
                           <th className="py-3 px-4">Mailboxes</th>
                           <th className="py-3 px-4">Joined</th>
                           <th className="py-3 px-4 text-right">Actions</th>
@@ -840,14 +992,44 @@ export default function AdminPage() {
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                         {filteredUsers.map((u) => {
                           const quotaGB = toGB(u.storageQuotaBytes);
+                          const usedGB = toGB(u.storageUsedBytes || '0');
+                          const usedPct = quotaGB > 0 ? Math.min(100, Math.round((usedGB / quotaGB) * 100)) : 0;
                           const userDomains = u.domainAssignments || [];
                           return (
-                            <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition">
+                            <tr key={u.id} className="odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors">
                               <td className="py-3.5 px-4">
-                                <div className="font-extrabold text-slate-900 dark:text-white">
-                                  {u.name || 'Unnamed User'}
+                                <div className="flex items-center gap-3">
+                                  <span className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm shadow-indigo-600/20">
+                                    {(u.name || u.email || 'U').trim().slice(0, 1).toUpperCase()}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="font-extrabold text-slate-900 dark:text-white truncate">
+                                      {u.name || 'Unnamed User'}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400 truncate">{u.email}</div>
+                                  </div>
                                 </div>
-                                <div className="text-[11px] text-slate-400">{u.email}</div>
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border ${
+                                      u.status === 'SUSPENDED'
+                                        ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/30'
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
+                                    }`}
+                                  >
+                                    {u.status === 'SUSPENDED' ? 'Disabled' : 'Active'}
+                                  </span>
+                                  {u.parentId && (
+                                    <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700">
+                                      Sub-user
+                                    </span>
+                                  )}
+                                  {(u.subUsersCount || 0) > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-500/30">
+                                      {u.subUsersCount} sub-user{(u.subUsersCount || 0) === 1 ? '' : 's'}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-3.5 px-4">
                                 <span
@@ -858,6 +1040,26 @@ export default function AdminPage() {
                                 >
                                   {u.role}
                                 </span>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                {u.parentId ? (
+                                  <span className="text-[11px] text-slate-400 italic">Via business</span>
+                                ) : u.role !== 'USER' ? (
+                                  <span className="text-[11px] text-slate-400 italic">—</span>
+                                ) : u.currentPackage ? (
+                                  <div>
+                                    <span className="font-extrabold text-slate-800 dark:text-slate-100">{u.currentPackage.name}</span>
+                                    <span className="text-slate-400"> · {u.currentPackage.storageGB} GB</span>
+                                    <div className="text-[11px] text-slate-400">
+                                      {u.currentPackage.expiresAt
+                                        ? `Expires ${new Date(u.currentPackage.expiresAt).toLocaleDateString()}`
+                                        : 'No expiry'}
+                                      {u.currentPackage.couponCode ? ` · ${u.currentPackage.couponCode}` : ''}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400 italic">No package</span>
+                                )}
                               </td>
                               <td className="py-3.5 px-4 max-w-xs">
                                 {userDomains.length === 0 ? (
@@ -899,10 +1101,26 @@ export default function AdminPage() {
                                   </div>
                                 )}
                               </td>
-                              <td className="py-3.5 px-4">
-                                <span className="font-mono font-extrabold text-indigo-600 dark:text-indigo-400 text-sm">
-                                  {quotaGB} GB
-                                </span>
+                              <td className="py-3.5 px-4 min-w-[140px]">
+                                {u.parentId ? (
+                                  <span className="text-[11px] font-bold text-slate-400 italic">
+                                    Shared with business
+                                  </span>
+                                ) : u.role !== 'USER' ? (
+                                  <span className="text-[11px] text-slate-400 italic">—</span>
+                                ) : (
+                                  <>
+                                    <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                      {formatStorage(u.storageUsedBytes || 0)} / {formatStorage(u.storageQuotaBytes)} · {usedPct}%
+                                    </p>
+                                    <div className="mt-1 h-1.5 w-32 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${usedPct >= 90 ? 'bg-gradient-to-r from-red-500 to-rose-400' : usedPct >= 70 ? 'bg-gradient-to-r from-amber-500 to-orange-400' : 'bg-gradient-to-r from-emerald-500 to-teal-400'}`}
+                                        style={{ width: `${Math.max(usedPct, usedGB > 0 ? 2 : 0)}%` }}
+                                      />
+                                    </div>
+                                  </>
+                                )}
                               </td>
                               <td className="py-3.5 px-4 font-mono font-bold">
                                 {u._count?.emailAccounts || 0}
@@ -911,29 +1129,34 @@ export default function AdminPage() {
                                 {new Date(u.createdAt).toLocaleDateString()}
                               </td>
                               <td className="py-3.5 px-4 text-right">
-                                <div className="flex items-center justify-end gap-2">
+                                <div className="flex flex-wrap items-center justify-end gap-2">
                                   <button
                                     onClick={() => setDomainsUser(u)}
-                                    className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 font-bold border border-purple-200 dark:border-purple-500/30 transition flex items-center gap-1.5 whitespace-nowrap"
+                                    className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 font-bold border border-purple-200 dark:border-purple-500/30 transition press flex items-center gap-1.5 whitespace-nowrap"
                                   >
                                     <Globe className="w-3.5 h-3.5" /> Assign Domains
                                   </button>
                                   <button
-                                    onClick={() => {
-                                      setEditingUser(u);
-                                      setNewUserStorageGB(Math.max(1, Math.round(quotaGB)));
-                                    }}
-                                    className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-200 dark:border-indigo-500/30 transition flex items-center gap-1.5 whitespace-nowrap"
-                                  >
-                                    <Sliders className="w-3.5 h-3.5" /> Adjust Storage
-                                  </button>
-                                  <button
                                     onClick={() => { setResetUser(u); setResetPassword(''); setResetError(null); }}
-                                    className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 whitespace-nowrap"
+                                    className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold border border-slate-200 dark:border-slate-700 transition press flex items-center gap-1.5 whitespace-nowrap"
                                     title={`Reset password for ${u.email}`}
                                   >
                                     <KeyRound className="w-3.5 h-3.5" /> Reset Password
                                   </button>
+                                  {u.role !== 'SUPER_ADMIN' && u.id !== user.id && (
+                                    <button
+                                      onClick={() => toggleUserStatus(u)}
+                                      className={`px-3 py-1.5 rounded-xl font-bold border transition flex items-center gap-1.5 whitespace-nowrap ${
+                                        u.status === 'SUSPENDED'
+                                          ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                                          : 'bg-red-50 hover:bg-red-100 dark:bg-red-600/20 dark:hover:bg-red-600/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30'
+                                      }`}
+                                      title={u.status === 'SUSPENDED' ? `Enable ${u.email}` : `Disable ${u.email}`}
+                                    >
+                                      {u.status === 'SUSPENDED' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
+                                      {u.status === 'SUSPENDED' ? 'Enable' : 'Disable'}
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -947,10 +1170,40 @@ export default function AdminPage() {
             </div>
           )}
 
+          {activeTab === 'businesses' && (
+            <AdminBusinesses
+              showToast={showToast}
+              refreshKey={businessesRefreshKey}
+              currentUserId={user.id}
+              onChanged={fetchUsers}
+              onAssignPackage={(b: BusinessItem) => setPackageUser(b as UserItem)}
+              onAssignDomains={(b: BusinessItem) => setDomainsUser(b as UserItem)}
+              onAdjustStorage={(b: BusinessItem) => {
+                setEditingUser(b as UserItem);
+                setNewUserStorageBytes(Math.max(1024, Number(b.storageQuotaBytes || 0)));
+              }}
+              onResetPassword={(b: BusinessItem) => { setResetUser(b as UserItem); setResetPassword(''); setResetError(null); }}
+              onToggleStatus={(b: BusinessItem) => toggleUserStatus(b as UserItem)}
+            />
+          )}
+          {activeTab === 'subscriptions' && <SubscriptionsSection showToast={showToast} />}
+          {activeTab === 'packages' && <PackagesSection showToast={showToast} />}
+          {activeTab === 'coupons' && <CouponsSection showToast={showToast} />}
+          {activeTab === 'communicator' && (
+            <CommunicatorSection
+              showToast={showToast}
+              userCounts={{
+                all: usersList.length,
+                users: usersList.filter((u) => u.role === 'USER').length,
+                admins: usersList.filter((u) => u.role === 'SUPER_ADMIN' || u.role === 'ADMIN').length
+              }}
+            />
+          )}
+
           {/* TAB 3: SYSTEM HEALTH & RBAC */}
           {activeTab === 'system' && (
             <div className="space-y-4">
-              <div className="p-6 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+              <div className="p-6 animate-rise rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] space-y-4">
                 <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
                   Cryptographic &amp; RBAC Verification
                 </h3>
@@ -977,7 +1230,7 @@ export default function AdminPage() {
           {/* TAB 4: HOSTINGER CLOUD INTEGRATION */}
           {activeTab === 'hostinger' && (
             <div className="space-y-5">
-              <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
+              <div className="p-6 sm:p-8 animate-rise rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] space-y-6">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-blue-600/30">
@@ -1022,7 +1275,7 @@ export default function AdminPage() {
                             ? `Saved: ${hostingerConfig.apiTokenMasked} (paste a new token to replace it)`
                             : 'Paste your Hostinger API Token here (e.g. hst_sec_...)'
                         }
-                        className="flex-1 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 font-mono shadow-sm"
+                        className="flex-1 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition font-mono shadow-sm"
                       />
                       <button
                         type="button"
@@ -1054,7 +1307,7 @@ export default function AdminPage() {
                       value={hostingerOrderIdInput}
                       onChange={(e) => setHostingerOrderIdInput(e.target.value.replace(/[^0-9]/g, ''))}
                       placeholder="e.g. 201569423"
-                      className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 font-mono shadow-sm"
+                      className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition font-mono shadow-sm"
                     />
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
                       Find it in hPanel → your hosting plan (order details). Without it, “Add to Hostinger” will refuse to run instead of using a guessed order.
@@ -1101,7 +1354,7 @@ export default function AdminPage() {
 
                   {/* Local Platform Vault & Hostinger Zero-Bounce Engine */}
                   <div className="flex items-center justify-between p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-800/40">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <div className="flex items-center gap-2">
                         <HardDrive className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                         <h4 className="font-extrabold text-xs text-slate-900 dark:text-white">
@@ -1174,13 +1427,14 @@ export default function AdminPage() {
               </div>
             </div>
           )}
+          </div>
         </main>
       </div>
 
       {/* EDIT USER STORAGE MODAL */}
       {showAddUser && (
         <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#0c121e] border border-emerald-200 dark:border-emerald-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-in fade-in-50 zoom-in-95 duration-150">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#0c121e] border border-emerald-200 dark:border-emerald-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-pop">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center">
                 <UserPlus className="w-5 h-5" />
@@ -1202,7 +1456,7 @@ export default function AdminPage() {
                   value={newUser.name}
                   onChange={(e) => setNewUser((p) => ({ ...p, name: e.target.value }))}
                   placeholder="Client name"
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition"
                 />
               </div>
               <div>
@@ -1213,7 +1467,7 @@ export default function AdminPage() {
                   value={newUser.email}
                   onChange={(e) => setNewUser((p) => ({ ...p, email: e.target.value }))}
                   placeholder="client@example.com"
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition"
                 />
               </div>
               <div>
@@ -1225,7 +1479,7 @@ export default function AdminPage() {
                   value={newUser.password}
                   onChange={(e) => setNewUser((p) => ({ ...p, password: e.target.value }))}
                   placeholder="Set a password to share with the client"
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition"
                 />
               </div>
               <div>
@@ -1280,7 +1534,7 @@ export default function AdminPage() {
 
       {resetUser && (
         <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4 animate-in fade-in-50 zoom-in-95 duration-150">
+          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl p-6 space-y-4 animate-pop">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
                 <KeyRound className="w-5 h-5" />
@@ -1302,7 +1556,7 @@ export default function AdminPage() {
                   value={resetPassword}
                   onChange={(e) => setResetPassword(e.target.value)}
                   placeholder="Set a new password to share with the client"
-                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white"
+                  className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition"
                 />
               </div>
               {resetError && (
@@ -1331,17 +1585,18 @@ export default function AdminPage() {
 
       {editingUser && (
         <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-in fade-in-50 zoom-in-95 duration-150">
+          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-pop">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center">
                 <HardDrive className="w-5 h-5" />
               </div>
               <div>
                 <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
-                  Update Total Storage Quota
+                  Adjust Business Storage
                 </h3>
                 <p className="text-xs text-indigo-600 dark:text-indigo-400">
-                  User: {editingUser.email}
+                  {editingUser.businessName || editingUser.name || editingUser.email}
+                  {editingUser.businessName ? ` · ${editingUser.email}` : ''}
                 </p>
               </div>
             </div>
@@ -1349,20 +1604,19 @@ export default function AdminPage() {
             <form onSubmit={handleSaveUserStorage} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Total Allowed Account Storage:
+                  Total business storage:
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={1000}
-                    value={newUserStorageGB}
-                    onChange={(e) => setNewUserStorageGB(Number(e.target.value))}
-                    className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm font-extrabold text-slate-900 dark:text-white"
+                <StorageInput
+                    valueBytes={newUserStorageBytes}
+                    onChangeBytes={setNewUserStorageBytes}
+                    inputClassName="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm font-extrabold text-slate-900 dark:text-white"
                   />
-                  <span className="text-sm font-bold text-slate-500 dark:text-slate-400 font-mono">GB</span>
-                </div>
               </div>
+
+              <p className="text-[11px] text-slate-400">
+                This is the business&apos;s total storage pool — shared by all its mailboxes and sub-users. Storage
+                is not assigned to individual users.
+              </p>
 
               {/* Preset GB buttons */}
               <div className="flex gap-2">
@@ -1370,8 +1624,8 @@ export default function AdminPage() {
                   <button
                     key={gb}
                     type="button"
-                    onClick={() => setNewUserStorageGB(gb)}
-                    className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition ${newUserStorageGB === gb
+                    onClick={() => setNewUserStorageBytes(gb * 1024 * 1024 * 1024)}
+                    className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition ${newUserStorageBytes === gb * 1024 * 1024 * 1024
                       ? 'bg-indigo-600 text-white border-indigo-600'
                       : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
                       }`}
@@ -1394,7 +1648,7 @@ export default function AdminPage() {
                   disabled={updatingUserStorage}
                   className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-md shadow-indigo-600/20"
                 >
-                  {updatingUserStorage ? 'Saving...' : 'Save Storage Quota'}
+                  {updatingUserStorage ? 'Saving...' : 'Save Business Storage'}
                 </button>
               </div>
             </form>

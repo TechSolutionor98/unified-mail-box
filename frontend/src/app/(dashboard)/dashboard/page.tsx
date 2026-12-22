@@ -38,6 +38,7 @@ interface DomainSearchResult {
 interface QuotaSummary {
   totalBytes: string;
   usedBytes: string;
+  sharedWithOwner?: boolean;
 }
 
 const toGB = (bytes?: string | number | null): number => {
@@ -378,8 +379,12 @@ export default function DashboardPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-1">
             <MetricRing
               value={freeStoragePct}
-              label="Storage Free"
-              sublabel={totalGB > 0 ? `${remainingFreeGB} of ${totalGB} GB left` : 'No storage yet'}
+              label={quota?.sharedWithOwner ? 'Business Storage Free' : 'Storage Free'}
+              sublabel={
+                totalGB > 0
+                  ? `${remainingFreeGB} of ${totalGB} GB left${quota?.sharedWithOwner ? ' · shared with your business' : ''}`
+                  : 'No storage yet'
+              }
               loading={loading}
             />
             <MetricRing
@@ -463,6 +468,9 @@ export default function DashboardPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-3">
+                      {r.available && r.premium && (
+                        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">Premium price on request</span>
+                      )}
                       {r.available && r.price !== null && (
                         <span className="text-sm font-extrabold text-slate-900 dark:text-white">
                           {r.currency} {r.price.toFixed(2)}<span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">/year</span>

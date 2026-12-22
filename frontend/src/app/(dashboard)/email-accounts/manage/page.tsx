@@ -7,6 +7,7 @@ import { DashboardShell } from '@/components/DashboardShell';
 import { MailboxSettingsModal } from '@/components/MailboxSettingsModal';
 import { ConnectAppsModal } from '@/components/ConnectAppsModal';
 import { api } from '@/lib/api';
+import { StorageInput } from '@/components/StorageInput';
 import {
   ArrowLeft,
   ExternalLink,
@@ -62,7 +63,7 @@ export default function ManageEmailAccountPage() {
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [quotaMode, setQuotaMode] = useState<'custom' | 'unlimited'>('custom');
-  const [quotaMb, setQuotaMb] = useState('2048');
+  const [quotaBytesInput, setQuotaBytesInput] = useState(2 * 1024 * 1024 * 1024);
   const [stayOnPage, setStayOnPage] = useState(false);
   const [receive, setReceive] = useState<'ALLOW' | 'SUSPEND'>('ALLOW');
   const [send, setSend] = useState<'ALLOW' | 'SUSPEND' | 'HOLD'>('ALLOW');
@@ -102,7 +103,7 @@ export default function ManageEmailAccountPage() {
           const quotaBytes = Number(found.storageQuotaBytes || 0);
           if (quotaBytes > 0) {
             setQuotaMode('custom');
-            setQuotaMb(String(Math.round(quotaBytes / (1024 * 1024))));
+            setQuotaBytesInput(quotaBytes);
           } else {
             setQuotaMode('unlimited');
           }
@@ -142,7 +143,7 @@ export default function ManageEmailAccountPage() {
       }
       const currentQuotaBytes = Number(account.storageQuotaBytes || 0);
       const nextQuotaBytes =
-        quotaMode === 'unlimited' ? 0 : Math.max(1, parseInt(quotaMb, 10) || 0) * 1024 * 1024;
+        quotaMode === 'unlimited' ? 0 : Math.max(1024, quotaBytesInput || 0);
       if (nextQuotaBytes !== currentQuotaBytes) {
         await api.patch(`/accounts/${account.id}/quota`, { storageQuotaBytes: nextQuotaBytes });
         changes.push('storage updated');
@@ -335,19 +336,12 @@ export default function ManageEmailAccountPage() {
                       onChange={() => setQuotaMode('custom')}
                       className="accent-indigo-600 w-4 h-4"
                     />
-                    <span className="flex items-center rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50 dark:bg-slate-900 focus-within:border-indigo-500 transition">
-                      <input
-                        type="number"
-                        min={1}
-                        value={quotaMb}
+                    <StorageInput
+                        valueBytes={quotaBytesInput}
+                        onChangeBytes={setQuotaBytesInput}
                         disabled={quotaMode !== 'custom'}
-                        onChange={(e) => setQuotaMb(e.target.value)}
-                        className="w-24 px-3 py-2 bg-transparent text-sm font-bold focus:outline-none disabled:opacity-50"
+                        inputClassName="w-28 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-sm font-bold focus:outline-none focus:border-indigo-500 disabled:opacity-50"
                       />
-                      <span className="px-3 py-2 text-xs font-extrabold text-slate-500 bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-800">
-                        MB
-                      </span>
-                    </span>
                   </label>
                   <label className="flex items-center gap-2.5 cursor-pointer mt-2.5">
                     <input

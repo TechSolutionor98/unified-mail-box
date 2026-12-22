@@ -30,6 +30,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import ThreeHero from '@/components/ThreeHero';
 import Reveal from '@/components/Reveal';
+import LandingPackages from '@/components/LandingPackages';
 
 export default function HomePage() {
   const { user } = useAuth();
@@ -61,6 +62,12 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <a
+              href="#packages"
+              className="px-3 py-1.5 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-xs font-bold transition hidden md:inline"
+            >
+              Packages
+            </a>
             {/* Theme Toggle Button */}
             <button
               onClick={toggleTheme}
@@ -417,6 +424,9 @@ export default function HomePage() {
           </div>
           </Reveal>
         </div>
+
+        {/* Public packages (visible without login) */}
+        <LandingPackages />
       </main>
 
       {/* Footer */}

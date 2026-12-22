@@ -76,6 +76,26 @@ model User {
   // Sub-users: a regular user creates sub-users under themselves and
   // shares mailbox access with them. Null = top-level account.
   parentId             String?
+  // Businesses: a top-level USER account IS a business account (the same
+  // row, no parallel system). isBusiness marks accounts registered/added
+  // explicitly as a business; older top-level users are businesses too
+  // and appear in All Businesses even with isBusiness=false (legacy).
+  isBusiness           Boolean                @default(false)
+  businessName         String?
+  // Owner's personal number vs the business contact number(s)
+  // (businessPhone may hold several, comma-separated).
+  ownerPhone           String?
+  businessPhone        String?
+  businessAddress      String?
+  businessCity         String?
+  businessCountry      String?
+  businessWebsite      String?
+  // Who created the account: admin id + display label when admin-added,
+  // createdByLabel = "Self registered" for public registration, both
+  // null for legacy rows (shown honestly as "—"). Plain strings, no FK,
+  // so deleting the creator/business never breaks on this.
+  createdById          String?
+  createdByLabel       String?
   parent               User?                  @relation("SubUsers", fields: [parentId], references: [id], onDelete: Cascade)
   subUsers             User[]                 @relation("SubUsers")
   createdAt            DateTime               @default(now())
@@ -89,9 +109,13 @@ model User {
   impersonationsTarget ImpersonationSession[] @relation("TargetImpersonation")
   domainAssignments    DomainAssignment[]
   domainRequests       DomainRequest[]
+  userPackages         UserPackage[]
+  emailChangeOtps      EmailChangeOtp[]
 
   @@index([role, status])
   @@index([parentId])
+  @@index([isBusiness, parentId])
+  @@index([createdById])
 }
 
 // Admin-controlled: which business domains a user may create/manage Hostinger mailboxes in.
@@ -365,4 +389,85 @@ model ImpersonationSession {
 
   @@index([adminId])
   @@index([targetUserId])
+}
+
+// ---- Super Admin: Packages / Subscriptions / Coupons ----
+// A package is a storage plan the admin defines and assigns to a user;
+// assigning sets the user's storageQuotaBytes. Price is a record only —
+// there is no payment gateway, payment is handled manually by the admin.
+model Package {
+  id                     String        @id @default(uuid())
+  name                   String
+  description            String?
+  storageGB              Float
+  price                  Float         @default(0)
+  currency               String        @default("AED")
+  durationDays           Int           @default(30)
+  // Limits: 0 = infinite (mailboxesPerDomain default 100, 0 = infinite)
+  maxDomains             Int           @default(0)
+  maxSubUsers            Int           @default(0)
+  mailboxesPerDomain     Int           @default(100)
+  // Billing interval: price is charged every intervalCount x priceInterval
+  priceInterval          String        @default("months") // days | months | years
+  intervalCount          Int           @default(1)
+  trialDays              Int           @default(0)
+  sortOrder              Int           @default(1)
+  isPrivate              Boolean       @default(false) // Superadmin only, hidden from non-admin listings
+  customSubscriptionLink Boolean       @default(false)
+  oneTimeOnly            Boolean       @default(false) // a user can take this package only once
+  isPopular              Boolean       @default(false)
+  modules                Json? // { dnsManager, subUsers, forwarders, communicator } booleans
+  onlyForUsers           String? // comma-separated login emails; empty = everyone
+  isActive               Boolean       @default(true)
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  subscriptions          UserPackage[]
+}
+
+model UserPackage {
+  id              String    @id @default(uuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  packageId       String
+  package         Package   @relation(fields: [packageId], references: [id])
+  couponCode      String?
+  discountPercent Int?
+  startedAt       DateTime  @default(now())
+  expiresAt       DateTime?
+  status          String    @default("ACTIVE") // ACTIVE, EXPIRED, CANCELLED
+  createdAt       DateTime  @default(now())
+
+  @@index([userId, status])
+  @@index([packageId])
+}
+
+model Coupon {
+  id              String    @id @default(uuid())
+  code            String    @unique
+  discountPercent Int
+  maxUses         Int?
+  usedCount       Int       @default(0)
+  expiresAt       DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// Dual-OTP login-email change: one OTP is emailed to the current login
+// email and a different one to the new email; both must verify before
+// User.email changes. Only SHA-256 hashes are stored, never the codes.
+model EmailChangeOtp {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentEmail   String
+  newEmail       String
+  currentOtpHash String
+  newOtpHash     String
+  attempts       Int      @default(0)
+  expiresAt      DateTime
+  lastSentAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

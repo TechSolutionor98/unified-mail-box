@@ -8,6 +8,7 @@ import { HostingerMailboxService } from '../hostinger/hostinger-mailbox.service'
 import { HostingerApiError } from '../hostinger/hostinger-mail.client';
 import { DomainAssignmentService, normalizeDomain } from '../admin/domain-assignment.service';
 import { DomainRequestService } from '../admin/domain-request.service';
+import { getCurrentPackage, moduleEnabled } from '../admin/package-limits';
 
 const PUBLIC_EMAIL_DOMAINS = new Set([
   'gmail.com',
@@ -31,16 +32,51 @@ export class AccountsService {
   private static async assertDomainMailboxLimit(email: string): Promise<void> {
     const domain = email.toLowerCase().split('@')[1] || '';
     if (!domain) return;
+    // Limit from the domain owner's current package (0 = infinite);
+    // no package / owner unknown = platform default of 100 per domain.
+    let limit = AccountsService.MAX_MAILBOXES_PER_DOMAIN;
+    const assignment = await prisma.domainAssignment.findFirst({
+      where: { domain },
+      select: { userId: true },
+      orderBy: { createdAt: 'asc' }
+    });
+    let ownerId = assignment?.userId || null;
+    if (!ownerId) {
+      const mailbox = await prisma.emailAccount.findFirst({
+        where: { email: { endsWith: `@${domain}` } },
+        select: { user: { select: { id: true, parentId: true } } }
+      });
+      ownerId = mailbox ? mailbox.user.parentId || mailbox.user.id : null;
+    }
+    if (ownerId) {
+      const pkg = await getCurrentPackage(ownerId);
+      if (pkg) {
+        if (pkg.mailboxesPerDomain === 0) return; // infinite
+        limit = pkg.mailboxesPerDomain;
+      }
+    }
     const rows = await prisma.emailAccount.findMany({
       where: { email: { endsWith: `@${domain}` } },
       select: { email: true },
       distinct: ['email']
     });
-    if (rows.length >= AccountsService.MAX_MAILBOXES_PER_DOMAIN) {
+    if (rows.length >= limit) {
       const error = new Error(
-        `Mailbox limit reached for ${domain}. Maximum ${AccountsService.MAX_MAILBOXES_PER_DOMAIN} mailboxes per domain.`
+        `Mailbox limit reached for ${domain}. Maximum ${limit} mailboxes per domain on the current package.`
       );
       (error as any).statusCode = 403;
+      throw error;
+    }
+  }
+
+  /** DNS Manager module gate: owner's package can switch it off. */
+  private static async assertDnsModule(userId: string): Promise<void> {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { parentId: true, role: true } });
+    if (!user || user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return;
+    const pkg = await getCurrentPackage(user.parentId || userId);
+    if (!moduleEnabled(pkg, 'dnsManager')) {
+      const error: any = new Error('DNS Manager is not included in your current package. Please contact your administrator to upgrade.');
+      error.statusCode = 403;
       throw error;
     }
   }
@@ -427,11 +463,11 @@ export class AccountsService {
   /**
    * List all accounts for a specific user (stripped of secrets).
    */
-  public static async listUserAccounts(userId: string) {
-    await this.autoActivatePendingHostingerAccounts(userId);
+  public static async listUserAccounts(userId: string, mailboxId?: string) {
+    if (!mailboxId) await this.autoActivatePendingHostingerAccounts(userId);
 
     const accounts = await prisma.emailAccount.findMany({
-      where: { userId },
+      where: { userId, ...(mailboxId ? { id: mailboxId } : {}) },
       include: {
         _count: {
           select: { emails: true, folders: true }
@@ -859,11 +895,13 @@ export class AccountsService {
 
   public static async getDnsRecords(userId: string, domainInput: string) {
     const domain = await this.assertOwnsDomain(userId, domainInput);
+    await this.assertDnsModule(userId);
     return { domain, records: await HostingerService.getDnsRecords(domain) };
   }
 
   public static async addDnsRecord(userId: string, domainInput: string, input: { name?: string; type?: string; content?: string; ttl?: number }) {
     const domain = await this.assertOwnsDomain(userId, domainInput);
+    await this.assertDnsModule(userId);
     if (!input.type || !input.content?.trim()) {
       const error: any = new Error('Record type and value are required.');
       error.statusCode = 400;
@@ -880,6 +918,7 @@ export class AccountsService {
 
   public static async updateDnsRecord(userId: string, domainInput: string, input: { name?: string; type?: string; content?: string; newContent?: string; ttl?: number }) {
     const domain = await this.assertOwnsDomain(userId, domainInput);
+    await this.assertDnsModule(userId);
     if (!input.type || !input.content || !input.newContent?.trim()) {
       const error: any = new Error('Record type, current value and new value are required.');
       error.statusCode = 400;
@@ -897,6 +936,7 @@ export class AccountsService {
 
   public static async deleteDnsRecord(userId: string, domainInput: string, input: { name?: string; type?: string; content?: string }) {
     const domain = await this.assertOwnsDomain(userId, domainInput);
+    await this.assertDnsModule(userId);
     if (!input.type || !input.content) {
       const error: any = new Error('Record type and value are required.');
       error.statusCode = 400;
@@ -972,8 +1012,10 @@ export class AccountsService {
       const p = prices.get(tld);
       return {
         ...r,
-        price: p ? Math.round(p.amount * (1 + markup / 100) * 100) / 100 : null,
-        currency: p?.currency || null
+        // Premium domains cost more than the standard TLD catalog price,
+        // so never show that price for them — it would mislead the client.
+        price: !r.premium && p ? Math.round(p.amount * (1 + markup / 100) * 100) / 100 : null,
+        currency: !r.premium && p ? p.currency : null
       };
     });
     // Searched name first (not alternatives), available before taken.
@@ -1008,11 +1050,13 @@ export class AccountsService {
       throw error;
     }
     const prices = await HostingerService.getDomainCatalogPrices();
-    const p = prices.get(tld);
+    const p = hit.premium ? undefined : prices.get(tld);
     const shown = p ? (p.amount * (1 + this.domainMarkupPercent() / 100)).toFixed(2) : null;
-    const note = shown
-      ? `Buy request — price shown to client: ${p!.currency} ${shown}/year${hit.premium ? ' (premium domain)' : ''}`
-      : `Buy request${hit.premium ? ' (premium domain)' : ''}`;
+    const note = hit.premium
+      ? 'Buy request — PREMIUM domain: no price shown to client, confirm the premium price with the client before buying'
+      : shown
+        ? `Buy request — price shown to client: ${p!.currency} ${shown}/year`
+        : 'Buy request';
     const domainRequest = await DomainRequestService.upsertPending(userId, domain, note, null, 'BUY', null, null);
     return {
       alreadyAssigned: false,
@@ -1399,9 +1443,25 @@ export class AccountsService {
   }
 
   /**
-   * Admin assigns/updates total storage quota for a user.
+   * Admin assigns/updates total storage quota for a business.
+   * Storage belongs to the business (top-level account), never to an
+   * individual sub-user or admin — sub-users share the business pool.
    */
   public static async adminUpdateUserStorage(adminUserId: string, targetUserId: string, storageQuotaBytes: number | string) {
+    const target = await prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, role: true, parentId: true }
+    });
+    if (!target) {
+      const error = new Error('Business not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+    if (target.parentId || target.role !== 'USER') {
+      const error = new Error('Storage is assigned to the business, not individual users.');
+      (error as any).statusCode = 400;
+      throw error;
+    }
     const user = await prisma.user.update({
       where: { id: targetUserId },
       data: { storageQuotaBytes: BigInt(storageQuotaBytes) }
@@ -1420,6 +1480,7 @@ export class AccountsService {
       id: user.id,
       email: user.email,
       name: user.name,
+      businessName: user.businessName,
       storageQuotaBytes: user.storageQuotaBytes.toString()
     };
   }

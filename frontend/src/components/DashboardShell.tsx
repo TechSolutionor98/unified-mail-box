@@ -2,8 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Mail, Menu, Moon, Sun, Shield, Users, LogOut, ChevronDown, AtSign, X, RefreshCw } from 'lucide-react';
-import { api } from '@/lib/api';
+import { Mail, Menu, Moon, Sun, Shield, Users, LogOut, ChevronDown, UserRound, Eye, ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { DashboardSidebar } from '@/components/DashboardSidebar';
@@ -23,33 +22,11 @@ export function DashboardShell({
   domainCount = 0,
   mailboxCount = 0
 }: DashboardShellProps) {
-  const { user, logout, refreshProfile } = useAuth();
+  const { user, logout, stopImpersonation } = useAuth();
+  const [returningToAdmin, setReturningToAdmin] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [changeEmailOpen, setChangeEmailOpen] = useState(false);
-  const [newEmail, setNewEmail] = useState('');
-  const [emailPassword, setEmailPassword] = useState('');
-  const [changingEmail, setChangingEmail] = useState(false);
-  const [emailFeedback, setEmailFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const submitChangeEmail = async () => {
-    if (changingEmail || !newEmail.trim() || !emailPassword) return;
-    setChangingEmail(true);
-    setEmailFeedback(null);
-    try {
-      const res = await api.post('/auth/change-email', { newEmail: newEmail.trim(), password: emailPassword });
-      setEmailFeedback({ ok: true, text: res.data?.message || 'Login email updated.' });
-      setNewEmail('');
-      setEmailPassword('');
-      await refreshProfile();
-      setTimeout(() => setChangeEmailOpen(false), 1200);
-    } catch (err: any) {
-      setEmailFeedback({ ok: false, text: err?.response?.data?.error || 'Could not change the login email.' });
-    } finally {
-      setChangingEmail(false);
-    }
-  };
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
 
   const initials = (user?.name || user?.email || 'U')
@@ -138,6 +115,14 @@ export function DashboardShell({
                     )}
                   </div>
                   <Link
+                    href="/profile"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+                  >
+                    <UserRound className="w-4 h-4 shrink-0" />
+                    <span>My Profile</span>
+                  </Link>
+                  <Link
                     href={isAdmin ? '/admin?tab=users' : '/users'}
                     onClick={() => setProfileOpen(false)}
                     className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
@@ -157,14 +142,6 @@ export function DashboardShell({
                   )}
                   <button
                     type="button"
-                    onClick={() => { setProfileOpen(false); setEmailFeedback(null); setChangeEmailOpen(true); }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
-                  >
-                    <AtSign className="w-4 h-4 shrink-0" />
-                    <span>Change Login Email</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => { setProfileOpen(false); logout(); }}
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition"
                   >
@@ -177,66 +154,33 @@ export function DashboardShell({
           </div>
         </div>
 
-      {changeEmailOpen && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm" onClick={() => setChangeEmailOpen(false)}>
-          {emailFeedback && (
-            <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] animate-pop max-w-[92vw] px-4 py-2.5 rounded-xl text-xs font-extrabold shadow-2xl border ${emailFeedback.ok ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-rose-600 text-white border-rose-500'}`}>
-              {emailFeedback.text}
-            </div>
-          )}
-          <div className="animate-pop w-full max-w-sm rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Change Login Email</h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Current: <span className="font-bold">{user?.email}</span>. Your mailboxes and domains stay the same — only the email you sign in with changes.
-                </p>
-              </div>
-              <button type="button" onClick={() => setChangeEmailOpen(false)} aria-label="Close" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">New login email</label>
-                <input
-                  type="email"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-400"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">Current password</label>
-                <input
-                  type="password"
-                  value={emailPassword}
-                  onChange={(e) => setEmailPassword(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') submitChangeEmail(); }}
-                  placeholder="Your account password"
-                  className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-400"
-                />
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setChangeEmailOpen(false)} className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition">
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={submitChangeEmail}
-                disabled={changingEmail || !newEmail.trim() || !emailPassword}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold transition disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
-              >
-                {changingEmail ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
-                {changingEmail ? 'Changing…' : 'Change Email'}
-              </button>
-            </div>
-          </div>
+      </header>
+
+
+      {user?.impersonatedBy && (
+        <div className="shrink-0 z-30 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 text-white px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2 shadow-md">
+          <p className="flex items-center gap-2 text-xs sm:text-[13px] font-extrabold min-w-0">
+            <Eye className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              You are viewing {user.businessName || user.name}&apos;s panel as admin
+              {user.impersonatedBy.adminName ? ` (${user.impersonatedBy.adminName})` : ''} — changes you make
+              here apply to this business.
+            </span>
+          </p>
+          <button
+            type="button"
+            disabled={returningToAdmin}
+            onClick={async () => {
+              setReturningToAdmin(true);
+              await stopImpersonation();
+            }}
+            className="press shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white text-amber-700 text-xs font-extrabold shadow-sm hover:bg-amber-50 transition disabled:opacity-60"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            {returningToAdmin ? 'Returning...' : 'Back to Admin'}
+          </button>
         </div>
       )}
-      </header>
 
       <div className="flex-1 flex overflow-hidden">
         <DashboardSidebar

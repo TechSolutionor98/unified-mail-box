@@ -36,10 +36,12 @@ export interface AdminProvidedDomainDns {
 
 export interface AdminNotificationItem {
   id: string;
-  type: 'NEW_DOMAIN_REQUEST';
+  type: 'NEW_DOMAIN_REQUEST' | 'PACKAGE_REQUEST';
   title: string;
   message: string;
-  domain: string;
+  domain: string | null;
+  packageId?: string | null;
+  packageName?: string | null;
   requestedEmail: string | null;
   userId: string;
   userEmail: string;
@@ -383,6 +385,51 @@ export class AdminNotificationService {
   }
 
   /**
+   * Sends one system email (e.g. an OTP) through the configured SMTP
+   * sender. Returns sent:false with an honest error when no SMTP sender
+   * is configured — callers must not claim success in that case.
+   */
+  public static async sendSystemEmail(payload: {
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+  }): Promise<{ sent: boolean; error: string | null }> {
+    if (env.NODE_ENV === 'test') {
+      return { sent: false, error: 'Skipped network SMTP in test environment' };
+    }
+    const smtp = await this.resolveSmtpConfig();
+    if (!smtp) {
+      return {
+        sent: false,
+        error: 'No SMTP sender configured yet (configure SMTP in Alerts Settings or connect an active mailbox).'
+      };
+    }
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtp.host,
+        port: smtp.port,
+        secure: smtp.secure,
+        auth: { user: smtp.user, pass: smtp.pass },
+        tls: { rejectUnauthorized: false },
+        connectionTimeout: 12000,
+        greetingTimeout: 12000
+      });
+      await transporter.sendMail({
+        from: `"Unified Mail" <${smtp.from}>`,
+        to: payload.to.trim().toLowerCase(),
+        subject: payload.subject,
+        text: payload.text,
+        html: payload.html
+      });
+      return { sent: true, error: null };
+    } catch (err: any) {
+      console.warn('[SystemEmail] Failed sending email:', err.message);
+      return { sent: false, error: err.message || 'SMTP send failed' };
+    }
+  }
+
+  /**
    * Saves an in-app Admin notification and sends an email alert when a user requests a new domain.
    */
   public static async notifyNewDomainRequest(params: {
@@ -487,6 +534,186 @@ export class AdminNotificationService {
     await this.writeNotifications([item, ...existing]);
 
     return item;
+  }
+
+  /**
+   * Saves an in-app Admin notification and sends an email alert when a
+   * business requests a package from the user Packages page. The admin
+   * activates it from All Businesses after collecting payment manually.
+   */
+  public static async notifyPackageRequest(params: {
+    userId: string;
+    businessName?: string | null;
+    packageId: string;
+    packageName: string;
+    priceLabel: string;
+  }): Promise<AdminNotificationItem> {
+    const user = await prisma.user.findUnique({
+      where: { id: params.userId },
+      select: { name: true, email: true }
+    });
+    const userEmail = user?.email || 'Unknown user';
+    const userName = user?.name || null;
+    const displayBusiness = params.businessName
+      ? `${params.businessName} (${userEmail})`
+      : userName
+        ? `${userName} (${userEmail})`
+        : userEmail;
+    const title = `Package Request: ${params.packageName}`;
+    const message = `${displayBusiness} requested the "${params.packageName}" package (${params.priceLabel}).`;
+    const adminPortalUrl = `${env.CLIENT_URL.replace(/\/$/, '')}/admin?tab=businesses`;
+
+    const emailResult = await this.sendEmailAlert({
+      subject: `[Package Request] ${params.packageName} — requested by ${userEmail}`,
+      text: [
+        `New Package Request Received`,
+        ``,
+        `Business: ${displayBusiness}`,
+        `Package: ${params.packageName}`,
+        `Price: ${params.priceLabel}`,
+        ``,
+        `Next Step:`,
+        `Collect payment manually, then assign "${params.packageName}" to this business from All Businesses: ${adminPortalUrl}`
+      ].join('\n'),
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+          <div style="background: linear-gradient(135deg, #4f46e5, #7c3aed); padding: 20px 24px; color: #ffffff;">
+            <p style="margin: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85;">Unified Mail Admin Alert</p>
+            <h2 style="margin: 6px 0 0; font-size: 20px; font-weight: 700;">Package Request: ${escHtml(params.packageName)}</h2>
+          </div>
+          <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+            <p style="margin-top: 0;">A business requested a package from their Packages page. There is no online payment — collect payment manually, then assign the package.</p>
+            <table style="width: 100%; border-collapse: collapse; margin: 16px 0; background: #f8fafc; border-radius: 12px; overflow: hidden;">
+              <tr>
+                <td style="padding: 10px 14px; font-weight: 600; color: #64748b; width: 150px; border-bottom: 1px solid #e2e8f0;">Business</td>
+                <td style="padding: 10px 14px; font-weight: 700; border-bottom: 1px solid #e2e8f0;">${escHtml(displayBusiness)}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 14px; font-weight: 600; color: #64748b; border-bottom: 1px solid #e2e8f0;">Package</td>
+                <td style="padding: 10px 14px; font-weight: 700; color: #4f46e5; border-bottom: 1px solid #e2e8f0;">${escHtml(params.packageName)}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 14px; font-weight: 600; color: #64748b;">Price</td>
+                <td style="padding: 10px 14px; font-weight: 700;">${escHtml(params.priceLabel)}</td>
+              </tr>
+            </table>
+            <a href="${escHtml(adminPortalUrl)}" style="display: inline-block; padding: 12px 20px; background: #4f46e5; color: #ffffff; text-decoration: none; font-weight: 700; border-radius: 10px; font-size: 13px;">Open All Businesses &rarr;</a>
+          </div>
+        </div>
+      `
+    });
+
+    const item: AdminNotificationItem = {
+      id: crypto.randomUUID(),
+      type: 'PACKAGE_REQUEST',
+      title,
+      message,
+      domain: null,
+      packageId: params.packageId,
+      packageName: params.packageName,
+      requestedEmail: null,
+      userId: params.userId,
+      userEmail,
+      userName,
+      requestId: params.packageId,
+      isRead: false,
+      emailSent: emailResult.sent,
+      emailRecipients: emailResult.recipients,
+      emailError: emailResult.error,
+      createdAt: new Date().toISOString()
+    };
+
+    const existing = await this.readNotifications();
+    await this.writeNotifications([item, ...existing]);
+
+    return item;
+  }
+
+  /**
+   * Communicator: announcement email to users' login emails via the
+   * configured SMTP sender. Sends individually (recipients never see each
+   * other). Never fakes success: no SMTP -> error the caller surfaces.
+   */
+  public static async sendAnnouncement(params: {
+    adminId: string;
+    subject: string;
+    message: string;
+    audience: 'all' | 'users' | 'admins';
+  }): Promise<{ sent: number; failed: number; total: number; error?: string }> {
+    const roleFilter =
+      params.audience === 'admins'
+        ? { role: { in: [Role.SUPER_ADMIN, Role.ADMIN] } }
+        : params.audience === 'users'
+          ? { role: Role.USER }
+          : {};
+    const recipients = await prisma.user.findMany({
+      where: { ...roleFilter, status: 'ACTIVE' },
+      select: { email: true }
+    });
+    const emails = Array.from(
+      new Set(
+        recipients
+          .map((r) => r.email.trim().toLowerCase())
+          .filter((e) => !e.endsWith('.local') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+      )
+    );
+
+    // Record the announcement regardless of delivery outcome.
+    await prisma.announcement.create({
+      data: {
+        title: params.subject,
+        content: params.message,
+        type: 'INFO',
+        targetRole: params.audience === 'admins' ? Role.ADMIN : params.audience === 'users' ? Role.USER : null,
+        createdByUserId: params.adminId
+      }
+    });
+
+    if (emails.length === 0) {
+      return { sent: 0, failed: 0, total: 0, error: 'No active recipients with a deliverable login email for this audience.' };
+    }
+    if (env.NODE_ENV === 'test') {
+      return { sent: 0, failed: emails.length, total: emails.length, error: 'Skipped network SMTP in test environment' };
+    }
+    const smtp = await this.resolveSmtpConfig();
+    if (!smtp) {
+      return {
+        sent: 0,
+        failed: emails.length,
+        total: emails.length,
+        error: 'No SMTP sender configured yet (configure SMTP in Alerts Settings or connect an active mailbox). Announcement was saved but not emailed.'
+      };
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      auth: { user: smtp.user, pass: smtp.pass },
+      tls: { rejectUnauthorized: false },
+      connectionTimeout: 12000,
+      greetingTimeout: 12000
+    });
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    let sent = 0;
+    let failed = 0;
+    let firstError: string | undefined;
+    for (const to of emails) {
+      try {
+        await transporter.sendMail({
+          from: `"Unified Mail" <${smtp.from}>`,
+          to,
+          subject: params.subject,
+          text: params.message,
+          html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; padding: 24px;"><h2 style="margin: 0 0 10px; color: #1e293b; font-size: 18px;">${esc(params.subject)}</h2><p style="margin: 0; color: #334155; font-size: 14px; line-height: 1.6; white-space: pre-wrap;">${esc(params.message)}</p></div>`
+        });
+        sent++;
+      } catch (err: any) {
+        failed++;
+        if (!firstError) firstError = err.message || 'SMTP send failed';
+      }
+    }
+    return { sent, failed, total: emails.length, ...(failed > 0 && firstError ? { error: firstError } : {}) };
   }
 
   public static async sendTestEmail(overrideRecipient?: string) {

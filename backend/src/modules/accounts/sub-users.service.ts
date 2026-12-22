@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { prisma, Role, UserStatus, AccountStatus, FolderType } from '../../db';
 import { AuditService } from '../audit/audit.service';
+import { getCurrentPackage, moduleEnabled } from '../admin/package-limits';
 
 function httpError(message: string, statusCode: number) {
   const error: any = new Error(message);
@@ -99,6 +100,17 @@ export class SubUsersService {
     if (!name) throw httpError('Name is required', 400);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError('A valid email address is required', 400);
     if (password.length < 8) throw httpError('Password must be at least 8 characters', 400);
+
+    const pkg = await getCurrentPackage(parentId);
+    if (!moduleEnabled(pkg, 'subUsers')) {
+      throw httpError('Sub-Users are not included in your current package. Please contact your administrator to upgrade.', 403);
+    }
+    if (pkg && pkg.maxSubUsers > 0) {
+      const count = await prisma.user.count({ where: { parentId } });
+      if (count >= pkg.maxSubUsers) {
+        throw httpError(`Sub-user limit reached. Your package allows ${pkg.maxSubUsers} sub-user(s).`, 403);
+      }
+    }
 
     const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (existing) throw httpError('An account with this email address already exists', 409);

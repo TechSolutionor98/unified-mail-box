@@ -4,6 +4,7 @@ import { prisma, Role, UserStatus } from '../../db';
 import type { JwtTokenPayload, AuthenticatedUser } from '../../types';
 import { env } from '../../config/env';
 import { RbacService } from './rbac.service';
+import { authorizeMailboxSession } from './mailbox-scope';
 
 declare global {
   namespace Express {
@@ -44,7 +45,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       where: { id: decoded.sessionId }
     });
 
-    if (!session || session.isRevoked || session.expiresAt < new Date()) {
+    if (!session || session.userId !== decoded.userId || session.isRevoked || session.expiresAt < new Date()) {
       res.status(401).json({
         success: false,
         error: 'Unauthorized: Session has been revoked or expired'
@@ -64,7 +65,36 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       return;
     }
 
-    if (user.status === UserStatus.SUSPENDED) {
+    // Admin impersonation ("Manage" in All Businesses): the token acts as
+    // the business owner, but only while the ImpersonationSession row is
+    // live and the admin behind it is still an active admin. A suspended
+    // business can still be entered this way so the admin can fix things;
+    // the business itself stays locked out of its own login.
+    let impersonation: {
+      id: string;
+      expiresAt: Date;
+      admin: { id: string; name: string; email: string };
+    } | null = null;
+    if (decoded.impersonationId) {
+      const row = await prisma.impersonationSession.findUnique({
+        where: { id: decoded.impersonationId },
+        include: { admin: { select: { id: true, name: true, email: true, role: true, status: true } } }
+      });
+      const adminOk =
+        row &&
+        (row.admin.role === Role.SUPER_ADMIN || row.admin.role === Role.ADMIN) &&
+        row.admin.status === UserStatus.ACTIVE;
+      if (!row || row.targetUserId !== user.id || row.endedAt || row.expiresAt < new Date() || !adminOk) {
+        res.status(401).json({
+          success: false,
+          error: 'Unauthorized: Admin panel session has ended or expired'
+        });
+        return;
+      }
+      impersonation = row;
+    }
+
+    if (user.status === UserStatus.SUSPENDED && !impersonation) {
       res.status(403).json({
         success: false,
         error: 'Forbidden: Account has been suspended. Please contact support.'
@@ -80,19 +110,41 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       return;
     }
 
+    if (decoded.mailboxId) {
+      await authorizeMailboxSession(req, user.id, decoded.mailboxId);
+    }
+
     req.user = {
       id: user.id,
       email: user.email,
       name: user.name,
-      role: user.role,
+      // Impersonated sessions always act as the business (USER), so admin
+      // endpoints stay unreachable — no nested impersonation.
+      role: decoded.mailboxId || impersonation ? Role.USER : user.role,
+      mailboxId: decoded.mailboxId,
       status: user.status,
       twoFactorEnabled: user.twoFactorEnabled,
       maxAccounts: user.maxAccounts,
       dailySendLimit: user.dailySendLimit,
       storageQuotaBytes: user.storageQuotaBytes.toString(),
       forcePasswordReset: user.forcePasswordReset,
-      impersonatedBy: decoded.impersonationId
-        ? { adminId: decoded.userId, sessionId: decoded.sessionId }
+      parentId: user.parentId ?? null,
+      isBusiness: user.isBusiness ?? false,
+      businessName: user.businessName ?? null,
+      ownerPhone: user.ownerPhone ?? null,
+      businessPhone: user.businessPhone ?? null,
+      businessAddress: user.businessAddress ?? null,
+      businessCity: user.businessCity ?? null,
+      businessCountry: user.businessCountry ?? null,
+      businessWebsite: user.businessWebsite ?? null,
+      impersonatedBy: impersonation
+        ? {
+            adminId: impersonation.admin.id,
+            adminName: impersonation.admin.name,
+            adminEmail: impersonation.admin.email,
+            sessionId: impersonation.id,
+            expiresAt: impersonation.expiresAt.toISOString()
+          }
         : undefined
     };
 
@@ -182,4 +234,21 @@ export const requireReAuth = (req: Request, res: Response, next: NextFunction): 
       error: 'Invalid or expired re-authentication token'
     });
   }
+};
+
+/**
+ * Credential changes are the one thing an admin may not do from inside a
+ * business panel: silently changing the owner's login email/password
+ * would lock the real owner out. Everything else in the portal is open.
+ */
+export const blockWhileImpersonating = (req: Request, res: Response, next: NextFunction): void => {
+  if (req.user?.impersonatedBy) {
+    res.status(403).json({
+      success: false,
+      error:
+        'Login email and password cannot be changed from the admin panel session. Ask the business owner to change them, or reset the password from All Businesses.'
+    });
+    return;
+  }
+  next();
 };

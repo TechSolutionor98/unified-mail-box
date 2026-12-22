@@ -9,7 +9,7 @@ export class AuthController {
       const result = await AuthService.register(validated, req);
       res.status(201).json({
         success: true,
-        message: 'Account registered successfully',
+        message: 'Business account registered successfully',
         data: result
       });
     } catch (error) {
@@ -80,9 +80,83 @@ export class AuthController {
     }
   }
 
+  public static async requestEmailChangeOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { currentEmail, newEmail } = req.body || {};
+      const result = await AuthService.requestEmailChangeOtp(req.user!.id, currentEmail, newEmail);
+      res.status(200).json({
+        success: true,
+        message: 'Codes sent to both email addresses. Enter both to confirm the change.',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async verifyEmailChangeOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { currentOtp, newOtp } = req.body || {};
+      const profile = await AuthService.verifyEmailChangeOtp(req.user!.id, currentOtp, newOtp, req);
+      res.status(200).json({
+        success: true,
+        message: 'Login email updated. Use the new email next time you sign in.',
+        data: profile
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { name, businessName, ownerPhone, businessPhone, businessAddress, businessCity, businessCountry, businessWebsite } =
+        req.body || {};
+      const profile = await AuthService.updateProfile(req.user!.id, {
+        name,
+        businessName,
+        ownerPhone,
+        businessPhone,
+        businessAddress,
+        businessCity,
+        businessCountry,
+        businessWebsite
+      });
+      res.status(200).json({ success: true, message: 'Profile updated', data: profile });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async changePassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { currentPassword, newPassword } = req.body || {};
+      await AuthService.changePassword(req.user!.id, currentPassword, newPassword, req);
+      res.status(200).json({ success: true, message: 'Password changed' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async stopImpersonation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await AuthService.stopImpersonation(req.user!, req.sessionRecord?.id, req);
+      res.status(200).json({ success: true, message: 'Returned to admin', data: result });
+    } catch (error: any) {
+      if (error?.statusCode) {
+        res.status(error.statusCode).json({ success: false, error: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+
   public static async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      if (req.sessionRecord?.id) {
+      if (req.user?.impersonatedBy) {
+        // Logging out of a business panel ends the impersonation cleanly.
+        await AuthService.stopImpersonation(req.user, req.sessionRecord?.id, req);
+      } else if (req.sessionRecord?.id) {
         await AuthService.logout(req.sessionRecord.id);
       }
       res.status(200).json({
@@ -96,7 +170,14 @@ export class AuthController {
 
   public static async getMe(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const profile = await AuthService.getProfile(req.user!.id);
+      const profile = req.user!.mailboxId
+        ? { ...req.user!, connectedAccountsCount: 1 }
+        : {
+            ...(await AuthService.getProfile(req.user!.id)),
+            // Surface the admin behind an impersonated panel session so the
+            // frontend can show the "viewing as admin" banner.
+            impersonatedBy: req.user!.impersonatedBy
+          };
       res.status(200).json({
         success: true,
         data: profile

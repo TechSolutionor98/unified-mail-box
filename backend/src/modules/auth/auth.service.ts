@@ -13,6 +13,7 @@ import { env } from '../../config/env';
 import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
 import { ConnectionTester } from '../accounts/connection-tester';
+import { AdminNotificationService } from '../admin/admin-notification.service';
 
 export class AuthService {
   public static async register(input: RegisterInput, req?: Request) {
@@ -41,11 +42,23 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(input.password, 12);
 
+    const clean = (v?: string) => (v && v.trim() ? v.trim() : null);
     const user = await prisma.user.create({
       data: {
         email: input.email.toLowerCase(),
         passwordHash,
         name: input.name,
+        // Public registration is business registration: the top-level
+        // account is the business, name above is the contact person.
+        isBusiness: true,
+        businessName: clean(input.businessName) || input.name.trim(),
+        ownerPhone: clean(input.ownerPhone),
+        businessPhone: clean(input.businessPhone),
+        businessAddress: clean(input.businessAddress),
+        businessCity: clean(input.businessCity),
+        businessCountry: clean(input.businessCountry),
+        businessWebsite: clean(input.businessWebsite),
+        createdByLabel: 'Self registered',
         role: Role.USER,
         status: UserStatus.ACTIVE,
         maxAccounts: 5,
@@ -210,6 +223,263 @@ export class AuthService {
     return this.sanitizeUser(updated);
   }
 
+
+  /**
+   * Dual-OTP login-email change, step 1: the user types their full current
+   * login email plus the new email. One 6-digit OTP is emailed to the
+   * current address and a different one to the new address; the email only
+   * changes when BOTH codes verify (step 2). Codes are stored SHA-256
+   * hashed, expire in 10 minutes, allow 5 attempts, resend cooldown 60s.
+   */
+  public static async requestEmailChangeOtp(userId: string, currentEmailRaw: string, newEmailRaw: string) {
+    const fail = (message: string, statusCode: number): never => {
+      throw Object.assign(new Error(message), { statusCode });
+    };
+    const currentEmail = String(currentEmailRaw || '').trim().toLowerCase();
+    const newEmail = String(newEmailRaw || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(currentEmail)) fail('Please enter your full current login email', 400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) fail('Please enter a valid new email address', 400);
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) fail('User not found', 404);
+    if (currentEmail !== user!.email.toLowerCase()) {
+      fail('The current email you entered does not match your login email', 400);
+    }
+    if (newEmail === user!.email.toLowerCase()) fail('This is already your login email', 400);
+    const existing = await prisma.user.findUnique({ where: { email: newEmail } });
+    if (existing) fail('This email is already used by another account', 409);
+
+    const pending = await prisma.emailChangeOtp.findFirst({
+      where: { userId },
+      orderBy: { createdAt: 'desc' }
+    });
+    if (pending && Date.now() - pending.lastSentAt.getTime() < 60 * 1000) {
+      const wait = Math.ceil((60 * 1000 - (Date.now() - pending.lastSentAt.getTime())) / 1000);
+      fail(`Please wait ${wait} seconds before requesting new codes`, 429);
+    }
+
+    const makeOtp = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    const hashOtp = (otp: string) => crypto.createHash('sha256').update(otp).digest('hex');
+    const currentOtp = makeOtp();
+    let newOtp = makeOtp();
+    while (newOtp === currentOtp) newOtp = makeOtp();
+
+    const otpEmail = (to: string, otp: string, which: string) => ({
+      to,
+      subject: `[Unified Mail] Your email-change code: ${otp}`,
+      text: [
+        `Hello ${user!.name},`,
+        ``,
+        `Use this code to confirm changing your Unified Mail login email from ${user!.email} to ${newEmail}.`,
+        `This code was sent to your ${which} email address.`,
+        ``,
+        `Code: ${otp}`,
+        ``,
+        `It expires in 10 minutes. If you did not request this change, ignore this email — your login email will not change.`
+      ].join('\n'),
+      html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; padding: 24px;">
+        <h2 style="margin: 0 0 10px; color: #1e293b; font-size: 18px;">Confirm your login email change</h2>
+        <p style="margin: 0 0 6px; color: #334155; font-size: 14px; line-height: 1.6;">Hello ${user!.name}, use this code to confirm changing your Unified Mail login email from <strong>${user!.email}</strong> to <strong>${newEmail}</strong>. This code was sent to your ${which} email address.</p>
+        <p style="margin: 16px 0; text-align: center;"><span style="display: inline-block; font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #4f46e5; background: #eef2ff; border-radius: 12px; padding: 10px 22px;">${otp}</span></p>
+        <p style="margin: 0; color: #64748b; font-size: 13px; line-height: 1.6;">It expires in 10 minutes. If you did not request this change, ignore this email — your login email will not change.</p>
+      </div>`
+    });
+
+    const sentCurrent = await AdminNotificationService.sendSystemEmail(otpEmail(user!.email, currentOtp, 'current'));
+    if (!sentCurrent.sent) {
+      fail(`Could not send the code to your current email: ${sentCurrent.error || 'SMTP is not configured'}`, 409);
+    }
+    const sentNew = await AdminNotificationService.sendSystemEmail(otpEmail(newEmail, newOtp, 'new'));
+    if (!sentNew.sent) {
+      fail(`Could not send the code to the new email: ${sentNew.error || 'SMTP is not configured'}`, 409);
+    }
+
+    await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+    await prisma.emailChangeOtp.create({
+      data: {
+        userId,
+        currentEmail: user!.email.toLowerCase(),
+        newEmail,
+        currentOtpHash: hashOtp(currentOtp),
+        newOtpHash: hashOtp(newOtp),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        lastSentAt: new Date()
+      }
+    });
+
+    return { currentEmail: user!.email, newEmail, expiresInSeconds: 600, resendCooldownSeconds: 60 };
+  }
+
+  /**
+   * Dual-OTP login-email change, step 2: both codes must match the pending
+   * request. Wrong codes count towards a 5-attempt lock. On success only
+   * User.email changes — mailboxes/domains and the current session stay.
+   */
+  public static async verifyEmailChangeOtp(userId: string, currentOtpRaw: string, newOtpRaw: string, req?: Request) {
+    const fail = (message: string, statusCode: number): never => {
+      throw Object.assign(new Error(message), { statusCode });
+    };
+    const currentOtp = String(currentOtpRaw || '').trim();
+    const newOtp = String(newOtpRaw || '').trim();
+    if (!/^\d{6}$/.test(currentOtp) || !/^\d{6}$/.test(newOtp)) {
+      fail('Enter both 6-digit codes', 400);
+    }
+
+    const pending = await prisma.emailChangeOtp.findFirst({
+      where: { userId },
+      orderBy: { createdAt: 'desc' }
+    });
+    if (!pending) fail('No email change is in progress. Request new codes first.', 400);
+    if (pending!.expiresAt.getTime() < Date.now()) {
+      await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      fail('These codes have expired. Request new codes.', 400);
+    }
+    if (pending!.attempts >= 5) {
+      await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      fail('Too many wrong attempts. Request new codes.', 429);
+    }
+
+    const hashOtp = (otp: string) => crypto.createHash('sha256').update(otp).digest('hex');
+    const match = (otp: string, hash: string) =>
+      crypto.timingSafeEqual(Buffer.from(hashOtp(otp)), Buffer.from(hash));
+    const currentOk = match(currentOtp, pending!.currentOtpHash);
+    const newOk = match(newOtp, pending!.newOtpHash);
+
+    if (!currentOk || !newOk) {
+      const updated = await prisma.emailChangeOtp.update({
+        where: { id: pending!.id },
+        data: { attempts: { increment: 1 } }
+      });
+      const left = Math.max(0, 5 - updated.attempts);
+      if (left === 0) await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      const which = !currentOk && !newOk
+        ? 'Both codes are incorrect'
+        : !currentOk
+          ? 'The code sent to your current email is incorrect'
+          : 'The code sent to your new email is incorrect';
+      fail(`${which}. ${left} attempt(s) left.`, 400);
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) fail('User not found', 404);
+    if (user!.email.toLowerCase() !== pending!.currentEmail) {
+      await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      fail('Your login email has already changed. Request new codes.', 409);
+    }
+    const existing = await prisma.user.findUnique({ where: { email: pending!.newEmail } });
+    if (existing && existing.id !== userId) {
+      await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+      fail('This email is now used by another account', 409);
+    }
+
+    const updatedUser = await prisma.user.update({
+      where: { id: userId },
+      data: { email: pending!.newEmail }
+    });
+    await prisma.emailChangeOtp.deleteMany({ where: { userId } });
+    await AuditService.log({
+      actorId: userId,
+      action: 'USER_EMAIL_CHANGED_OTP',
+      targetUserId: userId,
+      targetType: 'USER',
+      targetId: userId,
+      metadata: { from: pending!.currentEmail, to: pending!.newEmail },
+      req
+    });
+    return this.sanitizeUser(updatedUser);
+  }
+
+  /**
+   * Update own profile: contact name and (for business accounts) the
+   * business details. Only fields present in the input are changed;
+   * empty strings clear optional business fields. Email changes go
+   * through the OTP flow, never here.
+   */
+  public static async updateProfile(
+    userId: string,
+    input: {
+      name?: string;
+      businessName?: string;
+      ownerPhone?: string;
+      businessPhone?: string;
+      businessAddress?: string;
+      businessCity?: string;
+      businessCountry?: string;
+      businessWebsite?: string;
+    }
+  ) {
+    const data: Record<string, string | boolean | null> = {};
+    if (input.name !== undefined) {
+      const name = String(input.name || '').trim();
+      if (name.length < 2 || name.length > 80) {
+        throw Object.assign(new Error('Please enter a name (2–80 characters)'), { statusCode: 400 });
+      }
+      data.name = name;
+    }
+    const limits: Record<string, number> = {
+      businessName: 160,
+      ownerPhone: 40,
+      businessPhone: 120,
+      businessAddress: 300,
+      businessCity: 100,
+      businessCountry: 100,
+      businessWebsite: 300
+    };
+    for (const field of Object.keys(limits)) {
+      const raw = (input as Record<string, unknown>)[field];
+      if (raw === undefined) continue;
+      const value = String(raw || '').trim();
+      if (value.length > limits[field]) {
+        throw Object.assign(new Error(`${field} is too long (max ${limits[field]} characters)`), { statusCode: 400 });
+      }
+      if (field === 'businessName' && value && value.length < 2) {
+        throw Object.assign(new Error('Business name must be at least 2 characters'), { statusCode: 400 });
+      }
+      data[field] = value || null;
+    }
+    if (Object.keys(data).length === 0) {
+      throw Object.assign(new Error('Nothing to update'), { statusCode: 400 });
+    }
+    // Saving business details marks a top-level account as a business
+    // (legacy accounts become explicit). Sub-users keep parent's business.
+    const existing = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { parentId: true, role: true }
+    });
+    if (!existing) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    if (!existing.parentId && existing.role === Role.USER && data.businessName) {
+      data.isBusiness = true;
+    }
+    const updated = await prisma.user.update({ where: { id: userId }, data });
+    return this.sanitizeUser(updated);
+  }
+
+  /** Change own password; current session stays valid. */
+  public static async changePassword(userId: string, currentPassword: string, newPassword: string, req?: Request) {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    const isValid = await bcrypt.compare(currentPassword || '', user!.passwordHash);
+    if (!isValid) throw Object.assign(new Error('Current password is incorrect'), { statusCode: 401 });
+    if (!newPassword || newPassword.length < 8) {
+      throw Object.assign(new Error('New password must be at least 8 characters'), { statusCode: 400 });
+    }
+    if (newPassword === currentPassword) {
+      throw Object.assign(new Error('New password must be different from the current password'), { statusCode: 400 });
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    await AuditService.log({
+      actorId: userId,
+      action: 'USER_PASSWORD_CHANGED',
+      targetUserId: userId,
+      targetType: 'USER',
+      targetId: userId,
+      metadata: {},
+      req
+    });
+    return { changed: true };
+  }
+
   public static async reauthenticate(userId: string, password: string): Promise<string> {
     const user = await prisma.user.findUnique({
       where: { id: userId }
@@ -286,6 +556,12 @@ export class AuthService {
     if (!account) {
       const error = new Error('No mailbox account found matching this email address.');
       (error as any).statusCode = 404;
+      throw error;
+    }
+
+    if (account.user.status === UserStatus.SUSPENDED || account.user.status === UserStatus.BANNED) {
+      const error = new Error('This account has been suspended. Please contact support.');
+      (error as any).statusCode = 403;
       throw error;
     }
 
@@ -386,7 +662,8 @@ export class AuthService {
       userId: account.userId,
       email: account.user.email,
       role: account.user.role,
-      sessionId: session.id
+      sessionId: session.id,
+      mailboxId: account.id
     };
 
     const token = jwt.sign(payload, env.JWT_SECRET, {
@@ -395,7 +672,7 @@ export class AuthService {
 
     return {
       token,
-      user: this.sanitizeUser(account.user),
+      user: { ...this.sanitizeUser(account.user), role: Role.USER, mailboxId: account.id },
       mailbox: {
         id: account.id,
         email: account.email,
@@ -406,6 +683,134 @@ export class AuthService {
         storageUsedBytes: account.storageUsedBytes.toString()
       }
     };
+  }
+
+
+  /**
+   * Admin "Manage" → enter the business owner's panel. Issues a normal
+   * portal session for the business user (2h) carrying an
+   * impersonationId claim; guards validate the ImpersonationSession row
+   * on every request and force role USER, so the admin can do anything
+   * the business can do in the portal — except change login credentials
+   * (blockWhileImpersonating) or reach admin endpoints.
+   * Suspended businesses may be entered (to fix things); banned may not.
+   */
+  public static async startImpersonation(
+    admin: AuthenticatedUser,
+    businessId: string,
+    req?: Request
+  ) {
+    const fail = (message: string, statusCode: number): never => {
+      throw Object.assign(new Error(message), { statusCode });
+    };
+    if (admin.impersonatedBy) fail('You are already inside a business panel. Go back to Admin first.', 403);
+    if (admin.role !== Role.SUPER_ADMIN && admin.role !== Role.ADMIN) {
+      fail('Only an admin can enter a business panel', 403);
+    }
+
+    const target = await prisma.user.findUnique({ where: { id: businessId } });
+    if (!target) fail('Business not found', 404);
+    if (target!.role !== Role.USER || target!.parentId) {
+      fail('Only a top-level business account panel can be entered', 400);
+    }
+    if (target!.id === admin.id) fail('You cannot enter your own panel this way', 400);
+    if (target!.status === UserStatus.BANNED) {
+      fail('This business account is banned and its panel cannot be entered', 403);
+    }
+
+    const ip = req?.headers['x-forwarded-for']?.toString().split(',')[0].trim() || req?.socket.remoteAddress || null;
+    const userAgent = req?.headers['user-agent'] || null;
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+
+    const session = await prisma.session.create({
+      data: {
+        userId: target!.id,
+        token: crypto.randomBytes(32).toString('hex'),
+        ipAddress: ip,
+        userAgent,
+        device: 'admin-impersonation',
+        expiresAt
+      }
+    });
+
+    const impersonation = await prisma.impersonationSession.create({
+      data: {
+        adminId: admin.id,
+        targetUserId: target!.id,
+        token: crypto.randomBytes(32).toString('hex'),
+        expiresAt,
+        reason: 'Admin entered business panel from All Businesses (Manage)',
+        ipAddress: ip
+      }
+    });
+
+    const payload: JwtTokenPayload = {
+      userId: target!.id,
+      email: target!.email,
+      role: Role.USER,
+      sessionId: session.id,
+      impersonationId: impersonation.id
+    };
+    const token = jwt.sign(payload, env.JWT_SECRET, { expiresIn: '2h' });
+
+    await AuditService.log({
+      actorId: admin.id,
+      action: 'ADMIN_IMPERSONATION_START',
+      targetUserId: target!.id,
+      targetType: 'USER',
+      targetId: target!.id,
+      metadata: {
+        businessName: target!.businessName,
+        businessEmail: target!.email,
+        businessStatus: target!.status,
+        impersonationId: impersonation.id,
+        expiresAt: expiresAt.toISOString()
+      },
+      req
+    });
+
+    return {
+      token,
+      expiresAt,
+      user: {
+        ...this.sanitizeUser(target),
+        role: Role.USER,
+        impersonatedBy: {
+          adminId: admin.id,
+          adminName: admin.name,
+          adminEmail: admin.email,
+          sessionId: impersonation.id,
+          expiresAt: expiresAt.toISOString()
+        }
+      }
+    };
+  }
+
+  /** End an impersonation session: mark it ended and revoke its portal session. */
+  public static async stopImpersonation(user: AuthenticatedUser, sessionRecordId?: string, req?: Request) {
+    if (!user.impersonatedBy) {
+      throw Object.assign(new Error('This session is not an admin panel session'), { statusCode: 400 });
+    }
+    await prisma.impersonationSession.updateMany({
+      where: { id: user.impersonatedBy.sessionId, endedAt: null },
+      data: { endedAt: new Date() }
+    });
+    if (sessionRecordId) {
+      await prisma.session.updateMany({
+        where: { id: sessionRecordId },
+        data: { isRevoked: true }
+      });
+    }
+    await AuditService.log({
+      actorId: user.impersonatedBy.adminId,
+      action: 'ADMIN_IMPERSONATION_STOP',
+      targetUserId: user.id,
+      targetType: 'USER',
+      targetId: user.id,
+      metadata: { impersonationId: user.impersonatedBy.sessionId },
+      req
+    });
+    return { stopped: true };
   }
 
   private static sanitizeUser(user: any): AuthenticatedUser {
@@ -419,7 +824,17 @@ export class AuthService {
       maxAccounts: user.maxAccounts,
       dailySendLimit: user.dailySendLimit,
       storageQuotaBytes: user.storageQuotaBytes.toString(),
-      forcePasswordReset: user.forcePasswordReset
+      forcePasswordReset: user.forcePasswordReset,
+      parentId: user.parentId ?? null,
+      isBusiness: user.isBusiness ?? false,
+      businessName: user.businessName ?? null,
+      ownerPhone: user.ownerPhone ?? null,
+      businessPhone: user.businessPhone ?? null,
+      businessAddress: user.businessAddress ?? null,
+      businessCity: user.businessCity ?? null,
+      businessCountry: user.businessCountry ?? null,
+      businessWebsite: user.businessWebsite ?? null,
+      createdAt: user.createdAt ? new Date(user.createdAt).toISOString() : undefined
     };
   }
 }

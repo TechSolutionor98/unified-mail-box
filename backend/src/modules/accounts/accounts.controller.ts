@@ -9,6 +9,7 @@ import { env } from '../../config/env';
 import { DomainAssignmentService } from '../admin/domain-assignment.service';
 import { AdminHostingerService } from '../admin/admin-hostinger.service';
 import { UserNotificationService } from '../admin/user-notification.service';
+import { createOAuthState, consumeOAuthState } from './oauth-state';
 
 const ASSIGNED_SYNC_INTERVAL_MS = 60 * 1000;
 const lastAssignedSync = new Map<string, number>();
@@ -54,7 +55,7 @@ export class AccountsController {
 
   public static async listAccounts(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const accounts = await AccountsService.listUserAccounts(req.user!.id);
+      const accounts = await AccountsService.listUserAccounts(req.user!.id, req.user!.mailboxId);
       res.status(200).json({ success: true, data: accounts });
     } catch (error) {
       next(error);
@@ -148,7 +149,7 @@ export class AccountsController {
         });
         return;
       }
-      const state = req.user!.id;
+      const state = createOAuthState(req, res, 'google');
       const url = GoogleOAuthService.getAuthUrl(state);
       res.status(200).json({ success: true, data: { url } });
     } catch (error) {
@@ -168,13 +169,8 @@ export class AccountsController {
         return;
       }
 
+      const userId = await consumeOAuthState(req, res, 'google', state);
       const tokenData = await GoogleOAuthService.exchangeCode(code);
-      const userId = state || req.user?.id;
-
-      if (!userId) {
-        res.redirect(`${env.CLIENT_URL}/inbox?oauth_error=user_session_not_found`);
-        return;
-      }
 
       await AccountsService.connectOAuth(userId, AccountProvider.GMAIL, {
         email: tokenData.email,
@@ -202,7 +198,7 @@ export class AccountsController {
         });
         return;
       }
-      const state = req.user!.id;
+      const state = createOAuthState(req, res, 'microsoft');
       const url = MicrosoftOAuthService.getAuthUrl(state);
       res.status(200).json({ success: true, data: { url } });
     } catch (error) {
@@ -222,13 +218,8 @@ export class AccountsController {
         return;
       }
 
+      const userId = await consumeOAuthState(req, res, 'microsoft', state);
       const tokenData = await MicrosoftOAuthService.exchangeCode(code);
-      const userId = state || req.user?.id;
-
-      if (!userId) {
-        res.redirect(`${env.CLIENT_URL}/inbox?oauth_error=user_session_not_found`);
-        return;
-      }
 
       await AccountsService.connectOAuth(userId, AccountProvider.OUTLOOK, {
         email: tokenData.email,

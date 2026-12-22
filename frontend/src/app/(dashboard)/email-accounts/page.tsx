@@ -6,6 +6,7 @@ import { DashboardShell } from '@/components/DashboardShell';
 import { MailboxSettingsModal } from '@/components/MailboxSettingsModal';
 import { ConnectAppsModal } from '@/components/ConnectAppsModal';
 import { api } from '@/lib/api';
+import { StorageInput } from '@/components/StorageInput';
 import {
   Search,
   Plus,
@@ -79,7 +80,7 @@ export default function EmailAccountsPage() {
   const [connectAccount, setConnectAccount] = useState<AccountRow | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState({ username: '', password: '', quotaGb: '2' });
+  const [createForm, setCreateForm] = useState({ username: '', password: '', quotaBytes: 2 * 1024 * 1024 * 1024 });
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -211,11 +212,11 @@ export default function EmailAccountsPage() {
         email: `${username}@${domain}`,
         password: createForm.password,
         displayName: username,
-        storageQuotaBytes: Number(createForm.quotaGb) * 1024 * 1024 * 1024
+        storageQuotaBytes: Math.max(1024, createForm.quotaBytes || 0)
       });
       showFeedback('success', res.data?.message || `Email account ${username}@${domain} created.`);
       setShowCreate(false);
-      setCreateForm({ username: '', password: '', quotaGb: '2' });
+      setCreateForm({ username: '', password: '', quotaBytes: 2 * 1024 * 1024 * 1024 });
       fetchAccounts();
     } catch (err: any) {
       setCreateError(err.response?.data?.error || err.message || 'Failed to create email account');
@@ -548,16 +549,11 @@ export default function EmailAccountsPage() {
             </div>
             <div>
               <label className={labelClass}>Storage</label>
-              <select
-                value={createForm.quotaGb}
-                onChange={(e) => setCreateForm({ ...createForm, quotaGb: e.target.value })}
-                className={inputClass}
-              >
-                <option value="1">1 GB</option>
-                <option value="2">2 GB</option>
-                <option value="5">5 GB</option>
-                <option value="10">10 GB</option>
-              </select>
+              <StorageInput
+                valueBytes={createForm.quotaBytes}
+                onChangeBytes={(bytes) => setCreateForm({ ...createForm, quotaBytes: bytes })}
+                inputClassName={inputClass}
+              />
             </div>
             {createError && <p className="text-xs font-bold text-red-600 dark:text-red-400">{createError}</p>}
             <button

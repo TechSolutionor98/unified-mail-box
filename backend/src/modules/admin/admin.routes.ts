@@ -9,6 +9,7 @@ import { AdminHostingerService } from './admin-hostinger.service';
 import { DomainAssignmentService } from './domain-assignment.service';
 import { DomainRequestService } from './domain-request.service';
 import { AdminNotificationService } from './admin-notification.service';
+import { AuthService } from '../auth/auth.service';
 
 const router = Router();
 
@@ -81,21 +82,100 @@ router.patch(
   async (req, res, next) => {
     try {
       const { storageQuotaBytes } = req.body;
-      if (!storageQuotaBytes) {
-        res.status(400).json({ success: false, error: 'storageQuotaBytes is required' });
+      const quotaBytes = Number(storageQuotaBytes);
+      if (!Number.isFinite(quotaBytes) || quotaBytes < 1024) {
+        res.status(400).json({ success: false, error: 'storageQuotaBytes must be at least 1024 (1 KB)' });
         return;
       }
-      const updated = await AccountsService.adminUpdateUserStorage(req.user!.id, req.params.id, storageQuotaBytes);
+      const updated = await AccountsService.adminUpdateUserStorage(req.user!.id, req.params.id, Math.round(quotaBytes));
       res.status(200).json({
         success: true,
-        message: `User storage quota updated to ${(Number(storageQuotaBytes) / (1024 * 1024 * 1024)).toFixed(1)} GB`,
+        message: `Business storage for ${updated.businessName || updated.name || updated.email} updated to ${(quotaBytes / (1024 * 1024 * 1024)).toFixed(1)} GB`,
         data: updated
       });
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.statusCode) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
       next(error);
     }
   }
 );
+
+// Shared enrichment for All Users and All Businesses lists.
+const listEnrichedUsers = async (where: Record<string, unknown> = {}) => {
+  const users = await prisma.user.findMany({
+    where,
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      status: true,
+      parentId: true,
+      isBusiness: true,
+      businessName: true,
+      ownerPhone: true,
+      businessPhone: true,
+      createdById: true,
+      createdByLabel: true,
+      businessAddress: true,
+      businessCity: true,
+      businessCountry: true,
+      businessWebsite: true,
+      storageQuotaBytes: true,
+      createdAt: true,
+      _count: {
+        select: { emailAccounts: true, subUsers: true }
+      },
+      emailAccounts: { select: { storageUsedBytes: true } },
+      userPackages: {
+        where: { status: 'ACTIVE' },
+        orderBy: { startedAt: 'desc' },
+        take: 1,
+        select: {
+          id: true,
+          startedAt: true,
+          expiresAt: true,
+          couponCode: true,
+          discountPercent: true,
+          package: { select: { id: true, name: true, storageGB: true } }
+        }
+      },
+      domainAssignments: {
+        select: { id: true, domain: true },
+        orderBy: { domain: 'asc' }
+      }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+
+  return users.map((u) => {
+    const { emailAccounts, userPackages, ...rest } = u;
+    const current = userPackages[0] || null;
+    return {
+      ...rest,
+      // Display value for the Created By column; null = legacy row whose
+      // creator is unknown (frontend shows "—", never a guess).
+      createdBy: u.createdByLabel || null,
+      storageQuotaBytes: u.storageQuotaBytes.toString(),
+      storageUsedBytes: emailAccounts
+        .reduce((sum, a) => sum + BigInt(a.storageUsedBytes || 0), BigInt(0))
+        .toString(),
+      subUsersCount: u._count.subUsers,
+      currentPackage: current
+        ? {
+            id: current.id,
+            packageId: current.package.id,
+            name: current.package.name,
+            storageGB: current.package.storageGB,
+            startedAt: current.startedAt,
+            expiresAt: current.expiresAt,
+            couponCode: current.couponCode,
+            discountPercent: current.discountPercent
+          }
+        : null
+    };
+  });
+};
 
 // List all registered users for admin management
 router.get(
@@ -104,32 +184,26 @@ router.get(
   requireRole(Role.SUPER_ADMIN, Role.ADMIN),
   async (_req, res, next) => {
     try {
-      const users = await prisma.user.findMany({
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          storageQuotaBytes: true,
-          createdAt: true,
-          _count: {
-            select: { emailAccounts: true }
-          },
-          domainAssignments: {
-            select: { id: true, domain: true },
-            orderBy: { domain: 'asc' }
-          }
-        },
-        orderBy: { createdAt: 'desc' }
-      });
+      res.status(200).json({ success: true, data: await listEnrichedUsers() });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
-      res.status(200).json({
-        success: true,
-        data: users.map((u) => ({
-          ...u,
-          storageQuotaBytes: u.storageQuotaBytes.toString()
-        }))
-      });
+// All Businesses: every top-level USER account is a business account
+// (registered as a business or added by admin). Legacy top-level users
+// created before business fields existed are included too — they are
+// businesses, just without isBusiness/businessName filled in yet.
+// Sub-users and admins are not businesses.
+router.get(
+  '/businesses',
+  authenticate,
+  requireRole(Role.SUPER_ADMIN, Role.ADMIN),
+  async (_req, res, next) => {
+    try {
+      const data = await listEnrichedUsers({ parentId: null, role: Role.USER });
+      res.status(200).json({ success: true, data });
     } catch (error) {
       next(error);
     }
@@ -212,6 +286,12 @@ router.post('/users', ...adminOnly, async (req, res, next) => {
         email,
         passwordHash: await bcrypt.hash(password, 12),
         name,
+        // A top-level account is a business account; details can be
+        // filled in later from All Businesses / the profile page.
+        isBusiness: true,
+        businessName: name,
+        createdById: req.user!.id,
+        createdByLabel: req.user!.name || req.user!.email,
         role: Role.USER,
         status: UserStatus.ACTIVE,
         maxAccounts: 5,
@@ -249,6 +329,301 @@ router.post('/users', ...adminOnly, async (req, res, next) => {
       data: { ...user, assignedDomains: assigned }
     });
   } catch (error) {
+    next(error);
+  }
+});
+
+// ---- Businesses (top-level USER accounts) ----
+
+const BUSINESS_FIELD_LIMITS: Record<string, number> = {
+  businessName: 160,
+  ownerPhone: 40,
+  // Business contact numbers — may hold several, comma-separated.
+  businessPhone: 120,
+  businessAddress: 300,
+  businessCity: 100,
+  businessCountry: 100,
+  businessWebsite: 300
+};
+
+// Parse business detail fields; only present keys are returned so PATCH
+// can update a subset. Empty string clears an optional field.
+const parseBusinessFields = (body: any, requireBusinessName: boolean) => {
+  const data: Record<string, string | null> = {};
+  for (const field of Object.keys(BUSINESS_FIELD_LIMITS)) {
+    if (body?.[field] === undefined) continue;
+    const value = String(body[field] || '').trim();
+    if (value.length > BUSINESS_FIELD_LIMITS[field]) {
+      return { error: `${field} is too long (max ${BUSINESS_FIELD_LIMITS[field]} characters)` };
+    }
+    data[field] = value || null;
+  }
+  if (requireBusinessName && (!data.businessName || data.businessName.length < 2)) {
+    return { error: 'Business name is required (at least 2 characters)' };
+  }
+  if (data.businessName && data.businessName.length < 2) {
+    return { error: 'Business name must be at least 2 characters' };
+  }
+  return { data };
+};
+
+// Admin adds a business: creates the top-level business account (contact
+// person name + login email/password set by admin), optionally assigns
+// domains and a package right away.
+router.post('/businesses', ...adminOnly, async (req, res, next) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const domains = Array.isArray(req.body?.domains) ? req.body.domains : [];
+    const packageId = String(req.body?.packageId || '').trim();
+    const couponCode = String(req.body?.couponCode || '');
+    // Optional initial business storage; a selected package's storage wins
+    // (assignPackageToUser overwrites the quota with the package size).
+    const initialStorageRaw = req.body?.storageQuotaBytes;
+    const initialStorageBytes =
+      initialStorageRaw === undefined || initialStorageRaw === null || initialStorageRaw === ''
+        ? null
+        : Number(initialStorageRaw);
+    if (initialStorageBytes !== null && (!Number.isFinite(initialStorageBytes) || initialStorageBytes < 1024)) {
+      res.status(400).json({ success: false, error: 'storageQuotaBytes must be at least 1024 (1 KB)' });
+      return;
+    }
+
+    const parsed = parseBusinessFields(req.body, true);
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    if (!name) { res.status(400).json({ success: false, error: 'Contact person name is required' }); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ success: false, error: 'A valid email address is required' });
+      return;
+    }
+    if (password.length < 8) {
+      res.status(400).json({ success: false, error: 'Password must be at least 8 characters' });
+      return;
+    }
+    // Validate the package before creating anything, so a bad package
+    // does not leave a half-set-up business behind.
+    if (packageId) {
+      const pkg = await prisma.package.findUnique({ where: { id: packageId }, select: { id: true, name: true, isActive: true, onlyForUsers: true } });
+      if (!pkg) { res.status(404).json({ success: false, error: 'Package not found' }); return; }
+      if (!pkg.isActive) { res.status(400).json({ success: false, error: `Package "${pkg.name}" is inactive` }); return; }
+      if (pkg.onlyForUsers) {
+        const allowed = pkg.onlyForUsers.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+        if (allowed.length && !allowed.includes(email)) {
+          res.status(409).json({ success: false, error: `Package "${pkg.name}" is only for specific users and ${email} is not one of them.` });
+          return;
+        }
+      }
+    }
+
+    const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (existing) {
+      res.status(409).json({ success: false, error: 'An account with this email address already exists' });
+      return;
+    }
+
+    const business = await prisma.user.create({
+      data: {
+        email,
+        passwordHash: await bcrypt.hash(password, 12),
+        name,
+        isBusiness: true,
+        ...parsed.data,
+        createdById: req.user!.id,
+        createdByLabel: req.user!.name || req.user!.email,
+        role: Role.USER,
+        status: UserStatus.ACTIVE,
+        maxAccounts: 5,
+        dailySendLimit: 500,
+        storageQuotaBytes: BigInt(Math.round(initialStorageBytes ?? 10737418240))
+      },
+      select: {
+        id: true, name: true, email: true, role: true, isBusiness: true,
+        storageQuotaBytes: true,
+        businessName: true, ownerPhone: true, businessPhone: true, businessAddress: true,
+        businessCity: true, businessCountry: true, businessWebsite: true,
+        createdById: true, createdByLabel: true,
+        createdAt: true
+      }
+    });
+
+    const warnings: string[] = [];
+    let assigned: string[] = [];
+    // Package first, so its maxDomains limit is enforced when the
+    // selected domains are assigned right after.
+    let assignedPackage: string | null = null;
+    if (packageId) {
+      try {
+        const { pkg } = await assignPackageToUser(req.user!.id, business, packageId, couponCode, req);
+        assignedPackage = pkg.name;
+      } catch (err: any) {
+        warnings.push(`business created, but package could not be assigned: ${err.message}`);
+      }
+    }
+    if (domains.length) {
+      try {
+        const result = await DomainAssignmentService.setUserDomains(req.user!.id, business.id, domains);
+        assigned = result.added;
+        if (result.linkErrors.length) warnings.push(`Hostinger warning: ${result.linkErrors.join('; ')}`);
+      } catch (err: any) {
+        warnings.push(`business created, but domains could not be assigned: ${err.message}`);
+      }
+    }
+
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'ADMIN_BUSINESS_CREATED',
+      targetUserId: business.id,
+      targetType: 'USER',
+      targetId: business.id,
+      metadata: { email: business.email, businessName: business.businessName, assignedDomains: assigned, package: assignedPackage, initialStorageBytes: initialStorageBytes !== null ? Math.round(initialStorageBytes) : null },
+      req
+    });
+
+    res.status(201).json({
+      success: true,
+      message:
+        `Business "${business.businessName}" created (${business.email})` +
+        (assigned.length ? ` with ${assigned.length} domain(s) assigned` : '') +
+        (assignedPackage ? ` · package "${assignedPackage}" assigned` : '') +
+        (warnings.length ? ` — ${warnings.join(' · ')}` : ''),
+      data: { ...business, storageQuotaBytes: business.storageQuotaBytes.toString(), assignedDomains: assigned, assignedPackage, warnings }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin edits a business's details (business fields + contact name).
+// Login email/password are not changed here (OTP flow / reset password).
+router.patch('/businesses/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const target = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, email: true, role: true, parentId: true }
+    });
+    if (!target) { res.status(404).json({ success: false, error: 'Business not found' }); return; }
+    if (target.role !== Role.USER || target.parentId) {
+      res.status(400).json({ success: false, error: 'This account is not a top-level business account' });
+      return;
+    }
+    const parsed = parseBusinessFields(req.body, false);
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    const data: Record<string, string | boolean | null> = { ...parsed.data, isBusiness: true };
+    if (req.body?.name !== undefined) {
+      const name = String(req.body.name || '').trim();
+      if (name.length < 2 || name.length > 80) {
+        res.status(400).json({ success: false, error: 'Contact person name must be 2–80 characters' });
+        return;
+      }
+      data.name = name;
+    }
+    const updated = await prisma.user.update({
+      where: { id: target.id },
+      data,
+      select: {
+        id: true, name: true, email: true, isBusiness: true,
+        businessName: true, ownerPhone: true, businessPhone: true, businessAddress: true,
+        businessCity: true, businessCountry: true, businessWebsite: true
+      }
+    });
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'ADMIN_BUSINESS_UPDATED',
+      targetUserId: target.id,
+      targetType: 'USER',
+      targetId: target.id,
+      metadata: { email: target.email, businessName: updated.businessName },
+      req
+    });
+    res.status(200).json({ success: true, message: `Business "${updated.businessName || updated.name}" updated`, data: updated });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin deletes a business completely: the top-level account plus its
+// sub-users, mailboxes, synced mails, domain assignments/requests,
+// package subscriptions and sessions (all cascade). Audit-log and
+// impersonation rows pointing at those users have no cascade, so they
+// are cleaned first (same as backend/delete-all-users-keep-admin.cjs).
+// Domains/mailboxes on Hostinger itself are NOT touched.
+router.delete('/businesses/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const target = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, email: true, name: true, businessName: true, role: true, parentId: true }
+    });
+    if (!target) { res.status(404).json({ success: false, error: 'Business not found' }); return; }
+    if (target.role !== Role.USER || target.parentId) {
+      res.status(400).json({ success: false, error: 'This account is not a top-level business account' });
+      return;
+    }
+    if (target.id === req.user!.id) {
+      res.status(400).json({ success: false, error: 'You cannot delete your own account' });
+      return;
+    }
+
+    const subUsers = await prisma.user.findMany({
+      where: { parentId: target.id },
+      select: { id: true }
+    });
+    const ids = [target.id, ...subUsers.map((u) => u.id)];
+    const ip =
+      req.headers['x-forwarded-for']?.toString().split(',')[0].trim() || req.socket.remoteAddress || null;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.auditLog.deleteMany({
+        where: { OR: [{ actorId: { in: ids } }, { targetUserId: { in: ids } }] }
+      });
+      await tx.impersonationSession.deleteMany({
+        where: { OR: [{ adminId: { in: ids } }, { targetUserId: { in: ids } }] }
+      });
+      // Recorded before the delete, with targetUserId null so the row
+      // itself survives the cascade (targetId keeps the business id).
+      await tx.auditLog.create({
+        data: {
+          actorId: req.user!.id,
+          action: 'ADMIN_BUSINESS_DELETED',
+          targetUserId: null,
+          targetType: 'USER',
+          targetId: target.id,
+          metadata: {
+            email: target.email,
+            businessName: target.businessName,
+            ownerName: target.name,
+            subUsersDeleted: subUsers.length
+          },
+          ip,
+          userAgent: req.headers['user-agent'] || null
+        }
+      });
+      await tx.user.delete({ where: { id: target.id } });
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Business "${target.businessName || target.name}" deleted (${target.email})${subUsers.length ? ` with ${subUsers.length} sub-user(s)` : ''}. Hostinger domains/mailboxes were not touched.`
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin "Manage" → enter the business owner's panel (impersonation).
+// Returns a 2h portal session for the business user; the frontend swaps
+// tokens, shows a persistent banner, and restores the admin session on
+// "Back to Admin". Audit-logged start/stop (ADMIN_IMPERSONATION_*).
+router.post('/businesses/:id/impersonate', ...adminOnly, async (req, res, next) => {
+  try {
+    const result = await AuthService.startImpersonation(req.user!, req.params.id, req);
+    res.status(200).json({
+      success: true,
+      message: `Entering ${result.user.businessName || result.user.name} panel`,
+      data: result
+    });
+  } catch (error: any) {
+    if (error?.statusCode) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
     next(error);
   }
 });
@@ -595,5 +970,374 @@ router.post(
     });
   }
 );
+
+
+// ---- Super Admin: Packages / Subscriptions / Coupons / Communicator ----
+
+const PACKAGE_MODULE_KEYS = ['dnsManager', 'subUsers', 'forwarders', 'communicator'] as const;
+
+const parsePackageInput = (body: any) => {
+  const name = String(body?.name || '').trim();
+  const description = String(body?.description || '').trim() || null;
+  const storageGB = Number(body?.storageGB);
+  const price = Number(body?.price ?? 0);
+  const currency = String(body?.currency || 'AED').trim().toUpperCase().slice(0, 8) || 'AED';
+  const priceInterval = ['days', 'months', 'years'].includes(String(body?.priceInterval || '').toLowerCase())
+    ? String(body.priceInterval).toLowerCase()
+    : 'months';
+  const intervalCount = Math.floor(Number(body?.intervalCount ?? 1));
+  const trialDays = Math.floor(Number(body?.trialDays ?? 0));
+  const sortOrder = Math.floor(Number(body?.sortOrder ?? 1));
+  const maxDomains = Math.floor(Number(body?.maxDomains ?? 0));
+  const maxSubUsers = Math.floor(Number(body?.maxSubUsers ?? 0));
+  const mailboxesPerDomain = Math.floor(Number(body?.mailboxesPerDomain ?? 100));
+  const onlyForUsers = String(body?.onlyForUsers || '')
+    .split(',')
+    .map((e: string) => e.trim().toLowerCase())
+    .filter(Boolean)
+    .join(', ') || null;
+  const rawModules = body?.modules && typeof body.modules === 'object' ? body.modules : {};
+  const modules: Record<string, boolean> = {};
+  for (const key of PACKAGE_MODULE_KEYS) modules[key] = rawModules[key] !== false;
+  // durationDays kept in sync for older displays: interval length in days.
+  const durationDays =
+    priceInterval === 'years' ? intervalCount * 365 : priceInterval === 'months' ? intervalCount * 30 : intervalCount;
+  if (!name) return { error: 'Package name is required' };
+  if (!Number.isFinite(storageGB) || storageGB * 1024 * 1024 * 1024 < 1024) return { error: 'Storage must be at least 1 KB' };
+  if (!Number.isFinite(price) || price < 0) return { error: 'Price cannot be negative' };
+  if (!Number.isFinite(intervalCount) || intervalCount <= 0) return { error: 'Interval must be greater than 0' };
+  if (!Number.isFinite(trialDays) || trialDays < 0) return { error: 'Trial days cannot be negative' };
+  if (!Number.isFinite(sortOrder) || sortOrder < 0) return { error: 'Sort order cannot be negative' };
+  if (!Number.isFinite(maxDomains) || maxDomains < 0) return { error: 'Number of domains cannot be negative (0 = infinite)' };
+  if (!Number.isFinite(maxSubUsers) || maxSubUsers < 0) return { error: 'Number of sub-users cannot be negative (0 = infinite)' };
+  if (!Number.isFinite(mailboxesPerDomain) || mailboxesPerDomain < 0) return { error: 'Mailboxes per domain cannot be negative (0 = infinite)' };
+  return {
+    data: {
+      name,
+      description,
+      storageGB,
+      price,
+      currency,
+      durationDays,
+      maxDomains,
+      maxSubUsers,
+      mailboxesPerDomain,
+      priceInterval,
+      intervalCount,
+      trialDays,
+      sortOrder,
+      isPrivate: body?.isPrivate === true,
+      customSubscriptionLink: body?.customSubscriptionLink === true,
+      oneTimeOnly: body?.oneTimeOnly === true,
+      isPopular: body?.isPopular === true,
+      modules,
+      onlyForUsers,
+      isActive: body?.isActive !== false
+    }
+  };
+};
+
+router.get('/packages', ...adminOnly, async (_req, res, next) => {
+  try {
+    const packages = await prisma.package.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: { _count: { select: { subscriptions: true } } }
+    });
+    res.status(200).json({ success: true, data: packages });
+  } catch (error) { next(error); }
+});
+
+router.post('/packages', ...adminOnly, async (req, res, next) => {
+  try {
+    const parsed = parsePackageInput(req.body);
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    const pkg = await prisma.package.create({ data: parsed.data! });
+    await AuditService.log({ actorId: req.user!.id, action: 'ADMIN_PACKAGE_CREATED', targetType: 'PACKAGE', targetId: pkg.id, metadata: { name: pkg.name, storageGB: pkg.storageGB }, req });
+    res.status(201).json({ success: true, message: `Package "${pkg.name}" created`, data: pkg });
+  } catch (error) { next(error); }
+});
+
+router.patch('/packages/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const existing = await prisma.package.findUnique({ where: { id: req.params.id } });
+    if (!existing) { res.status(404).json({ success: false, error: 'Package not found' }); return; }
+    // Allow activate/deactivate alone without resending every field.
+    const parsed = parsePackageInput({ ...existing, ...req.body });
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    const pkg = await prisma.package.update({ where: { id: existing.id }, data: parsed.data! });
+    res.status(200).json({ success: true, message: `Package "${pkg.name}" updated`, data: pkg });
+  } catch (error) { next(error); }
+});
+
+router.delete('/packages/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const existing = await prisma.package.findUnique({
+      where: { id: req.params.id },
+      include: { _count: { select: { subscriptions: true } } }
+    });
+    if (!existing) { res.status(404).json({ success: false, error: 'Package not found' }); return; }
+    if (existing._count.subscriptions > 0) {
+      res.status(409).json({
+        success: false,
+        error: `Cannot delete "${existing.name}": ${existing._count.subscriptions} subscription(s) use it. Deactivate it instead.`
+      });
+      return;
+    }
+    await prisma.package.delete({ where: { id: existing.id } });
+    res.status(200).json({ success: true, message: `Package "${existing.name}" deleted` });
+  } catch (error) { next(error); }
+});
+
+router.get('/subscriptions', ...adminOnly, async (_req, res, next) => {
+  try {
+    const subs = await prisma.userPackage.findMany({
+      orderBy: { startedAt: 'desc' },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        package: { select: { id: true, name: true, storageGB: true, price: true, currency: true } }
+      }
+    });
+    res.status(200).json({ success: true, data: subs });
+  } catch (error) { next(error); }
+});
+
+// Assign a package to a business: sets the business storage quota to the package size.
+// Coupon (optional) is validated and consumed; discount is recorded only
+// (no payment gateway — admin collects payment manually). Shared by the
+// assign-package route and Add Business (optional package on create).
+const assignPackageToUser = async (
+  actorId: string,
+  target: { id: string; email: string },
+  packageId: string,
+  couponCodeRaw: string,
+  req: any
+) => {
+  const fail = (statusCode: number, message: string): never => {
+    throw Object.assign(new Error(message), { statusCode });
+  };
+  const couponCode = String(couponCodeRaw || '').trim().toUpperCase();
+  const pkg = await prisma.package.findUnique({ where: { id: packageId } });
+  if (!pkg) fail(404, 'Package not found');
+  if (!pkg!.isActive) fail(400, `Package "${pkg!.name}" is inactive`);
+  if (pkg!.onlyForUsers) {
+    const allowed = pkg!.onlyForUsers.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+    if (allowed.length && !allowed.includes(target.email.toLowerCase())) {
+      fail(409, `Package "${pkg!.name}" is only for specific users and ${target.email} is not one of them.`);
+    }
+  }
+  if (pkg!.oneTimeOnly) {
+    const previous = await prisma.userPackage.findFirst({ where: { userId: target.id, packageId: pkg!.id } });
+    if (previous) {
+      fail(409, `Package "${pkg!.name}" is a one-time only subscription and ${target.email} has already taken it.`);
+    }
+  }
+
+  let coupon: { id: string; code: string; discountPercent: number } | null = null;
+  if (couponCode) {
+    const found = await prisma.coupon.findUnique({ where: { code: couponCode } });
+    if (!found || !found.isActive) fail(400, 'Coupon is not valid or inactive');
+    if (found!.expiresAt && found!.expiresAt < new Date()) fail(400, 'Coupon has expired');
+    if (found!.maxUses !== null && found!.usedCount >= found!.maxUses) fail(400, 'Coupon usage limit reached');
+    coupon = found;
+  }
+
+  const expiresAt = new Date();
+  if (pkg!.priceInterval === 'years') expiresAt.setFullYear(expiresAt.getFullYear() + pkg!.intervalCount);
+  else if (pkg!.priceInterval === 'months') expiresAt.setMonth(expiresAt.getMonth() + pkg!.intervalCount);
+  else expiresAt.setDate(expiresAt.getDate() + pkg!.intervalCount);
+  if (pkg!.trialDays > 0) expiresAt.setDate(expiresAt.getDate() + pkg!.trialDays);
+  const subscription = await prisma.$transaction(async (tx) => {
+    // Previous active subscription is superseded by the new one.
+    await tx.userPackage.updateMany({
+      where: { userId: target.id, status: 'ACTIVE' },
+      data: { status: 'CANCELLED' }
+    });
+    const sub = await tx.userPackage.create({
+      data: {
+        userId: target.id,
+        packageId: pkg!.id,
+        couponCode: coupon ? coupon.code : null,
+        discountPercent: coupon ? coupon.discountPercent : null,
+        expiresAt,
+        status: 'ACTIVE'
+      }
+    });
+    await tx.user.update({
+      where: { id: target.id },
+      data: { storageQuotaBytes: BigInt(Math.round(pkg!.storageGB * 1024 * 1024 * 1024)) }
+    });
+    if (coupon) {
+      await tx.coupon.update({ where: { id: coupon.id }, data: { usedCount: { increment: 1 } } });
+    }
+    return sub;
+  });
+
+  await AuditService.log({
+    actorId,
+    action: 'ADMIN_PACKAGE_ASSIGNED',
+    targetUserId: target.id,
+    targetType: 'USER',
+    targetId: target.id,
+    metadata: { email: target.email, package: pkg!.name, storageGB: pkg!.storageGB, couponCode: coupon?.code || null, discountPercent: coupon?.discountPercent || null },
+    req
+  });
+
+  return { subscription, pkg: pkg!, coupon };
+};
+
+router.post('/users/:id/package', ...adminOnly, async (req, res, next) => {
+  try {
+    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, email: true, role: true, parentId: true } });
+    if (!target) { res.status(404).json({ success: false, error: 'User not found' }); return; }
+    // Packages carry the storage quota, so they belong to the business
+    // account — sub-users share the business package/storage pool.
+    if (target.parentId || target.role !== Role.USER) {
+      res.status(400).json({ success: false, error: 'Storage is assigned to the business, not individual users. Assign the package to the business from All Businesses.' });
+      return;
+    }
+    const { subscription, pkg, coupon } = await assignPackageToUser(
+      req.user!.id,
+      target,
+      String(req.body?.packageId || ''),
+      String(req.body?.couponCode || ''),
+      req
+    );
+    res.status(201).json({
+      success: true,
+      message: `Package "${pkg.name}" (${pkg.storageGB} GB) assigned to ${target.email}${coupon ? ` with coupon ${coupon.code} (${coupon.discountPercent}% off)` : ''}. Storage quota updated.`,
+      data: subscription
+    });
+  } catch (error: any) {
+    if (error?.statusCode) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
+    next(error);
+  }
+});
+
+const parseCouponInput = (body: any) => {
+  const code = String(body?.code || '').trim().toUpperCase();
+  const discountPercent = Math.floor(Number(body?.discountPercent));
+  const maxUsesRaw = body?.maxUses;
+  const maxUses = maxUsesRaw === null || maxUsesRaw === undefined || maxUsesRaw === '' ? null : Math.floor(Number(maxUsesRaw));
+  const expiresAt = body?.expiresAt ? new Date(body.expiresAt) : null;
+  if (!code) return { error: 'Coupon code is required' };
+  if (!Number.isFinite(discountPercent) || discountPercent < 1 || discountPercent > 100) return { error: 'Discount must be between 1 and 100 percent' };
+  if (maxUses !== null && (!Number.isFinite(maxUses) || maxUses <= 0)) return { error: 'Max uses must be greater than 0, or empty for unlimited' };
+  if (expiresAt && isNaN(expiresAt.getTime())) return { error: 'Expiry date is invalid' };
+  return { data: { code, discountPercent, maxUses, expiresAt, isActive: body?.isActive !== false } };
+};
+
+router.get('/coupons', ...adminOnly, async (_req, res, next) => {
+  try {
+    const coupons = await prisma.coupon.findMany({ orderBy: { createdAt: 'desc' } });
+    res.status(200).json({ success: true, data: coupons });
+  } catch (error) { next(error); }
+});
+
+router.post('/coupons', ...adminOnly, async (req, res, next) => {
+  try {
+    const parsed = parseCouponInput(req.body);
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    const existing = await prisma.coupon.findUnique({ where: { code: parsed.data!.code } });
+    if (existing) { res.status(409).json({ success: false, error: `Coupon code ${parsed.data!.code} already exists` }); return; }
+    const coupon = await prisma.coupon.create({ data: parsed.data! });
+    res.status(201).json({ success: true, message: `Coupon ${coupon.code} created`, data: coupon });
+  } catch (error) { next(error); }
+});
+
+router.patch('/coupons/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const existing = await prisma.coupon.findUnique({ where: { id: req.params.id } });
+    if (!existing) { res.status(404).json({ success: false, error: 'Coupon not found' }); return; }
+    const parsed = parseCouponInput({ ...existing, ...req.body });
+    if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
+    if (parsed.data!.code !== existing.code) {
+      const clash = await prisma.coupon.findUnique({ where: { code: parsed.data!.code } });
+      if (clash) { res.status(409).json({ success: false, error: `Coupon code ${parsed.data!.code} already exists` }); return; }
+    }
+    const coupon = await prisma.coupon.update({ where: { id: existing.id }, data: parsed.data! });
+    res.status(200).json({ success: true, message: `Coupon ${coupon.code} updated`, data: coupon });
+  } catch (error) { next(error); }
+});
+
+router.delete('/coupons/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const existing = await prisma.coupon.findUnique({ where: { id: req.params.id } });
+    if (!existing) { res.status(404).json({ success: false, error: 'Coupon not found' }); return; }
+    await prisma.coupon.delete({ where: { id: existing.id } });
+    res.status(200).json({ success: true, message: `Coupon ${existing.code} deleted` });
+  } catch (error) { next(error); }
+});
+
+// Disable / enable a user. Login already rejects SUSPENDED accounts.
+router.patch('/users/:id/status', ...adminOnly, async (req, res, next) => {
+  try {
+    const status = String(req.body?.status || '').toUpperCase();
+    if (status !== 'ACTIVE' && status !== 'SUSPENDED') {
+      res.status(400).json({ success: false, error: 'Status must be ACTIVE or SUSPENDED' });
+      return;
+    }
+    if (req.params.id === req.user!.id) {
+      res.status(400).json({ success: false, error: 'You cannot change your own account status' });
+      return;
+    }
+    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, email: true, role: true } });
+    if (!target) { res.status(404).json({ success: false, error: 'User not found' }); return; }
+    if (target.role === Role.SUPER_ADMIN) {
+      res.status(403).json({ success: false, error: 'A super admin account cannot be disabled' });
+      return;
+    }
+    await prisma.user.update({ where: { id: target.id }, data: { status: status as UserStatus } });
+    if (status === 'SUSPENDED') {
+      await prisma.session.deleteMany({ where: { userId: target.id } });
+    }
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: status === 'SUSPENDED' ? 'ADMIN_USER_DISABLED' : 'ADMIN_USER_ENABLED',
+      targetUserId: target.id,
+      targetType: 'USER',
+      targetId: target.id,
+      metadata: { email: target.email },
+      req
+    });
+    res.status(200).json({
+      success: true,
+      message: status === 'SUSPENDED' ? `${target.email} disabled — they can no longer sign in.` : `${target.email} enabled.`
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/communicator', ...adminOnly, async (req, res, next) => {
+  try {
+    const subject = String(req.body?.subject || '').trim();
+    const message = String(req.body?.message || '').trim();
+    const audience = ['all', 'users', 'admins'].includes(req.body?.audience) ? req.body.audience : 'all';
+    if (!subject || !message) {
+      res.status(400).json({ success: false, error: 'Subject and message are required' });
+      return;
+    }
+    const result = await AdminNotificationService.sendAnnouncement({
+      adminId: req.user!.id,
+      subject,
+      message,
+      audience
+    });
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'ADMIN_ANNOUNCEMENT_SENT',
+      targetType: 'ANNOUNCEMENT',
+      metadata: { subject, audience, sent: result.sent, failed: result.failed, total: result.total },
+      req
+    });
+    if (result.sent === 0) {
+      res.status(409).json({ success: false, error: result.error || 'Announcement could not be emailed', data: result });
+      return;
+    }
+    res.status(200).json({
+      success: true,
+      message: `Announcement emailed to ${result.sent} of ${result.total} recipient(s)${result.failed ? ` — ${result.failed} failed` : ''}.`,
+      data: result
+    });
+  } catch (error) { next(error); }
+});
 
 export const adminRoutes = router;

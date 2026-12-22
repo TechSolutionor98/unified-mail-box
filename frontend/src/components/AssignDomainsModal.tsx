@@ -123,11 +123,10 @@ export const AssignDomainsModal: React.FC<AssignDomainsModalProps> = ({
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-[#090d16]">
           <div className="min-w-0">
             <h2 className="font-extrabold text-slate-900 dark:text-white text-base flex items-center gap-2">
-              <Globe className="w-4 h-4 text-purple-500" /> Assign Domains
+              <Globe className="w-4 h-4 text-purple-500" /> Assign domains to {user.name || user.email}
             </h2>
             <p className="text-xs text-slate-500 truncate">
-              {user.name ? `${user.name} · ` : ''}
-              {user.email}
+              {user.email} · tick the domains this business will use
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close">
@@ -142,7 +141,7 @@ export const AssignDomainsModal: React.FC<AssignDomainsModalProps> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search domains…"
+              placeholder="Search domains… (ticked = assigned to this business)"
               className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
             />
           </div>
@@ -222,7 +221,7 @@ export const AssignDomainsModal: React.FC<AssignDomainsModalProps> = ({
                       ) : (
                         <span className="text-slate-400">not on Hostinger</span>
                       )}
-                      {others > 0 && <span className="text-purple-600 dark:text-purple-400">also assigned to {others} other user{others === 1 ? '' : 's'}</span>}
+                      {others > 0 && <span className="text-purple-600 dark:text-purple-400">also assigned to {others} other business{others === 1 ? '' : 'es'}</span>}
                     </div>
                   </div>
                 </label>
@@ -238,7 +237,8 @@ export const AssignDomainsModal: React.FC<AssignDomainsModalProps> = ({
               {selected.size} selected{changes > 0 ? ` · ${changes} change${changes === 1 ? '' : 's'}` : ''}
             </div>
             <div className="text-[10px] text-slate-400">
-              All Hostinger mailboxes of selected domains are added to this user&apos;s dashboard.
+              Ticked domains are assigned to this business — all their Hostinger mailboxes appear in its panel.
+              Unticking removes the domain from this business.
             </div>
           </div>
           <div className="flex gap-2">
