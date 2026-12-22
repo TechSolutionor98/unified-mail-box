@@ -5,22 +5,51 @@ import { defaultVault } from '../../crypto/vault';
 import { sanitizeString, safeSnippet } from '../../utils/sanitize';
 import { StorageService } from './storage.service';
 
+type SyncResult = {
+  synced: number;
+  skipped: number;
+  skippedDueToQuota: number;
+  quotaExceeded: boolean;
+  foldersChecked: string[];
+};
+
 export class SyncService {
   /**
-   * Sync an account's recent emails from IMAP into our database.
+   * In-flight syncs per account. Webmail now auto-syncs on login and every
+   * few minutes, so an auto-sync can overlap a manual Sync click — share
+   * the running sync instead of opening a second IMAP session.
    */
-  public static async syncAccount(
+  private static inFlight = new Map<string, Promise<SyncResult>>();
+
+  /**
+   * Sync an account's recent emails from IMAP into our database.
+   * Recent = latest 250 INBOX + latest 125 Sent messages, deduped by
+   * Message-ID, so a login auto-sync brings previous mail in without
+   * re-downloading bodies that are already stored.
+   */
+  public static syncAccount(
     userId: string,
     accountId: string,
     limitMessages = 250,
     syncAll = false
-  ): Promise<{
-    synced: number;
-    skipped: number;
-    skippedDueToQuota: number;
-    quotaExceeded: boolean;
-    foldersChecked: string[];
-  }> {
+  ): Promise<SyncResult> {
+    const key = `${userId}:${accountId}:${syncAll ? 'all' : 'recent'}`;
+    const running = this.inFlight.get(key);
+    if (running) return running;
+    const promise = this.syncAccountInternal(userId, accountId, limitMessages, syncAll)
+      .finally(() => {
+        if (this.inFlight.get(key) === promise) this.inFlight.delete(key);
+      });
+    this.inFlight.set(key, promise);
+    return promise;
+  }
+
+  private static async syncAccountInternal(
+    userId: string,
+    accountId: string,
+    limitMessages = 250,
+    syncAll = false
+  ): Promise<SyncResult> {
     const account = await prisma.emailAccount.findFirst({
       where: { id: accountId, userId }
     });
@@ -214,83 +243,130 @@ export class SyncService {
         : 1;
       const sequence = `${startSeq}:*`;
 
-      for await (const message of client.fetch(sequence, { source: true, flags: true, envelope: true, uid: true, size: true })) {
-        if (!message.source) continue;
+      // Envelope-first pass: list Message-IDs without downloading bodies,
+      // so a login auto-sync only fetches mail that is not stored yet
+      // instead of re-downloading the whole recent window every time.
+      const candidates: Array<{ uid: number; messageId: string | null }> = [];
+      for await (const message of client.fetch(sequence, { envelope: true, uid: true })) {
+        if (!message.uid) continue;
+        const rawId = message.envelope?.messageId
+          ? sanitizeString(message.envelope.messageId).substring(0, 450)
+          : null;
+        candidates.push({ uid: message.uid, messageId: rawId });
+      }
+      if (candidates.length === 0) {
+        return { synced: 0, skipped: 0 };
+      }
 
-        try {
-          const parsed = await simpleParser(message.source);
-          const rawMessageId = parsed.messageId || `<${message.uid || Date.now()}@synced.local>`;
-          const messageId = sanitizeString(rawMessageId).substring(0, 450);
-
-          // Check if already in database for this account
-          const existing = await prisma.email.findFirst({
-            where: {
-              accountId,
-              messageId
-            }
-          });
-
-          if (existing) {
+      const knownIds = candidates.map((c) => c.messageId).filter((id): id is string => Boolean(id));
+      const existingRows = knownIds.length > 0
+        ? await prisma.email.findMany({
+            where: { accountId, messageId: { in: knownIds } },
+            select: { messageId: true }
+          })
+        : [];
+      const existingIds = new Set(existingRows.map((row) => row.messageId));
+      const newUids = candidates
+        .filter((c) => {
+          if (c.messageId && existingIds.has(c.messageId)) {
             skipped++;
-            continue;
+            return false;
           }
+          return true;
+        })
+        .map((c) => c.uid);
+      if (newUids.length === 0) {
+        return { synced, skipped };
+      }
 
-          const msgSizeBytes = message.source ? message.source.length : (message.size || 0);
-          if (
-            quotaState.runningUsedBytes >= quotaState.totalQuotaBytes ||
-            quotaState.runningUsedBytes + BigInt(msgSizeBytes) > quotaState.totalQuotaBytes
-          ) {
-            quotaState.quotaExceeded = true;
-            quotaState.skippedDueToQuota++;
-            break;
-          }
+      // Fetch new bodies in UID batches (full sync can be thousands).
+      for (let offset = 0; offset < newUids.length && !quotaState.quotaExceeded; offset += 100) {
+        const batch = newUids.slice(offset, offset + 100);
+        for await (const message of client.fetch(batch.join(','), { source: true, flags: true, envelope: true, uid: true, size: true }, { uid: true })) {
+          if (!message.source) continue;
 
-          const fromText = sanitizeString(parsed.from?.text || parsed.from?.value[0]?.address || 'Unknown Sender');
-          const toArray = parsed.to
-            ? Array.isArray(parsed.to)
-              ? parsed.to.map((t) => sanitizeString(t.text))
-              : [sanitizeString(parsed.to.text)]
-            : [];
-          const ccArray = parsed.cc
-            ? Array.isArray(parsed.cc)
-              ? parsed.cc.map((c) => sanitizeString(c.text))
-              : [sanitizeString(parsed.cc.text)]
-            : [];
+          try {
+            const parsed = await simpleParser(message.source);
+            const rawMessageId = parsed.messageId || `<${message.uid || Date.now()}@synced.local>`;
+            const messageId = sanitizeString(rawMessageId).substring(0, 450);
 
-          const subject = sanitizeString(parsed.subject || '(No Subject)');
-          const bodyText = sanitizeString(parsed.text || '');
-          const bodyHtml = sanitizeString(parsed.html || parsed.textAsHtml || parsed.text || '');
-          const snippet = safeSnippet(bodyText || subject, 150);
-          const isRead = message.flags ? message.flags.has('\\Seen') : false;
-          const isStarred = message.flags ? message.flags.has('\\Flagged') : false;
-          const receivedDate = parsed.date || new Date();
-
-          await prisma.email.create({
-            data: {
-              accountId,
-              messageId,
-              from: fromText,
-              to: toArray,
-              cc: ccArray,
-              subject,
-              bodyText,
-              bodyHtml,
-              snippet,
-              direction,
-              status: EmailStatus.RECEIVED,
-              folder: folderType,
-              isRead,
-              isStarred,
-              receivedAt: receivedDate,
-              sentAt: direction === EmailDirection.OUTBOUND ? receivedDate : null,
-              sizeBytes: msgSizeBytes
+            // Envelope had no Message-ID (or it differed): dedupe again on
+            // the parsed ID before inserting.
+            if (existingIds.has(messageId)) {
+              skipped++;
+              continue;
             }
-          });
+            const existing = await prisma.email.findFirst({
+              where: {
+                accountId,
+                messageId
+              }
+            });
 
-          quotaState.runningUsedBytes += BigInt(msgSizeBytes);
-          synced++;
-        } catch (parseErr) {
-          console.warn(`[SyncService] Could not parse message UID ${message.uid}:`, parseErr);
+            if (existing) {
+              existingIds.add(messageId);
+              skipped++;
+              continue;
+            }
+
+            const msgSizeBytes = message.source ? message.source.length : (message.size || 0);
+            if (
+              quotaState.runningUsedBytes >= quotaState.totalQuotaBytes ||
+              quotaState.runningUsedBytes + BigInt(msgSizeBytes) > quotaState.totalQuotaBytes
+            ) {
+              quotaState.quotaExceeded = true;
+              quotaState.skippedDueToQuota++;
+              break;
+            }
+
+            const fromText = sanitizeString(parsed.from?.text || parsed.from?.value[0]?.address || 'Unknown Sender');
+            const toArray = parsed.to
+              ? Array.isArray(parsed.to)
+                ? parsed.to.map((t) => sanitizeString(t.text))
+                : [sanitizeString(parsed.to.text)]
+              : [];
+            const ccArray = parsed.cc
+              ? Array.isArray(parsed.cc)
+                ? parsed.cc.map((c) => sanitizeString(c.text))
+                : [sanitizeString(parsed.cc.text)]
+              : [];
+
+            const subject = sanitizeString(parsed.subject || '(No Subject)');
+            const bodyText = sanitizeString(parsed.text || '');
+            const bodyHtml = sanitizeString(parsed.html || parsed.textAsHtml || parsed.text || '');
+            const snippet = safeSnippet(bodyText || subject, 150);
+            const isRead = message.flags ? message.flags.has('\\Seen') : false;
+            const isStarred = message.flags ? message.flags.has('\\Flagged') : false;
+            const receivedDate = parsed.date || new Date();
+
+            await prisma.email.create({
+              data: {
+                accountId,
+                messageId,
+                from: fromText,
+                to: toArray,
+                cc: ccArray,
+                subject,
+                bodyText,
+                bodyHtml,
+                snippet,
+                direction,
+                status: EmailStatus.RECEIVED,
+                folder: folderType,
+                isRead,
+                isStarred,
+                receivedAt: receivedDate,
+                sentAt: direction === EmailDirection.OUTBOUND ? receivedDate : null,
+                sizeBytes: msgSizeBytes
+              }
+            });
+
+            existingIds.add(messageId);
+            quotaState.runningUsedBytes += BigInt(msgSizeBytes);
+            synced++;
+          } catch (parseErr) {
+            console.warn(`[SyncService] Could not parse message UID ${message.uid}:`, parseErr);
+          }
         }
       }
     } finally {

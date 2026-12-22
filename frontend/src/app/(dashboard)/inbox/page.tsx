@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import {
   Mail,
@@ -173,6 +173,11 @@ export default function InboxPage() {
   const [selectedEmail, setSelectedEmail] = useState<EmailItem | null>(null);
   const [loadingEmails, setLoadingEmails] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  // Quiet inline notice when a background (auto) sync fails.
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  // Auto-sync guards: once per account per mount, never overlapping.
+  const autoSyncedRef = useRef<Set<string>>(new Set());
+  const syncingRef = useRef(false);
   const [syncType, setSyncType] = useState<'recent' | 'all'>('recent');
   const [searchQuery, setSearchQuery] = useState('');
   const [mailboxSearch, setMailboxSearch] = useState('');
@@ -492,9 +497,10 @@ export default function InboxPage() {
     }
   };
 
-  const fetchEmails = async (accountId: string, folder: FolderName, search = '') => {
+  const fetchEmails = async (accountId: string, folder: FolderName, search = '', opts?: { background?: boolean }) => {
     try {
-      setLoadingEmails(true);
+      // Background refresh (after auto-sync) must not blank the list.
+      if (!opts?.background) setLoadingEmails(true);
       const url = `/emails?accountId=${accountId}&folder=${folder}&limit=100${
         search ? `&search=${encodeURIComponent(search)}` : ''
       }`;
@@ -509,7 +515,7 @@ export default function InboxPage() {
     } catch (err) {
       console.error('Failed to load emails:', err);
     } finally {
-      setLoadingEmails(false);
+      if (!opts?.background) setLoadingEmails(false);
     }
   };
 
@@ -528,35 +534,91 @@ export default function InboxPage() {
     }
   };
 
-  const handleSyncMailbox = async (fullSync = false) => {
-    if (!selectedAccountId || syncing) return;
+  // Latest view, so a background sync refreshes whatever folder/search
+  // the user is looking at when it finishes.
+  const viewRef = useRef({ account: activeAccount, accountId: selectedAccountId, folder: selectedFolder, search: searchQuery, viewMode, composing: isComposeOpen });
+  useEffect(() => {
+    viewRef.current = { account: activeAccount, accountId: selectedAccountId, folder: selectedFolder, search: searchQuery, viewMode, composing: isComposeOpen };
+  });
+
+  /**
+   * Sync previous/new mail from the mail server. 'auto' (opening the
+   * mailbox + periodic) is quiet: no toast, list refreshes in place,
+   * failure shows a small inline notice. 'manual' keeps toast behaviour.
+   */
+  const handleSyncMailbox = async (fullSync = false, mode: 'auto' | 'manual' = 'manual') => {
+    const accountId = viewRef.current.accountId;
+    if (!accountId || syncingRef.current) return;
+    syncingRef.current = true;
     setSyncing(true);
     setSyncType(fullSync ? 'all' : 'recent');
-    setNotification(null);
+    if (mode === 'manual') setNotification(null);
+    if (mode === 'auto') setSyncNotice(null);
 
     try {
       const res = await api.post('/emails/sync', {
-        accountId: selectedAccountId,
+        accountId,
         limit: fullSync ? 0 : 250,
         syncAll: fullSync
       });
       if (res.data?.success) {
-        setNotification({
-          type: 'success',
-          message: res.data.message || (fullSync ? 'Full mailbox synchronized.' : 'Recent emails refreshed.')
-        });
-        fetchFolderCounts(selectedAccountId);
-        fetchEmails(selectedAccountId, selectedFolder, searchQuery);
+        autoSyncedRef.current.add(accountId);
+        if (mode === 'manual') {
+          setSyncNotice(null);
+          setNotification({
+            type: 'success',
+            message: res.data.message || (fullSync ? 'Full mailbox synchronized.' : 'Recent emails refreshed.')
+          });
+        }
+        if (viewRef.current.accountId === accountId) {
+          fetchFolderCounts(accountId);
+          fetchEmails(accountId, viewRef.current.folder, viewRef.current.search, { background: true });
+        }
       }
     } catch (err: any) {
-      setNotification({
-        type: 'error',
-        message: err.response?.data?.error || 'Failed to sync emails from provider.'
-      });
+      if (mode === 'manual') {
+        setNotification({
+          type: 'error',
+          message: err.response?.data?.error || 'Failed to sync emails from provider.'
+        });
+      } else {
+        setSyncNotice('Could not fetch new mail automatically — use Sync to retry.');
+      }
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
   };
+
+  // Auto-fetch previous mails when a mailbox is opened here, once per
+  // account per mount (same behaviour as webmail login). Skipped while
+  // no mailbox password is saved and when receiving is suspended.
+  useEffect(() => {
+    if (viewMode !== 'webmail' || !activeAccount || activeAccount.status !== 'ACTIVE') return;
+    if (activeAccount.hasCredentials === false || activeAccount.receiveSuspended) return;
+    if (autoSyncedRef.current.has(activeAccount.id)) return;
+    // Claim before the async call so StrictMode/re-renders can't double-fire.
+    autoSyncedRef.current.add(activeAccount.id);
+    void handleSyncMailbox(false, 'auto');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, activeAccount?.id, activeAccount?.status, activeAccount?.hasCredentials, activeAccount?.receiveSuspended]);
+
+  // Gentle periodic auto-sync while the mailbox stays open: every
+  // 3 minutes, skipped when the tab is hidden or composing.
+  const syncMailboxRef = useRef(handleSyncMailbox);
+  useEffect(() => {
+    syncMailboxRef.current = handleSyncMailbox;
+  });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const view = viewRef.current;
+      if (view.viewMode !== 'webmail' || view.composing || !view.account) return;
+      if (view.account.status !== 'ACTIVE' || view.account.hasCredentials === false || view.account.receiveSuspended) return;
+      void syncMailboxRef.current(false, 'auto');
+    }, 3 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   /**
    * Saves this mailbox's CURRENT password (verified against IMAP, not changed
@@ -569,6 +631,9 @@ export default function InboxPage() {
     try {
       await api.post(`/accounts/${selectedAccountId}/save-password`, { password: mailboxPassword });
       setMailboxPassword('');
+      // This flow syncs explicitly below; claim the auto-sync so the
+      // hasCredentials change doesn't fire a second one.
+      autoSyncedRef.current.add(selectedAccountId);
       setNotification({ type: 'success', message: 'Password saved — syncing your mailbox now.' });
       await fetchAccounts();
       await handleSyncMailbox();
@@ -1067,6 +1132,33 @@ export default function InboxPage() {
           >
             &times;
           </button>
+        </div>
+      )}
+
+      {/* Background auto-sync status / quiet failure notice */}
+      {viewMode === 'webmail' && syncing && (
+        <div className="px-4 py-1.5 bg-indigo-50 dark:bg-indigo-500/10 border-b border-indigo-100 dark:border-indigo-500/20 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
+          Syncing mailbox — fetching previous and new mail…
+        </div>
+      )}
+      {viewMode === 'webmail' && !syncing && syncNotice && (
+        <div className="px-4 py-1.5 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <span className="flex items-center gap-2 text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            {syncNotice}
+          </span>
+          <span className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSyncMailbox(false, 'manual')}
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold transition"
+            >
+              Sync now
+            </button>
+            <button type="button" onClick={() => setSyncNotice(null)} aria-label="Dismiss" className="text-amber-700 dark:text-amber-300 font-bold px-1">
+              &times;
+            </button>
+          </span>
         </div>
       )}
 
