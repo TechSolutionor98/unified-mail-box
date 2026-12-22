@@ -212,7 +212,7 @@ export function PackagesSection({ showToast }: { showToast: ToastFn }) {
           </span>
           <div>
             <p className="text-sm font-extrabold text-slate-900 dark:text-white">No packages yet</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Add your first package, then assign it to a user from All Users.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Add your first package, then assign it to a business from All Businesses.</p>
           </div>
           <button type="button" onClick={() => router.push('/admin/packages/new')} className={primaryBtn}>
             <Plus className="w-3.5 h-3.5" /> Add New Package
@@ -821,7 +821,7 @@ export function CommunicatorSection({
   );
 }
 
-/* ---------------- Assign Package modal (used from All Users) ---------------- */
+/* ---------------- Assign Package modal (used from All Businesses) ---------------- */
 
 export function AssignPackageModal({
   user,
@@ -829,7 +829,7 @@ export function AssignPackageModal({
   onAssigned,
   showToast
 }: {
-  user: { id: string; name?: string | null; email: string } | null;
+  user: { id: string; name?: string | null; businessName?: string | null; email: string } | null;
   onClose: () => void;
   onAssigned: () => void;
   showToast: ToastFn;
@@ -880,7 +880,7 @@ export function AssignPackageModal({
   };
 
   return (
-    <Modal title={`Assign Package — ${user.email}`} onClose={onClose}>
+    <Modal title={`Assign Package — ${user.businessName || user.name || user.email}`} onClose={onClose}>
       {loading ? (
         <Loading text="Loading packages..." />
       ) : packages.length === 0 ? (
@@ -930,7 +930,8 @@ export function AssignPackageModal({
               )}
             </div>
             <p className="text-[11px] text-slate-400 mt-1.5">
-              Assigning sets this user&apos;s storage quota to the package size and replaces any current package.
+              Assigning sets this business&apos;s storage quota to the package size and replaces any current package.
+              The storage pool is shared by the business&apos;s mailboxes and sub-users.
             </p>
           </div>
           <div>

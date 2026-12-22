@@ -81,17 +81,19 @@ router.patch(
   async (req, res, next) => {
     try {
       const { storageQuotaBytes } = req.body;
-      if (!storageQuotaBytes) {
-        res.status(400).json({ success: false, error: 'storageQuotaBytes is required' });
+      const quotaBytes = Number(storageQuotaBytes);
+      if (!Number.isFinite(quotaBytes) || quotaBytes < 1024) {
+        res.status(400).json({ success: false, error: 'storageQuotaBytes must be at least 1024 (1 KB)' });
         return;
       }
-      const updated = await AccountsService.adminUpdateUserStorage(req.user!.id, req.params.id, storageQuotaBytes);
+      const updated = await AccountsService.adminUpdateUserStorage(req.user!.id, req.params.id, Math.round(quotaBytes));
       res.status(200).json({
         success: true,
-        message: `User storage quota updated to ${(Number(storageQuotaBytes) / (1024 * 1024 * 1024)).toFixed(1)} GB`,
+        message: `Business storage for ${updated.businessName || updated.name || updated.email} updated to ${(quotaBytes / (1024 * 1024 * 1024)).toFixed(1)} GB`,
         data: updated
       });
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.statusCode) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
       next(error);
     }
   }
@@ -365,6 +367,17 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
     const domains = Array.isArray(req.body?.domains) ? req.body.domains : [];
     const packageId = String(req.body?.packageId || '').trim();
     const couponCode = String(req.body?.couponCode || '');
+    // Optional initial business storage; a selected package's storage wins
+    // (assignPackageToUser overwrites the quota with the package size).
+    const initialStorageRaw = req.body?.storageQuotaBytes;
+    const initialStorageBytes =
+      initialStorageRaw === undefined || initialStorageRaw === null || initialStorageRaw === ''
+        ? null
+        : Number(initialStorageRaw);
+    if (initialStorageBytes !== null && (!Number.isFinite(initialStorageBytes) || initialStorageBytes < 1024)) {
+      res.status(400).json({ success: false, error: 'storageQuotaBytes must be at least 1024 (1 KB)' });
+      return;
+    }
 
     const parsed = parseBusinessFields(req.body, true);
     if (parsed.error) { res.status(400).json({ success: false, error: parsed.error }); return; }
@@ -409,10 +422,11 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
         status: UserStatus.ACTIVE,
         maxAccounts: 5,
         dailySendLimit: 500,
-        storageQuotaBytes: BigInt(10737418240)
+        storageQuotaBytes: BigInt(Math.round(initialStorageBytes ?? 10737418240))
       },
       select: {
         id: true, name: true, email: true, role: true, isBusiness: true,
+        storageQuotaBytes: true,
         businessName: true, businessPhone: true, businessAddress: true,
         businessCity: true, businessCountry: true, businessWebsite: true,
         createdAt: true
@@ -446,7 +460,7 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
       targetUserId: business.id,
       targetType: 'USER',
       targetId: business.id,
-      metadata: { email: business.email, businessName: business.businessName, assignedDomains: assigned, package: assignedPackage },
+      metadata: { email: business.email, businessName: business.businessName, assignedDomains: assigned, package: assignedPackage, initialStorageBytes: initialStorageBytes !== null ? Math.round(initialStorageBytes) : null },
       req
     });
 
@@ -457,7 +471,7 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
         (assigned.length ? ` with ${assigned.length} domain(s) assigned` : '') +
         (assignedPackage ? ` · package "${assignedPackage}" assigned` : '') +
         (warnings.length ? ` — ${warnings.join(' · ')}` : ''),
-      data: { ...business, assignedDomains: assigned, assignedPackage }
+      data: { ...business, storageQuotaBytes: business.storageQuotaBytes.toString(), assignedDomains: assigned, assignedPackage }
     });
   } catch (error) {
     next(error);
@@ -985,7 +999,7 @@ router.get('/subscriptions', ...adminOnly, async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Assign a package: sets the user's storage quota to the package size.
+// Assign a package to a business: sets the business storage quota to the package size.
 // Coupon (optional) is validated and consumed; discount is recorded only
 // (no payment gateway — admin collects payment manually). Shared by the
 // assign-package route and Add Business (optional package on create).
@@ -1071,8 +1085,14 @@ const assignPackageToUser = async (
 
 router.post('/users/:id/package', ...adminOnly, async (req, res, next) => {
   try {
-    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, email: true } });
+    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true, email: true, role: true, parentId: true } });
     if (!target) { res.status(404).json({ success: false, error: 'User not found' }); return; }
+    // Packages carry the storage quota, so they belong to the business
+    // account — sub-users share the business package/storage pool.
+    if (target.parentId || target.role !== Role.USER) {
+      res.status(400).json({ success: false, error: 'Storage is assigned to the business, not individual users. Assign the package to the business from All Businesses.' });
+      return;
+    }
     const { subscription, pkg, coupon } = await assignPackageToUser(
       req.user!.id,
       target,

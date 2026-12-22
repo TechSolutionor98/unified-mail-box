@@ -1443,9 +1443,25 @@ export class AccountsService {
   }
 
   /**
-   * Admin assigns/updates total storage quota for a user.
+   * Admin assigns/updates total storage quota for a business.
+   * Storage belongs to the business (top-level account), never to an
+   * individual sub-user or admin — sub-users share the business pool.
    */
   public static async adminUpdateUserStorage(adminUserId: string, targetUserId: string, storageQuotaBytes: number | string) {
+    const target = await prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, role: true, parentId: true }
+    });
+    if (!target) {
+      const error = new Error('Business not found');
+      (error as any).statusCode = 404;
+      throw error;
+    }
+    if (target.parentId || target.role !== 'USER') {
+      const error = new Error('Storage is assigned to the business, not individual users.');
+      (error as any).statusCode = 400;
+      throw error;
+    }
     const user = await prisma.user.update({
       where: { id: targetUserId },
       data: { storageQuotaBytes: BigInt(storageQuotaBytes) }
@@ -1464,6 +1480,7 @@ export class AccountsService {
       id: user.id,
       email: user.email,
       name: user.name,
+      businessName: user.businessName,
       storageQuotaBytes: user.storageQuotaBytes.toString()
     };
   }

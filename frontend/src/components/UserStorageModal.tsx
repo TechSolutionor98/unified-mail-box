@@ -17,6 +17,7 @@ import { api } from '@/lib/api';
 import { StorageInput, formatStorage } from '@/components/StorageInput';
 
 interface UserQuotaInfo {
+  sharedWithOwner?: boolean;
   totalBytes: string;
   allocatedBytes: string;
   usedBytes: string;
@@ -151,7 +152,7 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                 Storage &amp; Mailbox Quota Manager
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Allocate storage per email from your total account capacity
+                Allocate storage per email from the business storage pool
               </p>
             </div>
           </div>
@@ -194,7 +195,7 @@ export const UserStorageModal: React.FC<UserStorageModalProps> = ({
                 <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
                   <span className="flex items-center gap-2">
                     <Database className="w-4 h-4 text-indigo-500" />
-                    Total Account Storage Capacity
+                    {quotaInfo?.sharedWithOwner ? 'Total Business Storage Capacity (shared)' : 'Total Business Storage Capacity'}
                   </span>
                   <span className="text-sm font-extrabold text-slate-900 dark:text-white font-mono">
                     {totalGB} GB

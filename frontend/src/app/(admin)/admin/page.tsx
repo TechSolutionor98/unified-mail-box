@@ -18,7 +18,6 @@ import {
   Moon,
   Sparkles,
   Check,
-  Sliders,
   HardDrive,
   Search,
   Filter,
@@ -333,7 +332,7 @@ export default function AdminPage() {
     return Number((num / (1024 * 1024 * 1024)).toFixed(2));
   };
 
-  // Update User Storage Quota
+  // Update business storage quota (business accounts only; backend enforces)
   const handleSaveUserStorage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
@@ -349,7 +348,7 @@ export default function AdminPage() {
       if (res.data?.success) {
         setToast({
           type: 'success',
-          message: `Storage for ${editingUser.email} updated to ${formatStorage(bytes)}!`
+          message: `Business storage for ${editingUser.businessName || editingUser.name || editingUser.email} updated to ${formatStorage(bytes)}!`
         });
         setEditingUser(null);
         await fetchUsers();
@@ -357,7 +356,7 @@ export default function AdminPage() {
     } catch (err: any) {
       setToast({
         type: 'error',
-        message: err.response?.data?.error || 'Failed to update user storage'
+        message: err.response?.data?.error || 'Failed to update business storage'
       });
     } finally {
       setUpdatingUserStorage(false);
@@ -450,9 +449,9 @@ export default function AdminPage() {
   const tabMeta = {
     domainRequests: { title: 'Domain Requests', subtitle: 'Approve new business domains' },
     mailboxes: { title: 'Hostinger Mailboxes', subtitle: 'Synced mailboxes and domain assignments' },
-    users: { title: 'All Users', subtitle: 'Users, packages, storage quotas and domain assignments' },
+    users: { title: 'All Users', subtitle: 'All accounts and domain assignments — storage and packages belong to the business (All Businesses)' },
     subscriptions: { title: 'Package Subscription', subtitle: 'Who has which package and when it expires' },
-    packages: { title: 'Packages', subtitle: 'Storage plans you can assign to users' },
+    packages: { title: 'Packages', subtitle: 'Storage plans you assign to businesses' },
     coupons: { title: 'Coupons', subtitle: 'Discount codes for package assignment' },
     communicator: { title: 'Communicator', subtitle: 'Announcement email to users' },
     businesses: { title: 'All Businesses', subtitle: 'Business accounts, packages, domains and storage' },
@@ -561,7 +560,7 @@ export default function AdminPage() {
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <Users className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'users' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
-                  <span>Users &amp; Storage</span>
+                  <span>All Users</span>
                 </span>
                 {usersList.length > 0 && (
                   <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${activeTab === 'users' ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
@@ -918,10 +917,12 @@ export default function AdminPage() {
               <div className="animate-rise p-5 rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
                   <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight">
-                    Registered Users, Domains &amp; Storage Quotas
+                    All Users
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Assign business domains to users (one domain can go to many users) and manage storage (default 10 GB).
+                    Every account — businesses, their sub-users and admins. Storage and packages are assigned to the
+                    business, not individual users: manage them in All Businesses. Sub-users share their business
+                    storage pool.
                   </p>
                   <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
                     <Globe className="w-3 h-3" />
@@ -980,7 +981,7 @@ export default function AdminPage() {
                           <th className="py-3 px-4">Role</th>
                           <th className="py-3 px-4">Package</th>
                           <th className="py-3 px-4">Assigned Domains</th>
-                          <th className="py-3 px-4">Storage Used / Quota</th>
+                          <th className="py-3 px-4">Business Storage</th>
                           <th className="py-3 px-4">Mailboxes</th>
                           <th className="py-3 px-4">Joined</th>
                           <th className="py-3 px-4 text-right">Actions</th>
@@ -1039,7 +1040,11 @@ export default function AdminPage() {
                                 </span>
                               </td>
                               <td className="py-3.5 px-4">
-                                {u.currentPackage ? (
+                                {u.parentId ? (
+                                  <span className="text-[11px] text-slate-400 italic">Via business</span>
+                                ) : u.role !== 'USER' ? (
+                                  <span className="text-[11px] text-slate-400 italic">—</span>
+                                ) : u.currentPackage ? (
                                   <div>
                                     <span className="font-extrabold text-slate-800 dark:text-slate-100">{u.currentPackage.name}</span>
                                     <span className="text-slate-400"> · {u.currentPackage.storageGB} GB</span>
@@ -1095,15 +1100,25 @@ export default function AdminPage() {
                                 )}
                               </td>
                               <td className="py-3.5 px-4 min-w-[140px]">
-                                <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                                  {usedGB} / {quotaGB} GB · {usedPct}%
-                                </p>
-                                <div className="mt-1 h-1.5 w-32 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full ${usedPct >= 90 ? 'bg-gradient-to-r from-red-500 to-rose-400' : usedPct >= 70 ? 'bg-gradient-to-r from-amber-500 to-orange-400' : 'bg-gradient-to-r from-emerald-500 to-teal-400'}`}
-                                    style={{ width: `${Math.max(usedPct, usedGB > 0 ? 2 : 0)}%` }}
-                                  />
-                                </div>
+                                {u.parentId ? (
+                                  <span className="text-[11px] font-bold text-slate-400 italic">
+                                    Shared with business
+                                  </span>
+                                ) : u.role !== 'USER' ? (
+                                  <span className="text-[11px] text-slate-400 italic">—</span>
+                                ) : (
+                                  <>
+                                    <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                      {formatStorage(u.storageUsedBytes || 0)} / {formatStorage(u.storageQuotaBytes)} · {usedPct}%
+                                    </p>
+                                    <div className="mt-1 h-1.5 w-32 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${usedPct >= 90 ? 'bg-gradient-to-r from-red-500 to-rose-400' : usedPct >= 70 ? 'bg-gradient-to-r from-amber-500 to-orange-400' : 'bg-gradient-to-r from-emerald-500 to-teal-400'}`}
+                                        style={{ width: `${Math.max(usedPct, usedGB > 0 ? 2 : 0)}%` }}
+                                      />
+                                    </div>
+                                  </>
+                                )}
                               </td>
                               <td className="py-3.5 px-4 font-mono font-bold">
                                 {u._count?.emailAccounts || 0}
@@ -1120,27 +1135,11 @@ export default function AdminPage() {
                                     <Globe className="w-3.5 h-3.5" /> Assign Domains
                                   </button>
                                   <button
-                                    onClick={() => {
-                                      setEditingUser(u);
-                                      setNewUserStorageBytes(Math.max(1024, Number(u.storageQuotaBytes || 0)));
-                                    }}
-                                    className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-200 dark:border-indigo-500/30 transition press flex items-center gap-1.5 whitespace-nowrap"
-                                  >
-                                    <Sliders className="w-3.5 h-3.5" /> Adjust Storage
-                                  </button>
-                                  <button
                                     onClick={() => { setResetUser(u); setResetPassword(''); setResetError(null); }}
                                     className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold border border-slate-200 dark:border-slate-700 transition press flex items-center gap-1.5 whitespace-nowrap"
                                     title={`Reset password for ${u.email}`}
                                   >
                                     <KeyRound className="w-3.5 h-3.5" /> Reset Password
-                                  </button>
-                                  <button
-                                    onClick={() => setPackageUser(u)}
-                                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-500/30 transition press flex items-center gap-1.5 whitespace-nowrap"
-                                    title={`Assign a package to ${u.email}`}
-                                  >
-                                    <PackageIcon className="w-3.5 h-3.5" /> Assign Package
                                   </button>
                                   {u.role !== 'SUPER_ADMIN' && u.id !== user.id && (
                                     <button
@@ -1591,10 +1590,11 @@ export default function AdminPage() {
               </div>
               <div>
                 <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
-                  Update Total Storage Quota
+                  Adjust Business Storage
                 </h3>
                 <p className="text-xs text-indigo-600 dark:text-indigo-400">
-                  User: {editingUser.email}
+                  {editingUser.businessName || editingUser.name || editingUser.email}
+                  {editingUser.businessName ? ` · ${editingUser.email}` : ''}
                 </p>
               </div>
             </div>
@@ -1602,7 +1602,7 @@ export default function AdminPage() {
             <form onSubmit={handleSaveUserStorage} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Total Allowed Account Storage:
+                  Total business storage:
                 </label>
                 <StorageInput
                     valueBytes={newUserStorageBytes}
@@ -1610,6 +1610,11 @@ export default function AdminPage() {
                     inputClassName="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm font-extrabold text-slate-900 dark:text-white"
                   />
               </div>
+
+              <p className="text-[11px] text-slate-400">
+                This is the business&apos;s total storage pool — shared by all its mailboxes and sub-users. Storage
+                is not assigned to individual users.
+              </p>
 
               {/* Preset GB buttons */}
               <div className="flex gap-2">
@@ -1641,7 +1646,7 @@ export default function AdminPage() {
                   disabled={updatingUserStorage}
                   className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-md shadow-indigo-600/20"
                 >
-                  {updatingUserStorage ? 'Saving...' : 'Save Storage Quota'}
+                  {updatingUserStorage ? 'Saving...' : 'Save Business Storage'}
                 </button>
               </div>
             </form>

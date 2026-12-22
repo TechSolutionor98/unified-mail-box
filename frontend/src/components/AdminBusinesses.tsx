@@ -19,7 +19,7 @@ import {
   X
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { formatStorage } from '@/components/StorageInput';
+import { StorageInput, formatStorage } from '@/components/StorageInput';
 import type { AdminPackage } from '@/components/AdminSuperSections';
 
 export interface BusinessItem {
@@ -236,6 +236,7 @@ export function AdminBusinesses({
   const [addForm, setAddForm] = useState<BusinessForm>(emptyForm);
   const [creating, setCreating] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const [addStorageBytes, setAddStorageBytes] = useState(10 * 1024 * 1024 * 1024);
   const [packages, setPackages] = useState<AdminPackage[]>([]);
   const [packagePickerOpen, setPackagePickerOpen] = useState(false);
 
@@ -263,6 +264,7 @@ export function AdminBusinesses({
 
   const openAdd = async () => {
     setAddForm(emptyForm);
+    setAddStorageBytes(10 * 1024 * 1024 * 1024);
     setAddError(null);
     setPackagePickerOpen(false);
     setShowAdd(true);
@@ -279,6 +281,10 @@ export function AdminBusinesses({
 
   const createBusiness = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!addForm.packageId && addStorageBytes < 1024) {
+      setAddError('Business storage must be at least 1 KB');
+      return;
+    }
     setCreating(true);
     setAddError(null);
     try {
@@ -293,7 +299,8 @@ export function AdminBusinesses({
         businessCountry: addForm.businessCountry.trim() || undefined,
         businessWebsite: addForm.businessWebsite.trim() || undefined,
         packageId: addForm.packageId || undefined,
-        couponCode: addForm.couponCode.trim() || undefined
+        couponCode: addForm.couponCode.trim() || undefined,
+        storageQuotaBytes: Math.max(1024, Math.round(addStorageBytes))
       });
       showToast('success', res.data?.message || 'Business created');
       setShowAdd(false);
@@ -373,8 +380,8 @@ export function AdminBusinesses({
           <div>
             <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight">All Businesses</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Every business account — registered by the business itself or added here by admin. Sub-users belong to
-              their business and are not listed separately.
+              Every business account — registered by the business itself or added here by admin. Storage and packages
+              belong to the business and are shared by its mailboxes and sub-users.
             </p>
           </div>
         </div>
@@ -441,7 +448,7 @@ export function AdminBusinesses({
                   <th className="py-3 px-4">Contact</th>
                   <th className="py-3 px-4">Domains</th>
                   <th className="py-3 px-4">Mailboxes</th>
-                  <th className="py-3 px-4">Storage Used / Quota</th>
+                  <th className="py-3 px-4">Business Storage Used / Quota</th>
                   <th className="py-3 px-4">Package</th>
                   <th className="py-3 px-4">Sub-users</th>
                   <th className="py-3 px-4">Joined</th>
@@ -586,6 +593,7 @@ export function AdminBusinesses({
                           </button>
                           <button
                             onClick={() => onAdjustStorage(b)}
+                            title={`Adjust business storage for ${displayName}`}
                             className={`${actionBtn} bg-sky-50 hover:bg-sky-100 dark:bg-sky-600/20 dark:hover:bg-sky-600/30 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30`}
                           >
                             <Sliders className="w-3.5 h-3.5" /> Adjust Storage
@@ -714,6 +722,19 @@ export function AdminBusinesses({
                     className={`${inputClass} disabled:opacity-50`}
                   />
                 </div>
+              </div>
+              <div>
+                <label className={labelClass}>Business storage</label>
+                <StorageInput
+                  valueBytes={addStorageBytes}
+                  onChangeBytes={setAddStorageBytes}
+                  inputClassName={inputClass}
+                />
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  {selectedPackage
+                    ? `Package selected — the package storage (${formatStorage(selectedPackage.storageGB * 1024 * 1024 * 1024)}) will be used instead.`
+                    : 'Total storage pool for this business, shared by all its mailboxes and sub-users.'}
+                </p>
               </div>
               {addError && (
                 <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl px-3 py-2">
