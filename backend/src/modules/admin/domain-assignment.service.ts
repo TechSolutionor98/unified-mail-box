@@ -60,8 +60,11 @@ export class DomainAssignmentService {
   public static async assign(adminId: string, userId: string, domainInput: string) {
     const domain = normalizeDomain(domainInput);
 
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } });
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, role: true, parentId: true } });
     if (!user) throw httpError('User not found', 404);
+    if (user.role !== Role.USER || user.parentId) {
+      throw httpError('Domains are assigned to the business, not individual users. Assign domains from All Businesses.', 400);
+    }
 
     const existing = await prisma.domainAssignment.findUnique({ where: { userId_domain: { userId, domain } } });
     if (existing) throw httpError(`${domain} is already assigned to ${user.email}.`, 409);
@@ -108,8 +111,11 @@ export class DomainAssignmentService {
     const wanted = Array.from(new Set(domainsInput.map((d) => normalizeDomain(String(d)))));
     if (wanted.length > 500) throw httpError('Too many domains', 400);
 
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, role: true, parentId: true } });
     if (!user) throw httpError('User not found', 404);
+    if (user.role !== Role.USER || user.parentId) {
+      throw httpError('Domains are assigned to the business, not individual users. Assign domains from All Businesses.', 400);
+    }
 
     const pkg = await getCurrentPackage(userId);
     if (pkg && pkg.maxDomains > 0 && wanted.length > pkg.maxDomains) {

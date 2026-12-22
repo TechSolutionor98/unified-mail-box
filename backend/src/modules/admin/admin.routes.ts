@@ -449,15 +449,8 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
 
     const warnings: string[] = [];
     let assigned: string[] = [];
-    if (domains.length) {
-      try {
-        const result = await DomainAssignmentService.setUserDomains(req.user!.id, business.id, domains);
-        assigned = result.added;
-        if (result.linkErrors.length) warnings.push(`Hostinger warning: ${result.linkErrors.join('; ')}`);
-      } catch (err: any) {
-        warnings.push(`business created, but domains could not be assigned: ${err.message}`);
-      }
-    }
+    // Package first, so its maxDomains limit is enforced when the
+    // selected domains are assigned right after.
     let assignedPackage: string | null = null;
     if (packageId) {
       try {
@@ -465,6 +458,15 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
         assignedPackage = pkg.name;
       } catch (err: any) {
         warnings.push(`business created, but package could not be assigned: ${err.message}`);
+      }
+    }
+    if (domains.length) {
+      try {
+        const result = await DomainAssignmentService.setUserDomains(req.user!.id, business.id, domains);
+        assigned = result.added;
+        if (result.linkErrors.length) warnings.push(`Hostinger warning: ${result.linkErrors.join('; ')}`);
+      } catch (err: any) {
+        warnings.push(`business created, but domains could not be assigned: ${err.message}`);
       }
     }
 
@@ -485,7 +487,7 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
         (assigned.length ? ` with ${assigned.length} domain(s) assigned` : '') +
         (assignedPackage ? ` · package "${assignedPackage}" assigned` : '') +
         (warnings.length ? ` — ${warnings.join(' · ')}` : ''),
-      data: { ...business, storageQuotaBytes: business.storageQuotaBytes.toString(), assignedDomains: assigned, assignedPackage }
+      data: { ...business, storageQuotaBytes: business.storageQuotaBytes.toString(), assignedDomains: assigned, assignedPackage, warnings }
     });
   } catch (error) {
     next(error);

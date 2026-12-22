@@ -18,12 +18,14 @@ import {
   Mail,
   X,
   Eye,
-  Pencil
+  Pencil,
+  Check
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { StorageInput, formatStorage } from '@/components/StorageInput';
 import type { AdminPackage } from '@/components/AdminSuperSections';
+import type { CachedHostingerDomain } from '@/components/AssignDomainsModal';
 
 export interface BusinessItem {
   id: string;
@@ -310,6 +312,10 @@ export function AdminBusinesses({
   const [addError, setAddError] = useState<string | null>(null);
   const [addStorageBytes, setAddStorageBytes] = useState(10 * 1024 * 1024 * 1024);
   const [packages, setPackages] = useState<AdminPackage[]>([]);
+  const [hostingerDomains, setHostingerDomains] = useState<CachedHostingerDomain[]>([]);
+  const [selectedDomains, setSelectedDomains] = useState<Set<string>>(new Set());
+  const [domainSearch, setDomainSearch] = useState('');
+  const [domainPickerOpen, setDomainPickerOpen] = useState(false);
   const [packagePickerOpen, setPackagePickerOpen] = useState(false);
 
   const [editing, setEditing] = useState<BusinessItem | null>(null);
@@ -339,7 +345,14 @@ export function AdminBusinesses({
     setAddStorageBytes(10 * 1024 * 1024 * 1024);
     setAddError(null);
     setPackagePickerOpen(false);
+    setSelectedDomains(new Set());
+    setDomainSearch('');
+    setDomainPickerOpen(false);
     setShowAdd(true);
+    api
+      .get('/admin/hostinger/domains')
+      .then((res) => setHostingerDomains(res.data?.data?.domains || []))
+      .catch(() => setHostingerDomains([]));
     try {
       const res = await api.get('/admin/packages');
       const list: AdminPackage[] = (Array.isArray(res.data?.data) ? res.data.data : []).filter(
@@ -353,6 +366,13 @@ export function AdminBusinesses({
 
   const createBusiness = async (e: React.FormEvent) => {
     e.preventDefault();
+    const pkgForLimit = packages.find((pk) => pk.id === addForm.packageId);
+    if (pkgForLimit && (pkgForLimit.maxDomains || 0) > 0 && selectedDomains.size > (pkgForLimit.maxDomains || 0)) {
+      setAddError(
+        `Package "${pkgForLimit.name}" allows ${pkgForLimit.maxDomains} domain(s), but ${selectedDomains.size} are selected. Remove some domains or choose another package.`
+      );
+      return;
+    }
     if (!addForm.packageId && addStorageBytes < 1024) {
       setAddError('Business storage must be at least 1 KB');
       return;
@@ -373,9 +393,11 @@ export function AdminBusinesses({
         businessWebsite: addForm.businessWebsite.trim() || undefined,
         packageId: addForm.packageId || undefined,
         couponCode: addForm.couponCode.trim() || undefined,
-        storageQuotaBytes: Math.max(1024, Math.round(addStorageBytes))
+        storageQuotaBytes: Math.max(1024, Math.round(addStorageBytes)),
+        domains: Array.from(selectedDomains)
       });
-      showToast('success', res.data?.message || 'Business created');
+      const warnings: string[] = res.data?.data?.warnings || [];
+      showToast(warnings.length ? 'error' : 'success', res.data?.message || 'Business created');
       setShowAdd(false);
       await fetchBusinesses();
       onChanged();
@@ -646,6 +668,25 @@ export function AdminBusinesses({
                           </span>
                           <span className="font-extrabold text-slate-900 dark:text-white">{displayName}</span>
                         </div>
+                        {(b.domainAssignments || []).length > 0 ? (
+                          <div className="flex flex-wrap gap-1 mt-1.5">
+                            {(b.domainAssignments || []).slice(0, 2).map((a) => (
+                              <span
+                                key={a.id}
+                                className="px-1.5 py-0.5 rounded-md bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/30 text-[10px] font-bold font-mono text-purple-700 dark:text-purple-300"
+                              >
+                                {a.domain}
+                              </span>
+                            ))}
+                            {(b.domainAssignments || []).length > 2 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-extrabold text-slate-500 dark:text-slate-400">
+                                +{(b.domainAssignments || []).length - 2} more
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="mt-1.5 text-[11px] font-semibold text-slate-400">No domains</p>
+                        )}
                         {!b.isBusiness && (
                           <span
                             className="inline-block mt-1.5 px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30"
@@ -717,6 +758,14 @@ export function AdminBusinesses({
                           </button>
                           <button type="button" onClick={() => onAssignPackage(b)} className={greenBtn}>
                             Add Subscription
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onAssignDomains(b)}
+                            className={`${greenBtn} inline-flex items-center gap-1`}
+                            title={`Assign domains to ${displayName}`}
+                          >
+                            <Globe className="w-3.5 h-3.5" /> Assign Domains
                           </button>
                           <div className="flex items-center gap-1.5">
                             {b.id !== currentUserId && (
@@ -834,6 +883,117 @@ export function AdminBusinesses({
                     className={`${inputClass} disabled:opacity-50`}
                   />
                 </div>
+              </div>
+              <div className="relative">
+                <label className={labelClass}>Assign domains (optional)</label>
+                <button
+                  type="button"
+                  onClick={() => setDomainPickerOpen((o) => !o)}
+                  className={`${inputClass} flex items-center justify-between gap-2 text-left`}
+                >
+                  <span className="truncate flex items-center gap-2">
+                    <Globe className="w-4 h-4 shrink-0 text-purple-500" />
+                    {selectedDomains.size
+                      ? `${selectedDomains.size} domain(s) selected: ${Array.from(selectedDomains).join(', ')}`
+                      : 'Select domains for this business'}
+                  </span>
+                  <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${domainPickerOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {domainPickerOpen && (
+                  <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0c121e] shadow-xl overflow-hidden">
+                    <div className="p-2 border-b border-slate-100 dark:border-slate-800">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          value={domainSearch}
+                          onChange={(e) => setDomainSearch(e.target.value)}
+                          placeholder="Search domains…"
+                          className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                    </div>
+                    <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {hostingerDomains
+                        .filter((d) => d.domain.includes(domainSearch.trim().toLowerCase()))
+                        .map((d) => {
+                          const checked = selectedDomains.has(d.domain);
+                          const owners = businesses
+                            .filter((bb) => (bb.domainAssignments || []).some((a) => a.domain === d.domain))
+                            .map((bb) => bb.businessName || bb.name || bb.email);
+                          return (
+                            <label
+                              key={d.domain}
+                              className={`px-3 py-2 flex items-center gap-3 cursor-pointer transition ${
+                                checked ? 'bg-indigo-50/60 dark:bg-indigo-500/10' : 'hover:bg-slate-50 dark:hover:bg-slate-900/40'
+                              }`}
+                            >
+                              <span
+                                className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                  checked ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600'
+                                }`}
+                              >
+                                {checked && <Check className="w-3 h-3" />}
+                              </span>
+                              <input
+                                type="checkbox"
+                                className="sr-only"
+                                checked={checked}
+                                onChange={() =>
+                                  setSelectedDomains((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(d.domain)) next.delete(d.domain);
+                                    else next.add(d.domain);
+                                    return next;
+                                  })
+                                }
+                              />
+                              <span className="flex-1 min-w-0">
+                                <span className="block font-mono text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                  {d.domain}
+                                </span>
+                                <span className="block text-[11px] text-slate-400">
+                                  {d.status.replace('_', ' ')}
+                                  {d.mailboxCount != null ? ` · ${d.mailboxCount} mailboxes` : ''}
+                                  {owners.length ? (
+                                    <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                      {' '}· already assigned to {owners.join(', ')} — assigning here shares it with this business too
+                                    </span>
+                                  ) : (
+                                    ' · not assigned yet'
+                                  )}
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      {hostingerDomains.length === 0 && (
+                        <p className="px-3 py-3 text-[11px] text-amber-600 dark:text-amber-400">
+                          No Hostinger domains synced yet. Sync domains from Hostinger Mailboxes, or create the
+                          business now and assign domains later from All Businesses.
+                        </p>
+                      )}
+                      {hostingerDomains.length > 0 &&
+                        hostingerDomains.filter((d) => d.domain.includes(domainSearch.trim().toLowerCase())).length === 0 && (
+                          <p className="px-3 py-3 text-[11px] text-slate-400">No domains match your search.</p>
+                        )}
+                    </div>
+                  </div>
+                )}
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  Tick the domains this business will use — their Hostinger mailboxes will appear in the
+                  business panel.
+                  {selectedPackage && (selectedPackage.maxDomains || 0) > 0
+                    ? ` Package "${selectedPackage.name}" allows ${selectedPackage.maxDomains} domain(s).`
+                    : ''}
+                </p>
+                {selectedPackage &&
+                  (selectedPackage.maxDomains || 0) > 0 &&
+                  selectedDomains.size > (selectedPackage.maxDomains || 0) && (
+                    <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                      Too many domains for this package — remove {selectedDomains.size - (selectedPackage.maxDomains || 0)}{' '}
+                      or choose another package.
+                    </p>
+                  )}
               </div>
               <div>
                 <label className={labelClass}>Business storage</label>
