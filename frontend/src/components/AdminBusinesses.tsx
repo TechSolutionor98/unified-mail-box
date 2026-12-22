@@ -72,7 +72,7 @@ const inputClass =
 const labelClass = 'block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5';
 // Reference actions are solid green buttons.
 const greenBtn =
-  'press px-2 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-bold shadow-sm shadow-emerald-600/25 transition whitespace-nowrap text-[11px] leading-tight disabled:opacity-50 inline-flex items-center justify-center gap-1';
+  'press w-full px-3 py-2 rounded-lg bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-bold shadow-sm shadow-emerald-600/25 transition whitespace-nowrap text-xs leading-tight disabled:opacity-50 inline-flex items-center justify-center gap-1.5';
 const summaryBtn =
   'px-3 py-1.5 rounded-xl font-bold border transition press flex items-center gap-1.5 whitespace-nowrap text-xs';
 
@@ -526,24 +526,24 @@ export function AdminBusinesses({
   });
 
   const SortHeader = ({ label, sortKeyName, className = '' }: { label: string; sortKeyName: SortKey; className?: string }) => (
-    <th className={`py-2.5 px-2.5 whitespace-nowrap ${className}`}>
+    <th className={`py-3 px-3 align-bottom ${className}`}>
       <button
         type="button"
         onClick={() => toggleSort(sortKeyName)}
         title={`Sort by ${label}`}
-        className={`inline-flex items-center gap-0.5 uppercase tracking-wide text-[10px] font-extrabold whitespace-nowrap transition hover:text-indigo-600 dark:hover:text-indigo-300 ${
+        className={`inline-flex items-start gap-1 text-left uppercase tracking-wide text-[11px] leading-tight font-extrabold transition hover:text-indigo-600 dark:hover:text-indigo-300 ${
           sortKey === sortKeyName ? 'text-indigo-600 dark:text-indigo-300' : ''
         }`}
       >
-        {label}
+        <span>{label}</span>
         {sortKey === sortKeyName ? (
           sortDir === 'asc' ? (
-            <ArrowUp className="w-3 h-3 shrink-0" />
+            <ArrowUp className="w-3 h-3 shrink-0 mt-px" />
           ) : (
-            <ArrowDown className="w-3 h-3 shrink-0" />
+            <ArrowDown className="w-3 h-3 shrink-0 mt-px" />
           )
         ) : (
-          <ArrowUpDown className="w-3 h-3 shrink-0 opacity-50" />
+          <ArrowUpDown className="w-3 h-3 shrink-0 mt-px opacity-50" />
         )}
       </button>
     </th>
@@ -622,24 +622,24 @@ export function AdminBusinesses({
       ) : (
         <div className="animate-rise bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm shadow-slate-900/[0.03]">
           <div className="overflow-x-auto max-h-[calc(100dvh-15.5rem)] overflow-y-auto">
-            <table className="w-full min-w-[1176px] table-fixed text-left text-[13px]">
+            <table className="w-full min-w-[1630px] text-left text-[13px]">
               <colgroup>
-                <col style={{ width: 86 }} />
+                <col style={{ width: 105 }} />
+                <col style={{ width: 180 }} />
+                <col style={{ width: 135 }} />
+                <col style={{ width: 200 }} />
+                <col style={{ width: 125 }} />
                 <col style={{ width: 150 }} />
-                <col style={{ width: 96 }} />
-                <col style={{ width: 138 }} />
-                <col style={{ width: 88 }} />
-                <col style={{ width: 108 }} />
-                <col style={{ width: 118 }} />
-                <col style={{ width: 70 }} />
-                <col style={{ width: 98 }} />
-                <col style={{ width: 74 }} />
+                <col style={{ width: 180 }} />
+                <col style={{ width: 100 }} />
                 <col style={{ width: 150 }} />
+                <col style={{ width: 120 }} />
+                <col style={{ width: 185 }} />
               </colgroup>
-              <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#090d16]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
                   <SortHeader label="Registered on" sortKeyName="createdAt" />
-                  <SortHeader label="Business Name" sortKeyName="businessName" className="sticky left-0 z-20 bg-slate-50 dark:bg-[#090d16] shadow-[10px_0_14px_-10px_rgba(15,23,42,0.25)]" />
+                  <SortHeader label="Business Name" sortKeyName="businessName" />
                   <SortHeader label="Owner" sortKeyName="name" />
                   <SortHeader label="Email" sortKeyName="email" />
                   <SortHeader label="Owner number" sortKeyName="ownerPhone" />
@@ -648,7 +648,7 @@ export function AdminBusinesses({
                   <SortHeader label="Status" sortKeyName="status" />
                   <SortHeader label="Current Subscription" sortKeyName="subscription" />
                   <SortHeader label="Created By" sortKeyName="createdBy" />
-                  <th className="py-2.5 px-2.5 uppercase tracking-wide text-[10px] font-extrabold whitespace-nowrap sticky right-0 z-20 bg-slate-50 dark:bg-[#090d16] shadow-[-10px_0_14px_-10px_rgba(15,23,42,0.35)]">Action</th>
+                  <th className="py-3 px-3 align-bottom uppercase tracking-wide text-[11px] leading-tight font-extrabold">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -666,7 +666,7 @@ export function AdminBusinesses({
                       key={b.id}
                       className="odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors align-top"
                     >
-                      <td className="py-3 px-2.5 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
                         <div className="font-bold">
                           {registered.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}
                         </div>
@@ -674,12 +674,12 @@ export function AdminBusinesses({
                           {registered.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </td>
-                      <td className="py-3 px-2.5 sticky left-0 z-[5] bg-white dark:bg-[#0c121e] shadow-[10px_0_14px_-10px_rgba(15,23,42,0.25)]">
+                      <td className="py-3 px-3">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm shadow-indigo-600/20">
                             {displayName.trim().slice(0, 1).toUpperCase()}
                           </span>
-                          <span className="font-extrabold text-slate-900 dark:text-white truncate" title={displayName}>{displayName}</span>
+                          <span className="font-extrabold text-slate-900 dark:text-white break-words" title={displayName}>{displayName}</span>
                         </div>
                         {(b.domainAssignments || []).length > 0 ? (
                           <div className="flex flex-wrap gap-1 mt-1.5">
@@ -709,20 +709,20 @@ export function AdminBusinesses({
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-2.5 font-bold text-slate-800 dark:text-slate-100"><span className="block truncate" title={b.name || undefined}>{b.name || '—'}</span></td>
-                      <td className="py-3 px-2.5 text-slate-600 dark:text-slate-300"><span className="block truncate" title={b.email}>{b.email}</span></td>
-                      <td className="py-3 px-2.5 whitespace-nowrap text-slate-600 dark:text-slate-300">{b.ownerPhone || '—'}</td>
-                      <td className="py-3 px-2.5 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                      <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100 break-words">{b.name || '—'}</td>
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-all">{b.email}</td>
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">{b.ownerPhone || '—'}</td>
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
                         {contactNumbers.length ? (
                           contactNumbers.map((n) => <div key={n}>{n}</div>)
                         ) : (
                           '—'
                         )}
                       </td>
-                      <td className="py-3 px-2.5 text-slate-600 dark:text-slate-300">
-                        <span className="line-clamp-2" title={address || undefined}>{address || '—'}</span>
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
+                        <span className="break-words" title={address || undefined}>{address || '—'}</span>
                       </td>
-                      <td className="py-3 px-2.5">
+                      <td className="py-3 px-3">
                         <span
                           className={`inline-block px-2.5 py-1 rounded-md text-[11px] font-extrabold text-white shadow-sm ${
                             suspended
@@ -733,10 +733,10 @@ export function AdminBusinesses({
                           {suspended ? 'Suspended' : 'Active'}
                         </span>
                       </td>
-                      <td className="py-3 px-2.5">
+                      <td className="py-3 px-3">
                         {b.currentPackage ? (
                           <div>
-                            <span className="block font-extrabold text-slate-800 dark:text-slate-100 truncate" title={b.currentPackage.name}>{b.currentPackage.name}</span>
+                            <span className="block font-extrabold text-slate-800 dark:text-slate-100 break-words" title={b.currentPackage.name}>{b.currentPackage.name}</span>
                             <div className="text-[11px] text-slate-400">
                               {b.currentPackage.expiresAt
                                 ? `Expires ${new Date(b.currentPackage.expiresAt).toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}`
@@ -747,9 +747,9 @@ export function AdminBusinesses({
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-2.5 text-slate-600 dark:text-slate-300"><span className="block truncate" title={b.createdBy || undefined}>{b.createdBy || '—'}</span></td>
-                      <td className="py-3 px-2.5 sticky right-0 z-[5] bg-white dark:bg-[#0c121e] shadow-[-10px_0_14px_-10px_rgba(15,23,42,0.35)]">
-                        <div className="grid grid-cols-2 gap-1">
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-words">{b.createdBy || '—'}</td>
+                      <td className="py-3 px-3">
+                        <div className="flex flex-col gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -764,13 +764,13 @@ export function AdminBusinesses({
                           <button
                             type="button"
                             onClick={() => openEdit(b)}
-                            className="press px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-bold transition whitespace-nowrap text-[11px] leading-tight inline-flex items-center justify-center gap-1"
+                            className="press w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-bold transition whitespace-nowrap text-xs leading-tight inline-flex items-center justify-center gap-1.5"
                             title={`Edit ${displayName} details`}
                           >
-                            <Pencil className="w-3.5 h-3.5" /> Edit
+                            <Pencil className="w-3.5 h-3.5" /> Edit Details
                           </button>
                           <button type="button" onClick={() => onAssignPackage(b)} className={greenBtn} title={`Add subscription for ${displayName}`}>
-                            Subscription
+                            Add Subscription
                           </button>
                           <button
                             type="button"
@@ -778,7 +778,7 @@ export function AdminBusinesses({
                             className={`${greenBtn} inline-flex items-center gap-1`}
                             title={`Assign domains to ${displayName}`}
                           >
-                            <Globe className="w-3.5 h-3.5" /> Domains
+                            <Globe className="w-3.5 h-3.5" /> Assign Domains
                           </button>
                           {b.id !== currentUserId && (
                               <button type="button" onClick={() => onToggleStatus(b)} className={greenBtn}>
