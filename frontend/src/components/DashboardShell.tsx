@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Mail, Menu, Moon, Sun, Shield, Users, LogOut, ChevronDown, UserRound } from 'lucide-react';
+import { Mail, Menu, Moon, Sun, Shield, Users, LogOut, ChevronDown, UserRound, Eye, ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { DashboardSidebar } from '@/components/DashboardSidebar';
@@ -22,7 +22,8 @@ export function DashboardShell({
   domainCount = 0,
   mailboxCount = 0
 }: DashboardShellProps) {
-  const { user, logout } = useAuth();
+  const { user, logout, stopImpersonation } = useAuth();
+  const [returningToAdmin, setReturningToAdmin] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -154,6 +155,32 @@ export function DashboardShell({
         </div>
 
       </header>
+
+
+      {user?.impersonatedBy && (
+        <div className="shrink-0 z-30 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 text-white px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2 shadow-md">
+          <p className="flex items-center gap-2 text-xs sm:text-[13px] font-extrabold min-w-0">
+            <Eye className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              You are viewing {user.businessName || user.name}&apos;s panel as admin
+              {user.impersonatedBy.adminName ? ` (${user.impersonatedBy.adminName})` : ''} — changes you make
+              here apply to this business.
+            </span>
+          </p>
+          <button
+            type="button"
+            disabled={returningToAdmin}
+            onClick={async () => {
+              setReturningToAdmin(true);
+              await stopImpersonation();
+            }}
+            className="press shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white text-amber-700 text-xs font-extrabold shadow-sm hover:bg-amber-50 transition disabled:opacity-60"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            {returningToAdmin ? 'Returning...' : 'Back to Admin'}
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 flex overflow-hidden">
         <DashboardSidebar

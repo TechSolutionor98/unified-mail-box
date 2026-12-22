@@ -9,6 +9,7 @@ import { AdminHostingerService } from './admin-hostinger.service';
 import { DomainAssignmentService } from './domain-assignment.service';
 import { DomainRequestService } from './domain-request.service';
 import { AdminNotificationService } from './admin-notification.service';
+import { AuthService } from '../auth/auth.service';
 
 const router = Router();
 
@@ -603,6 +604,24 @@ router.delete('/businesses/:id', ...adminOnly, async (req, res, next) => {
       message: `Business "${target.businessName || target.name}" deleted (${target.email})${subUsers.length ? ` with ${subUsers.length} sub-user(s)` : ''}. Hostinger domains/mailboxes were not touched.`
     });
   } catch (error) {
+    next(error);
+  }
+});
+
+// Admin "Manage" → enter the business owner's panel (impersonation).
+// Returns a 2h portal session for the business user; the frontend swaps
+// tokens, shows a persistent banner, and restores the admin session on
+// "Back to Admin". Audit-logged start/stop (ADMIN_IMPERSONATION_*).
+router.post('/businesses/:id/impersonate', ...adminOnly, async (req, res, next) => {
+  try {
+    const result = await AuthService.startImpersonation(req.user!, req.params.id, req);
+    res.status(200).json({
+      success: true,
+      message: `Entering ${result.user.businessName || result.user.name} panel`,
+      data: result
+    });
+  } catch (error: any) {
+    if (error?.statusCode) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
     next(error);
   }
 });

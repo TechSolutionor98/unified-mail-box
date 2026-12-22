@@ -685,6 +685,134 @@ export class AuthService {
     };
   }
 
+
+  /**
+   * Admin "Manage" → enter the business owner's panel. Issues a normal
+   * portal session for the business user (2h) carrying an
+   * impersonationId claim; guards validate the ImpersonationSession row
+   * on every request and force role USER, so the admin can do anything
+   * the business can do in the portal — except change login credentials
+   * (blockWhileImpersonating) or reach admin endpoints.
+   * Suspended businesses may be entered (to fix things); banned may not.
+   */
+  public static async startImpersonation(
+    admin: AuthenticatedUser,
+    businessId: string,
+    req?: Request
+  ) {
+    const fail = (message: string, statusCode: number): never => {
+      throw Object.assign(new Error(message), { statusCode });
+    };
+    if (admin.impersonatedBy) fail('You are already inside a business panel. Go back to Admin first.', 403);
+    if (admin.role !== Role.SUPER_ADMIN && admin.role !== Role.ADMIN) {
+      fail('Only an admin can enter a business panel', 403);
+    }
+
+    const target = await prisma.user.findUnique({ where: { id: businessId } });
+    if (!target) fail('Business not found', 404);
+    if (target!.role !== Role.USER || target!.parentId) {
+      fail('Only a top-level business account panel can be entered', 400);
+    }
+    if (target!.id === admin.id) fail('You cannot enter your own panel this way', 400);
+    if (target!.status === UserStatus.BANNED) {
+      fail('This business account is banned and its panel cannot be entered', 403);
+    }
+
+    const ip = req?.headers['x-forwarded-for']?.toString().split(',')[0].trim() || req?.socket.remoteAddress || null;
+    const userAgent = req?.headers['user-agent'] || null;
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+
+    const session = await prisma.session.create({
+      data: {
+        userId: target!.id,
+        token: crypto.randomBytes(32).toString('hex'),
+        ipAddress: ip,
+        userAgent,
+        device: 'admin-impersonation',
+        expiresAt
+      }
+    });
+
+    const impersonation = await prisma.impersonationSession.create({
+      data: {
+        adminId: admin.id,
+        targetUserId: target!.id,
+        token: crypto.randomBytes(32).toString('hex'),
+        expiresAt,
+        reason: 'Admin entered business panel from All Businesses (Manage)',
+        ipAddress: ip
+      }
+    });
+
+    const payload: JwtTokenPayload = {
+      userId: target!.id,
+      email: target!.email,
+      role: Role.USER,
+      sessionId: session.id,
+      impersonationId: impersonation.id
+    };
+    const token = jwt.sign(payload, env.JWT_SECRET, { expiresIn: '2h' });
+
+    await AuditService.log({
+      actorId: admin.id,
+      action: 'ADMIN_IMPERSONATION_START',
+      targetUserId: target!.id,
+      targetType: 'USER',
+      targetId: target!.id,
+      metadata: {
+        businessName: target!.businessName,
+        businessEmail: target!.email,
+        businessStatus: target!.status,
+        impersonationId: impersonation.id,
+        expiresAt: expiresAt.toISOString()
+      },
+      req
+    });
+
+    return {
+      token,
+      expiresAt,
+      user: {
+        ...this.sanitizeUser(target),
+        role: Role.USER,
+        impersonatedBy: {
+          adminId: admin.id,
+          adminName: admin.name,
+          adminEmail: admin.email,
+          sessionId: impersonation.id,
+          expiresAt: expiresAt.toISOString()
+        }
+      }
+    };
+  }
+
+  /** End an impersonation session: mark it ended and revoke its portal session. */
+  public static async stopImpersonation(user: AuthenticatedUser, sessionRecordId?: string, req?: Request) {
+    if (!user.impersonatedBy) {
+      throw Object.assign(new Error('This session is not an admin panel session'), { statusCode: 400 });
+    }
+    await prisma.impersonationSession.updateMany({
+      where: { id: user.impersonatedBy.sessionId, endedAt: null },
+      data: { endedAt: new Date() }
+    });
+    if (sessionRecordId) {
+      await prisma.session.updateMany({
+        where: { id: sessionRecordId },
+        data: { isRevoked: true }
+      });
+    }
+    await AuditService.log({
+      actorId: user.impersonatedBy.adminId,
+      action: 'ADMIN_IMPERSONATION_STOP',
+      targetUserId: user.id,
+      targetType: 'USER',
+      targetId: user.id,
+      metadata: { impersonationId: user.impersonatedBy.sessionId },
+      req
+    });
+    return { stopped: true };
+  }
+
   private static sanitizeUser(user: any): AuthenticatedUser {
     return {
       id: user.id,

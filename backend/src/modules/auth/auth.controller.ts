@@ -138,9 +138,25 @@ export class AuthController {
     }
   }
 
+  public static async stopImpersonation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await AuthService.stopImpersonation(req.user!, req.sessionRecord?.id, req);
+      res.status(200).json({ success: true, message: 'Returned to admin', data: result });
+    } catch (error: any) {
+      if (error?.statusCode) {
+        res.status(error.statusCode).json({ success: false, error: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+
   public static async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      if (req.sessionRecord?.id) {
+      if (req.user?.impersonatedBy) {
+        // Logging out of a business panel ends the impersonation cleanly.
+        await AuthService.stopImpersonation(req.user, req.sessionRecord?.id, req);
+      } else if (req.sessionRecord?.id) {
         await AuthService.logout(req.sessionRecord.id);
       }
       res.status(200).json({
@@ -156,7 +172,12 @@ export class AuthController {
     try {
       const profile = req.user!.mailboxId
         ? { ...req.user!, connectedAccountsCount: 1 }
-        : await AuthService.getProfile(req.user!.id);
+        : {
+            ...(await AuthService.getProfile(req.user!.id)),
+            // Surface the admin behind an impersonated panel session so the
+            // frontend can show the "viewing as admin" banner.
+            impersonatedBy: req.user!.impersonatedBy
+          };
       res.status(200).json({
         success: true,
         data: profile

@@ -25,6 +25,13 @@ export interface User {
   createdAt?: string;
   connectedAccountsCount?: number;
   mailboxId?: string;
+  impersonatedBy?: {
+    adminId: string;
+    adminName?: string;
+    adminEmail?: string;
+    sessionId: string;
+    expiresAt?: string;
+  };
 }
 
 interface AuthContextType {
@@ -33,6 +40,8 @@ interface AuthContextType {
   loading: boolean;
   login: (token: string, user: User) => void;
   logout: () => Promise<void>;
+  startImpersonation: (token: string, user: User) => void;
+  stopImpersonation: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
 
@@ -82,6 +91,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    // Logging out from inside a business panel returns to the admin
+    // session instead of signing the admin out completely.
+    if (user?.impersonatedBy) {
+      await stopImpersonation();
+      return;
+    }
     const mailboxSession = Boolean(user?.mailboxId) || window.location.pathname.startsWith('/webmail');
     const adminPortal = window.location.pathname.startsWith('/admin');
     try {
@@ -93,14 +108,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      localStorage.removeItem('admin_token_backup');
+      localStorage.removeItem('admin_user_backup');
       localStorage.removeItem('webmail_active_account_id');
       localStorage.removeItem('webmail_mailbox_email');
       window.location.href = mailboxSession ? '/webmail/login' : adminPortal ? '/admin/login' : '/login';
     }
   };
 
+  // Admin "Manage" → business panel: back up the admin session, swap in
+  // the impersonation token. Back to Admin restores it.
+  const startImpersonation = (newToken: string, newUser: User) => {
+    const currentToken = localStorage.getItem('token');
+    const currentUser = localStorage.getItem('user');
+    if (currentToken && !user?.impersonatedBy) {
+      localStorage.setItem('admin_token_backup', currentToken);
+      if (currentUser) localStorage.setItem('admin_user_backup', currentUser);
+    }
+    setToken(newToken);
+    setUser(newUser);
+    localStorage.setItem('token', newToken);
+    localStorage.setItem('user', JSON.stringify(newUser));
+  };
+
+  const stopImpersonation = async () => {
+    try {
+      await api.post('/auth/impersonation/stop');
+    } catch {
+      // Session may already be expired/ended — still restore the admin.
+    }
+    const backupToken = localStorage.getItem('admin_token_backup');
+    const backupUser = localStorage.getItem('admin_user_backup');
+    localStorage.removeItem('admin_token_backup');
+    localStorage.removeItem('admin_user_backup');
+    localStorage.removeItem('webmail_active_account_id');
+    localStorage.removeItem('webmail_mailbox_email');
+    if (backupToken) {
+      localStorage.setItem('token', backupToken);
+      if (backupUser) localStorage.setItem('user', backupUser);
+      window.location.href = '/admin?tab=businesses';
+    } else {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = '/admin/login';
+    }
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, refreshProfile }}>
+    <AuthContext.Provider value={{ user, token, loading, login, logout, refreshProfile, startImpersonation, stopImpersonation }}>
       {children}
     </AuthContext.Provider>
   );

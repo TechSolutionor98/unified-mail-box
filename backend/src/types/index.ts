@@ -31,7 +31,10 @@ export interface AuthenticatedUser {
   mailboxId?: string;
   impersonatedBy?: {
     adminId: string;
+    adminName?: string;
+    adminEmail?: string;
     sessionId: string;
+    expiresAt?: string;
   };
 }
 

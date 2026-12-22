@@ -55,6 +55,7 @@ function SectionHeader({
 
 export default function ProfilePage() {
   const { user, refreshProfile } = useAuth();
+  const impersonating = Boolean(user?.impersonatedBy);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   const showToast = (ok: boolean, text: string) => {
@@ -463,6 +464,13 @@ export default function ProfilePage() {
               title="Change Login Email"
               subtitle="For your security, a code is sent to your current email and a different code to the new email. The email changes only when both codes are correct. Your mailboxes and domains stay the same."
             />
+            {impersonating && (
+              <p className="mb-4 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3 py-2">
+                You are inside this business panel as admin — login email and password cannot be changed here.
+                The owner can change them, or reset the password from All Businesses.
+              </p>
+            )}
+
             {emailStep === 1 ? (
               <div className="space-y-4">
                 <div>
@@ -493,7 +501,7 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   onClick={sendOtps}
-                  disabled={sendingOtps || cooldown > 0 || !currentEmail.trim() || !newEmail.trim()}
+                  disabled={impersonating || sendingOtps || cooldown > 0 || !currentEmail.trim() || !newEmail.trim()}
                   className={primaryBtn}
                 >
                   {sendingOtps ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -614,7 +622,7 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={changePassword}
-              disabled={changingPassword || !currentPassword || newPassword.length < 8 || !confirmPassword}
+              disabled={impersonating || changingPassword || !currentPassword || newPassword.length < 8 || !confirmPassword}
               className={`${primaryBtn} mt-5`}
             >
               {changingPassword ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
