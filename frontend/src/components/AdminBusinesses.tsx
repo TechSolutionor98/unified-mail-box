@@ -576,20 +576,22 @@ export function AdminBusinesses({
         type="button"
         onClick={() => toggleSort(sortKeyName)}
         title={`Sort by ${label}`}
-        className={`inline-flex items-start gap-1 text-left uppercase tracking-wide text-[11px] leading-tight font-extrabold transition hover:text-indigo-600 dark:hover:text-indigo-300 ${
+        className={`block text-left uppercase tracking-wide text-[11px] leading-tight font-extrabold transition hover:text-indigo-600 dark:hover:text-indigo-300 ${
           sortKey === sortKeyName ? 'text-indigo-600 dark:text-indigo-300' : ''
         }`}
       >
-        <span>{label}</span>
-        {sortKey === sortKeyName ? (
-          sortDir === 'asc' ? (
-            <ArrowUp className="w-3 h-3 shrink-0 mt-px" />
+        <span>
+          {label}
+          {sortKey === sortKeyName ? (
+            sortDir === 'asc' ? (
+              <ArrowUp className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle" />
+            ) : (
+              <ArrowDown className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle" />
+            )
           ) : (
-            <ArrowDown className="w-3 h-3 shrink-0 mt-px" />
-          )
-        ) : (
-          <ArrowUpDown className="w-3 h-3 shrink-0 mt-px opacity-50" />
-        )}
+            <ArrowUpDown className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle opacity-50" />
+          )}
+        </span>
       </button>
     </th>
   );
