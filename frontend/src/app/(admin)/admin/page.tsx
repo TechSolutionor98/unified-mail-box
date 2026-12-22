@@ -550,6 +550,7 @@ export default function AdminPage() {
                   <span>Hostinger Mailboxes</span>
                 </span>
               </button>
+              {/* ALL USERS SIDEBAR ITEM COMMENTED OUT (2026-12-22, Muhammad) — businesses are managed from All Businesses; uncomment to restore
               <button
                 type="button"
                 onClick={() => { setActiveTab('users'); setSidebarOpen(false); }}
@@ -568,6 +569,7 @@ export default function AdminPage() {
                   </span>
                 )}
               </button>
+              */}
             </div>
           </div>
 
