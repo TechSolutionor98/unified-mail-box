@@ -20,6 +20,7 @@ export default function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
   const [businessPhone, setBusinessPhone] = useState('');
   const [businessCity, setBusinessCity] = useState('');
   const [businessCountry, setBusinessCountry] = useState('');
@@ -64,6 +65,7 @@ export default function RegisterPage() {
         name: name.trim(),
         email: email.trim(),
         password,
+        ownerPhone: ownerPhone.trim() || undefined,
         businessPhone: businessPhone.trim() || undefined,
         businessCity: businessCity.trim() || undefined,
         businessCountry: businessCountry.trim() || undefined
@@ -179,14 +181,26 @@ export default function RegisterPage() {
         />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
-            label="Business phone (optional)"
+            label="Owner number (optional)"
+            icon={Phone}
+            type="tel"
+            autoComplete="tel"
+            value={ownerPhone}
+            onChange={(e) => setOwnerPhone(e.target.value)}
+            placeholder="+971 50 000 0000"
+          />
+          <TextField
+            label="Business contact numbers (optional)"
             icon={Phone}
             type="tel"
             autoComplete="tel"
             value={businessPhone}
             onChange={(e) => setBusinessPhone(e.target.value)}
-            placeholder="+971 50 000 0000"
+            placeholder="0300 0000000, 0300 0000002"
+            hint="More than one? Separate with commas."
           />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
           <TextField
             label="City (optional)"
             icon={MapPin}

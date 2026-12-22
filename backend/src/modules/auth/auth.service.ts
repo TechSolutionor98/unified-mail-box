@@ -52,11 +52,13 @@ export class AuthService {
         // account is the business, name above is the contact person.
         isBusiness: true,
         businessName: clean(input.businessName) || input.name.trim(),
+        ownerPhone: clean(input.ownerPhone),
         businessPhone: clean(input.businessPhone),
         businessAddress: clean(input.businessAddress),
         businessCity: clean(input.businessCity),
         businessCountry: clean(input.businessCountry),
         businessWebsite: clean(input.businessWebsite),
+        createdByLabel: 'Self registered',
         role: Role.USER,
         status: UserStatus.ACTIVE,
         maxAccounts: 5,
@@ -398,6 +400,7 @@ export class AuthService {
     input: {
       name?: string;
       businessName?: string;
+      ownerPhone?: string;
       businessPhone?: string;
       businessAddress?: string;
       businessCity?: string;
@@ -415,7 +418,8 @@ export class AuthService {
     }
     const limits: Record<string, number> = {
       businessName: 160,
-      businessPhone: 40,
+      ownerPhone: 40,
+      businessPhone: 120,
       businessAddress: 300,
       businessCity: 100,
       businessCountry: 100,
@@ -696,6 +700,7 @@ export class AuthService {
       parentId: user.parentId ?? null,
       isBusiness: user.isBusiness ?? false,
       businessName: user.businessName ?? null,
+      ownerPhone: user.ownerPhone ?? null,
       businessPhone: user.businessPhone ?? null,
       businessAddress: user.businessAddress ?? null,
       businessCity: user.businessCity ?? null,

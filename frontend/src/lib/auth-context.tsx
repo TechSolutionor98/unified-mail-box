@@ -16,6 +16,7 @@ export interface User {
   parentId?: string | null;
   isBusiness?: boolean;
   businessName?: string | null;
+  ownerPhone?: string | null;
   businessPhone?: string | null;
   businessAddress?: string | null;
   businessCity?: string | null;

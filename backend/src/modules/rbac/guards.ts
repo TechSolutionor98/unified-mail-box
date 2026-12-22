@@ -100,6 +100,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       parentId: user.parentId ?? null,
       isBusiness: user.isBusiness ?? false,
       businessName: user.businessName ?? null,
+      ownerPhone: user.ownerPhone ?? null,
       businessPhone: user.businessPhone ?? null,
       businessAddress: user.businessAddress ?? null,
       businessCity: user.businessCity ?? null,

@@ -6,16 +6,16 @@ import {
   Search,
   RefreshCw,
   Plus,
-  Pencil,
   Globe,
   Sliders,
   KeyRound,
-  Package as PackageIcon,
-  Ban,
-  CheckCircle2,
   ChevronDown,
-  Phone,
-  MapPin,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+  Trash2,
+  Users,
+  Mail,
   X
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -31,7 +31,10 @@ export interface BusinessItem {
   parentId?: string | null;
   isBusiness?: boolean;
   businessName?: string | null;
+  ownerPhone?: string | null;
   businessPhone?: string | null;
+  createdBy?: string | null;
+  createdByLabel?: string | null;
   businessAddress?: string | null;
   businessCity?: string | null;
   businessCountry?: string | null;
@@ -62,7 +65,10 @@ type ToastFn = (type: 'success' | 'error', message: string) => void;
 const inputClass =
   'w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition';
 const labelClass = 'block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5';
-const actionBtn =
+// Reference actions are solid green buttons.
+const greenBtn =
+  'press px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-bold shadow-sm shadow-emerald-600/25 transition whitespace-nowrap text-xs disabled:opacity-50';
+const summaryBtn =
   'px-3 py-1.5 rounded-xl font-bold border transition press flex items-center gap-1.5 whitespace-nowrap text-xs';
 
 interface BusinessForm {
@@ -70,6 +76,7 @@ interface BusinessForm {
   name: string;
   email: string;
   password: string;
+  ownerPhone: string;
   businessPhone: string;
   businessAddress: string;
   businessCity: string;
@@ -84,6 +91,7 @@ const emptyForm: BusinessForm = {
   name: '',
   email: '',
   password: '',
+  ownerPhone: '',
   businessPhone: '',
   businessAddress: '',
   businessCity: '',
@@ -119,7 +127,7 @@ function BusinessFields({
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className={labelClass}>Contact person name *</label>
+          <label className={labelClass}>Owner name *</label>
           <input
             type="text"
             required
@@ -130,15 +138,26 @@ function BusinessFields({
           />
         </div>
         <div>
-          <label className={labelClass}>Business phone</label>
+          <label className={labelClass}>Owner number</label>
           <input
             type="tel"
-            value={form.businessPhone}
-            onChange={set('businessPhone')}
+            value={form.ownerPhone}
+            onChange={set('ownerPhone')}
             placeholder="+971 50 000 0000"
             className={inputClass}
           />
         </div>
+      </div>
+      <div>
+        <label className={labelClass}>Business contact numbers</label>
+        <input
+          type="tel"
+          value={form.businessPhone}
+          onChange={set('businessPhone')}
+          placeholder="0300 0000000, 0300 0000002"
+          className={inputClass}
+        />
+        <p className="text-[11px] text-slate-400 mt-1">More than one? Separate with commas.</p>
       </div>
       {showLoginFields && (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -207,6 +226,46 @@ function BusinessFields({
   );
 }
 
+type SortKey =
+  | 'createdAt'
+  | 'businessName'
+  | 'name'
+  | 'email'
+  | 'ownerPhone'
+  | 'businessPhone'
+  | 'address'
+  | 'status'
+  | 'subscription'
+  | 'createdBy';
+
+const addressOf = (b: BusinessItem) =>
+  [b.businessAddress, b.businessCity, b.businessCountry].filter(Boolean).join(', ');
+
+const sortValue = (b: BusinessItem, key: SortKey): string | number => {
+  switch (key) {
+    case 'createdAt':
+      return new Date(b.createdAt).getTime() || 0;
+    case 'businessName':
+      return (b.businessName || b.name || '').toLowerCase();
+    case 'name':
+      return (b.name || '').toLowerCase();
+    case 'email':
+      return b.email.toLowerCase();
+    case 'ownerPhone':
+      return b.ownerPhone || '';
+    case 'businessPhone':
+      return b.businessPhone || '';
+    case 'address':
+      return addressOf(b).toLowerCase();
+    case 'status':
+      return b.status || 'ACTIVE';
+    case 'subscription':
+      return (b.currentPackage?.name || '').toLowerCase();
+    case 'createdBy':
+      return (b.createdBy || '').toLowerCase();
+  }
+};
+
 export function AdminBusinesses({
   showToast,
   refreshKey,
@@ -231,6 +290,12 @@ export function AdminBusinesses({
   const [businesses, setBusinesses] = useState<BusinessItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [sortKey, setSortKey] = useState<SortKey>('createdAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [deleting, setDeleting] = useState<BusinessItem | null>(null);
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [showAdd, setShowAdd] = useState(false);
   const [addForm, setAddForm] = useState<BusinessForm>(emptyForm);
@@ -293,6 +358,7 @@ export function AdminBusinesses({
         name: addForm.name.trim(),
         email: addForm.email.trim(),
         password: addForm.password,
+        ownerPhone: addForm.ownerPhone.trim() || undefined,
         businessPhone: addForm.businessPhone.trim() || undefined,
         businessAddress: addForm.businessAddress.trim() || undefined,
         businessCity: addForm.businessCity.trim() || undefined,
@@ -320,6 +386,7 @@ export function AdminBusinesses({
       ...emptyForm,
       businessName: b.businessName || '',
       name: b.name || '',
+      ownerPhone: b.ownerPhone || '',
       businessPhone: b.businessPhone || '',
       businessAddress: b.businessAddress || '',
       businessCity: b.businessCity || '',
@@ -337,6 +404,7 @@ export function AdminBusinesses({
       const res = await api.patch(`/admin/businesses/${editing.id}`, {
         businessName: editForm.businessName.trim(),
         name: editForm.name.trim(),
+        ownerPhone: editForm.ownerPhone.trim(),
         businessPhone: editForm.businessPhone.trim(),
         businessAddress: editForm.businessAddress.trim(),
         businessCity: editForm.businessCity.trim(),
@@ -354,6 +422,38 @@ export function AdminBusinesses({
     }
   };
 
+  const openDelete = (b: BusinessItem) => {
+    setDeleting(b);
+    setDeleteConfirmName('');
+    setDeleteError(null);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      const res = await api.delete(`/admin/businesses/${deleting.id}`);
+      showToast('success', res.data?.message || 'Business deleted');
+      setDeleting(null);
+      await fetchBusinesses();
+      onChanged();
+    } catch (err: any) {
+      setDeleteError(err.response?.data?.error || 'Failed to delete the business');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const toggleSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
   const filtered = businesses.filter((b) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
@@ -361,12 +461,48 @@ export function AdminBusinesses({
       (b.businessName || '').toLowerCase().includes(q) ||
       (b.name || '').toLowerCase().includes(q) ||
       b.email.toLowerCase().includes(q) ||
+      (b.ownerPhone || '').toLowerCase().includes(q) ||
       (b.businessPhone || '').toLowerCase().includes(q) ||
-      (b.businessCity || '').toLowerCase().includes(q) ||
-      (b.businessCountry || '').toLowerCase().includes(q) ||
+      addressOf(b).toLowerCase().includes(q) ||
+      (b.createdBy || '').toLowerCase().includes(q) ||
+      (b.currentPackage?.name || '').toLowerCase().includes(q) ||
       (b.domainAssignments || []).some((a) => a.domain.includes(q))
     );
   });
+
+  const sorted = [...filtered].sort((a, b) => {
+    const va = sortValue(a, sortKey);
+    const vb = sortValue(b, sortKey);
+    const cmp =
+      typeof va === 'number' && typeof vb === 'number'
+        ? va - vb
+        : String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' });
+    return sortDir === 'asc' ? cmp : -cmp;
+  });
+
+  const SortHeader = ({ label, sortKeyName, className = '' }: { label: string; sortKeyName: SortKey; className?: string }) => (
+    <th className={`py-3 px-4 ${className}`}>
+      <button
+        type="button"
+        onClick={() => toggleSort(sortKeyName)}
+        title={`Sort by ${label}`}
+        className={`inline-flex items-center gap-1 uppercase tracking-wider text-[10px] font-extrabold transition hover:text-indigo-600 dark:hover:text-indigo-300 ${
+          sortKey === sortKeyName ? 'text-indigo-600 dark:text-indigo-300' : ''
+        }`}
+      >
+        {label}
+        {sortKey === sortKeyName ? (
+          sortDir === 'asc' ? (
+            <ArrowUp className="w-3 h-3 shrink-0" />
+          ) : (
+            <ArrowDown className="w-3 h-3 shrink-0" />
+          )
+        ) : (
+          <ArrowUpDown className="w-3 h-3 shrink-0 opacity-50" />
+        )}
+      </button>
+    </th>
+  );
 
   const selectedPackage = packages.find((p) => p.id === addForm.packageId) || null;
 
@@ -441,186 +577,123 @@ export function AdminBusinesses({
       ) : (
         <div className="animate-rise bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm shadow-slate-900/[0.03]">
           <div className="overflow-x-auto max-h-[calc(100dvh-19rem)] overflow-y-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#090d16]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-extrabold">
+            <table className="w-full min-w-[1520px] text-left text-xs">
+              <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#090d16]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
-                  <th className="py-3 px-4">Business</th>
-                  <th className="py-3 px-4">Contact</th>
-                  <th className="py-3 px-4">Domains</th>
-                  <th className="py-3 px-4">Mailboxes</th>
-                  <th className="py-3 px-4">Business Storage Used / Quota</th>
-                  <th className="py-3 px-4">Package</th>
-                  <th className="py-3 px-4">Sub-users</th>
-                  <th className="py-3 px-4">Joined</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <SortHeader label="Registered on" sortKeyName="createdAt" />
+                  <SortHeader label="Business Name" sortKeyName="businessName" />
+                  <SortHeader label="Owner" sortKeyName="name" />
+                  <SortHeader label="Email" sortKeyName="email" />
+                  <SortHeader label="Owner number" sortKeyName="ownerPhone" />
+                  <SortHeader label="Business contact numbers" sortKeyName="businessPhone" />
+                  <SortHeader label="Address" sortKeyName="address" />
+                  <SortHeader label="Status" sortKeyName="status" />
+                  <SortHeader label="Current Subscription" sortKeyName="subscription" />
+                  <SortHeader label="Created By" sortKeyName="createdBy" />
+                  <th className="py-3 px-4 uppercase tracking-wider text-[10px] font-extrabold">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {filtered.map((b) => {
+                {sorted.map((b) => {
                   const displayName = b.businessName || b.name || 'Unnamed Business';
-                  const quota = Number(b.storageQuotaBytes || 0);
-                  const used = Number(b.storageUsedBytes || 0);
-                  const usedPct = quota > 0 ? Math.min(100, Math.round((used / quota) * 100)) : 0;
-                  const domains = b.domainAssignments || [];
-                  const location = [b.businessCity, b.businessCountry].filter(Boolean).join(', ');
+                  const registered = new Date(b.createdAt);
+                  const address = addressOf(b);
+                  const contactNumbers = (b.businessPhone || '')
+                    .split(',')
+                    .map((n) => n.trim())
+                    .filter(Boolean);
+                  const suspended = b.status === 'SUSPENDED';
                   return (
                     <tr
                       key={b.id}
-                      className="odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors"
+                      className="odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors align-top"
                     >
-                      <td className="py-3.5 px-4 min-w-[190px]">
-                        <div className="flex items-center gap-3">
-                          <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm shadow-indigo-600/20">
+                      <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        <div className="font-bold">
+                          {registered.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {registered.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 min-w-[150px]">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm shadow-indigo-600/20">
                             {displayName.trim().slice(0, 1).toUpperCase()}
                           </span>
-                          <div className="min-w-0">
-                            <div className="font-extrabold text-slate-900 dark:text-white truncate">{displayName}</div>
-                            {location && (
-                              <div className="text-[11px] text-slate-400 truncate flex items-center gap-1">
-                                <MapPin className="w-3 h-3 shrink-0" /> {location}
-                              </div>
-                            )}
-                          </div>
+                          <span className="font-extrabold text-slate-900 dark:text-white">{displayName}</span>
                         </div>
-                        <div className="flex flex-wrap gap-1 mt-1.5">
+                        {!b.isBusiness && (
                           <span
-                            className={`px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border ${
-                              b.status === 'SUSPENDED'
-                                ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/30'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
-                            }`}
+                            className="inline-block mt-1.5 px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30"
+                            title="Created before business details existed — Manage to fill them in"
                           >
-                            {b.status === 'SUSPENDED' ? 'Disabled' : 'Active'}
+                            Details pending
                           </span>
-                          {b.isBusiness ? (
-                            <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-500/30">
-                              Business
-                            </span>
-                          ) : (
-                            <span
-                              className="px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30"
-                              title="Created before business details existed — edit to fill them in"
-                            >
-                              Details pending
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 min-w-[170px]">
-                        <div className="font-bold text-slate-800 dark:text-slate-100 truncate">{b.name || '—'}</div>
-                        <div className="text-[11px] text-slate-400 truncate">{b.email}</div>
-                        {b.businessPhone && (
-                          <div className="text-[11px] text-slate-400 truncate flex items-center gap-1">
-                            <Phone className="w-3 h-3 shrink-0" /> {b.businessPhone}
-                          </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 max-w-[190px]">
-                        {domains.length === 0 ? (
-                          <span className="text-[11px] text-slate-400 italic">None</span>
+                      <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-100">{b.name || '—'}</td>
+                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 break-all min-w-[170px]">{b.email}</td>
+                      <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">{b.ownerPhone || '—'}</td>
+                      <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        {contactNumbers.length ? (
+                          contactNumbers.map((n) => <div key={n}>{n}</div>)
                         ) : (
-                          <div className="flex flex-wrap gap-1">
-                            {domains.slice(0, 3).map((a) => (
-                              <span
-                                key={a.id}
-                                className="px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/30 text-[10px] font-bold font-mono text-purple-700 dark:text-purple-300"
-                              >
-                                {a.domain}
-                              </span>
-                            ))}
-                            {domains.length > 3 && (
-                              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                +{domains.length - 3} more
-                              </span>
-                            )}
-                          </div>
+                          '—'
                         )}
-                        <div className="text-[11px] text-slate-400 mt-1">
-                          {domains.length} domain{domains.length === 1 ? '' : 's'}
-                        </div>
                       </td>
-                      <td className="py-3.5 px-4 font-mono font-bold">{b._count?.emailAccounts || 0}</td>
-                      <td className="py-3.5 px-4 min-w-[150px]">
-                        <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                          {formatStorage(used)} / {formatStorage(quota)} · {usedPct}%
-                        </p>
-                        <div className="mt-1 h-1.5 w-32 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${usedPct >= 90 ? 'bg-gradient-to-r from-red-500 to-rose-400' : usedPct >= 70 ? 'bg-gradient-to-r from-amber-500 to-orange-400' : 'bg-gradient-to-r from-emerald-500 to-teal-400'}`}
-                            style={{ width: `${Math.max(usedPct, used > 0 ? 2 : 0)}%` }}
-                          />
-                        </div>
+                      <td className="py-3.5 px-4 min-w-[170px] max-w-[230px] text-slate-600 dark:text-slate-300">
+                        {address || '—'}
                       </td>
-                      <td className="py-3.5 px-4 min-w-[130px]">
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-block px-2.5 py-1 rounded-md text-[11px] font-extrabold text-white shadow-sm ${
+                            suspended
+                              ? 'bg-gradient-to-r from-rose-500 to-red-600 shadow-rose-600/25'
+                              : 'bg-gradient-to-r from-emerald-500 to-green-600 shadow-emerald-600/25'
+                          }`}
+                        >
+                          {suspended ? 'Suspended' : 'Active'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 min-w-[140px]">
                         {b.currentPackage ? (
                           <div>
                             <span className="font-extrabold text-slate-800 dark:text-slate-100">{b.currentPackage.name}</span>
-                            <span className="text-slate-400"> · {formatStorage(b.currentPackage.storageGB * 1024 * 1024 * 1024)}</span>
                             <div className="text-[11px] text-slate-400">
                               {b.currentPackage.expiresAt
-                                ? `Expires ${new Date(b.currentPackage.expiresAt).toLocaleDateString()}`
+                                ? `Expires ${new Date(b.currentPackage.expiresAt).toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}`
                                 : 'No expiry'}
-                              {b.currentPackage.couponCode ? ` · ${b.currentPackage.couponCode}` : ''}
                             </div>
                           </div>
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">No package</span>
+                          <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 font-mono font-bold">{b.subUsersCount || 0}</td>
-                      <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
-                        {new Date(b.createdAt).toLocaleDateString()}
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <button
-                            onClick={() => openEdit(b)}
-                            className={`${actionBtn} bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-600/20 dark:hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30`}
-                          >
-                            <Pencil className="w-3.5 h-3.5" /> Edit
+                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">{b.createdBy || '—'}</td>
+                      <td className="py-3.5 px-4 min-w-[190px]">
+                        <div className="flex flex-col items-start gap-1.5">
+                          <button type="button" onClick={() => openEdit(b)} className={greenBtn}>
+                            Manage
                           </button>
-                          <button
-                            onClick={() => onAssignPackage(b)}
-                            className={`${actionBtn} bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30`}
-                          >
-                            <PackageIcon className="w-3.5 h-3.5" /> Assign Package
+                          <button type="button" onClick={() => onAssignPackage(b)} className={greenBtn}>
+                            Add Subscription
                           </button>
-                          <button
-                            onClick={() => onAssignDomains(b)}
-                            className={`${actionBtn} bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30`}
-                          >
-                            <Globe className="w-3.5 h-3.5" /> Assign Domains
-                          </button>
-                          <button
-                            onClick={() => onAdjustStorage(b)}
-                            title={`Adjust business storage for ${displayName}`}
-                            className={`${actionBtn} bg-sky-50 hover:bg-sky-100 dark:bg-sky-600/20 dark:hover:bg-sky-600/30 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30`}
-                          >
-                            <Sliders className="w-3.5 h-3.5" /> Adjust Storage
-                          </button>
-                          <button
-                            onClick={() => onResetPassword(b)}
-                            className={`${actionBtn} bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700`}
-                          >
-                            <KeyRound className="w-3.5 h-3.5" /> Reset Password
-                          </button>
-                          {b.id !== currentUserId && (
+                          <div className="flex items-center gap-1.5">
+                            {b.id !== currentUserId && (
+                              <button type="button" onClick={() => onToggleStatus(b)} className={greenBtn}>
+                                {suspended ? 'Activate' : 'Deactivate'}
+                              </button>
+                            )}
                             <button
-                              onClick={() => onToggleStatus(b)}
-                              className={`${actionBtn} ${
-                                b.status === 'SUSPENDED'
-                                  ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                                  : 'bg-red-50 hover:bg-red-100 dark:bg-red-600/20 dark:hover:bg-red-600/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30'
-                              }`}
+                              type="button"
+                              onClick={() => openDelete(b)}
+                              className={`${greenBtn} inline-flex items-center gap-1`}
+                              title={`Delete ${displayName}`}
                             >
-                              {b.status === 'SUSPENDED' ? (
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                              ) : (
-                                <Ban className="w-3.5 h-3.5" />
-                              )}
-                              {b.status === 'SUSPENDED' ? 'Enable' : 'Disable'}
+                              <Trash2 className="w-3.5 h-3.5" /> Delete
                             </button>
-                          )}
+                          </div>
                         </div>
                       </td>
                     </tr>
@@ -762,7 +835,7 @@ export function AdminBusinesses({
         </div>
       )}
 
-      {/* EDIT BUSINESS MODAL */}
+      {/* MANAGE BUSINESS MODAL */}
       {editing && (
         <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-pop">
@@ -772,7 +845,7 @@ export function AdminBusinesses({
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-slate-900 dark:text-white text-base">Edit Business</h3>
+                  <h3 className="font-extrabold text-slate-900 dark:text-white text-base">Manage Business</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Login email: {editing.email} — email changes go through the business&apos;s profile OTP flow.
                   </p>
@@ -786,6 +859,107 @@ export function AdminBusinesses({
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* Compact summary — domains/mailboxes/storage/sub-users live
+                here now that the table matches the reference columns. */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-4 space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1">
+                    <Globe className="w-3 h-3" /> Domains
+                  </p>
+                  <p className="mt-0.5 text-sm font-extrabold text-slate-900 dark:text-white">
+                    {(editing.domainAssignments || []).length}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1">
+                    <Mail className="w-3 h-3" /> Mailboxes
+                  </p>
+                  <p className="mt-0.5 text-sm font-extrabold text-slate-900 dark:text-white">
+                    {editing._count?.emailAccounts || 0}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1">
+                    <Users className="w-3 h-3" /> Sub-users
+                  </p>
+                  <p className="mt-0.5 text-sm font-extrabold text-slate-900 dark:text-white">
+                    {editing.subUsersCount || 0}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Subscription</p>
+                  <p className="mt-0.5 text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                    {editing.currentPackage ? editing.currentPackage.name : 'None'}
+                  </p>
+                </div>
+              </div>
+              {(editing.domainAssignments || []).length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {(editing.domainAssignments || []).map((a) => (
+                    <span
+                      key={a.id}
+                      className="px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/30 text-[10px] font-bold font-mono text-purple-700 dark:text-purple-300"
+                    >
+                      {a.domain}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div>
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  <span>Business storage</span>
+                  <span>
+                    {formatStorage(Number(editing.storageUsedBytes || 0))} /{' '}
+                    {formatStorage(Number(editing.storageQuotaBytes || 0))}
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400"
+                    style={{
+                      width: `${Math.min(100, Number(editing.storageQuotaBytes || 0) > 0 ? Math.round((Number(editing.storageUsedBytes || 0) / Number(editing.storageQuotaBytes)) * 100) : 0)}%`
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = editing;
+                    setEditing(null);
+                    onAssignDomains(b);
+                  }}
+                  className={`${summaryBtn} bg-purple-50 hover:bg-purple-100 dark:bg-purple-600/20 dark:hover:bg-purple-600/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30`}
+                >
+                  <Globe className="w-3.5 h-3.5" /> Assign Domains
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = editing;
+                    setEditing(null);
+                    onAdjustStorage(b);
+                  }}
+                  className={`${summaryBtn} bg-sky-50 hover:bg-sky-100 dark:bg-sky-600/20 dark:hover:bg-sky-600/30 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30`}
+                >
+                  <Sliders className="w-3.5 h-3.5" /> Adjust Storage
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = editing;
+                    setEditing(null);
+                    onResetPassword(b);
+                  }}
+                  className={`${summaryBtn} bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" /> Reset Password
+                </button>
+              </div>
             </div>
 
             <form onSubmit={saveEdit} className="space-y-3">
@@ -812,6 +986,71 @@ export function AdminBusinesses({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE BUSINESS CONFIRM */}
+      {deleting && (
+        <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-rose-200 dark:border-rose-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-pop">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
+                  Delete {deleting.businessName || deleting.name}?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  This permanently deletes the business account ({deleting.email}), its sub-users, mailboxes,
+                  synced mails, domain assignments, requests and subscriptions. This cannot be undone.
+                </p>
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300 mt-2">
+                  Domains and mailboxes on Hostinger itself will NOT be touched.
+                </p>
+              </div>
+            </div>
+            <div>
+              <label className={labelClass}>
+                Type the business name to confirm: {deleting.businessName || deleting.name}
+              </label>
+              <input
+                type="text"
+                value={deleteConfirmName}
+                onChange={(e) => setDeleteConfirmName(e.target.value)}
+                placeholder={deleting.businessName || deleting.name || ''}
+                className={inputClass}
+                autoFocus
+              />
+            </div>
+            {deleteError && (
+              <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl px-3 py-2">
+                {deleteError}
+              </p>
+            )}
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleting(null)}
+                disabled={deleteBusy}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDelete}
+                disabled={
+                  deleteBusy ||
+                  deleteConfirmName.trim() !== (deleting.businessName || deleting.name || '').trim()
+                }
+                className="press px-5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-bold transition shadow-md shadow-rose-600/25 disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deleteBusy ? 'Deleting...' : 'Delete Business'}
+              </button>
+            </div>
           </div>
         </div>
       )}

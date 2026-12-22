@@ -87,6 +87,7 @@ export default function ProfilePage() {
   // --- Business details (top-level business account) ---
   const [business, setBusiness] = useState({
     businessName: '',
+    ownerPhone: '',
     businessPhone: '',
     businessAddress: '',
     businessCity: '',
@@ -98,13 +99,14 @@ export default function ProfilePage() {
     if (!user) return;
     setBusiness({
       businessName: user.businessName || '',
+      ownerPhone: user.ownerPhone || '',
       businessPhone: user.businessPhone || '',
       businessAddress: user.businessAddress || '',
       businessCity: user.businessCity || '',
       businessCountry: user.businessCountry || '',
       businessWebsite: user.businessWebsite || ''
     });
-  }, [user?.businessName, user?.businessPhone, user?.businessAddress, user?.businessCity, user?.businessCountry, user?.businessWebsite]);
+  }, [user?.businessName, user?.ownerPhone, user?.businessPhone, user?.businessAddress, user?.businessCity, user?.businessCountry, user?.businessWebsite]);
 
   const saveBusiness = async () => {
     if (savingBusiness) return;
@@ -116,6 +118,7 @@ export default function ProfilePage() {
     try {
       await api.patch('/auth/profile', {
         businessName: business.businessName.trim(),
+        ownerPhone: business.ownerPhone.trim(),
         businessPhone: business.businessPhone.trim(),
         businessAddress: business.businessAddress.trim(),
         businessCity: business.businessCity.trim(),
@@ -363,17 +366,32 @@ export default function ProfilePage() {
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className={labelClass} htmlFor="business-phone">Business phone</label>
+                    <label className={labelClass} htmlFor="owner-phone">Owner number</label>
                     <input
-                      id="business-phone"
+                      id="owner-phone"
                       type="tel"
-                      value={business.businessPhone}
-                      onChange={(e) => setBusiness((p) => ({ ...p, businessPhone: e.target.value }))}
+                      value={business.ownerPhone}
+                      onChange={(e) => setBusiness((p) => ({ ...p, ownerPhone: e.target.value }))}
                       placeholder="+971 50 000 0000"
                       autoComplete="tel"
                       className={inputClass}
                     />
                   </div>
+                  <div>
+                    <label className={labelClass} htmlFor="business-phone">Business contact numbers</label>
+                    <input
+                      id="business-phone"
+                      type="tel"
+                      value={business.businessPhone}
+                      onChange={(e) => setBusiness((p) => ({ ...p, businessPhone: e.target.value }))}
+                      placeholder="0300 0000000, 0300 0000002"
+                      autoComplete="tel"
+                      className={inputClass}
+                    />
+                    <p className="text-[11px] text-slate-400 mt-1">More than one? Separate with commas.</p>
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className={labelClass} htmlFor="business-website">Website</label>
                     <input

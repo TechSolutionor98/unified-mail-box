@@ -112,7 +112,10 @@ const listEnrichedUsers = async (where: Record<string, unknown> = {}) => {
       parentId: true,
       isBusiness: true,
       businessName: true,
+      ownerPhone: true,
       businessPhone: true,
+      createdById: true,
+      createdByLabel: true,
       businessAddress: true,
       businessCity: true,
       businessCountry: true,
@@ -149,6 +152,9 @@ const listEnrichedUsers = async (where: Record<string, unknown> = {}) => {
     const current = userPackages[0] || null;
     return {
       ...rest,
+      // Display value for the Created By column; null = legacy row whose
+      // creator is unknown (frontend shows "—", never a guess).
+      createdBy: u.createdByLabel || null,
       storageQuotaBytes: u.storageQuotaBytes.toString(),
       storageUsedBytes: emailAccounts
         .reduce((sum, a) => sum + BigInt(a.storageUsedBytes || 0), BigInt(0))
@@ -283,6 +289,8 @@ router.post('/users', ...adminOnly, async (req, res, next) => {
         // filled in later from All Businesses / the profile page.
         isBusiness: true,
         businessName: name,
+        createdById: req.user!.id,
+        createdByLabel: req.user!.name || req.user!.email,
         role: Role.USER,
         status: UserStatus.ACTIVE,
         maxAccounts: 5,
@@ -328,7 +336,9 @@ router.post('/users', ...adminOnly, async (req, res, next) => {
 
 const BUSINESS_FIELD_LIMITS: Record<string, number> = {
   businessName: 160,
-  businessPhone: 40,
+  ownerPhone: 40,
+  // Business contact numbers — may hold several, comma-separated.
+  businessPhone: 120,
   businessAddress: 300,
   businessCity: 100,
   businessCountry: 100,
@@ -418,6 +428,8 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
         name,
         isBusiness: true,
         ...parsed.data,
+        createdById: req.user!.id,
+        createdByLabel: req.user!.name || req.user!.email,
         role: Role.USER,
         status: UserStatus.ACTIVE,
         maxAccounts: 5,
@@ -427,8 +439,9 @@ router.post('/businesses', ...adminOnly, async (req, res, next) => {
       select: {
         id: true, name: true, email: true, role: true, isBusiness: true,
         storageQuotaBytes: true,
-        businessName: true, businessPhone: true, businessAddress: true,
+        businessName: true, ownerPhone: true, businessPhone: true, businessAddress: true,
         businessCity: true, businessCountry: true, businessWebsite: true,
+        createdById: true, createdByLabel: true,
         createdAt: true
       }
     });
@@ -507,7 +520,7 @@ router.patch('/businesses/:id', ...adminOnly, async (req, res, next) => {
       data,
       select: {
         id: true, name: true, email: true, isBusiness: true,
-        businessName: true, businessPhone: true, businessAddress: true,
+        businessName: true, ownerPhone: true, businessPhone: true, businessAddress: true,
         businessCity: true, businessCountry: true, businessWebsite: true
       }
     });
@@ -521,6 +534,74 @@ router.patch('/businesses/:id', ...adminOnly, async (req, res, next) => {
       req
     });
     res.status(200).json({ success: true, message: `Business "${updated.businessName || updated.name}" updated`, data: updated });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin deletes a business completely: the top-level account plus its
+// sub-users, mailboxes, synced mails, domain assignments/requests,
+// package subscriptions and sessions (all cascade). Audit-log and
+// impersonation rows pointing at those users have no cascade, so they
+// are cleaned first (same as backend/delete-all-users-keep-admin.cjs).
+// Domains/mailboxes on Hostinger itself are NOT touched.
+router.delete('/businesses/:id', ...adminOnly, async (req, res, next) => {
+  try {
+    const target = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, email: true, name: true, businessName: true, role: true, parentId: true }
+    });
+    if (!target) { res.status(404).json({ success: false, error: 'Business not found' }); return; }
+    if (target.role !== Role.USER || target.parentId) {
+      res.status(400).json({ success: false, error: 'This account is not a top-level business account' });
+      return;
+    }
+    if (target.id === req.user!.id) {
+      res.status(400).json({ success: false, error: 'You cannot delete your own account' });
+      return;
+    }
+
+    const subUsers = await prisma.user.findMany({
+      where: { parentId: target.id },
+      select: { id: true }
+    });
+    const ids = [target.id, ...subUsers.map((u) => u.id)];
+    const ip =
+      req.headers['x-forwarded-for']?.toString().split(',')[0].trim() || req.socket.remoteAddress || null;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.auditLog.deleteMany({
+        where: { OR: [{ actorId: { in: ids } }, { targetUserId: { in: ids } }] }
+      });
+      await tx.impersonationSession.deleteMany({
+        where: { OR: [{ adminId: { in: ids } }, { targetUserId: { in: ids } }] }
+      });
+      // Recorded before the delete, with targetUserId null so the row
+      // itself survives the cascade (targetId keeps the business id).
+      await tx.auditLog.create({
+        data: {
+          actorId: req.user!.id,
+          action: 'ADMIN_BUSINESS_DELETED',
+          targetUserId: null,
+          targetType: 'USER',
+          targetId: target.id,
+          metadata: {
+            email: target.email,
+            businessName: target.businessName,
+            ownerName: target.name,
+            subUsersDeleted: subUsers.length
+          },
+          ip,
+          userAgent: req.headers['user-agent'] || null
+        }
+      });
+      await tx.user.delete({ where: { id: target.id } });
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Business "${target.businessName || target.name}" deleted (${target.email})${subUsers.length ? ` with ${subUsers.length} sub-user(s)` : ''}. Hostinger domains/mailboxes were not touched.`
+    });
   } catch (error) {
     next(error);
   }

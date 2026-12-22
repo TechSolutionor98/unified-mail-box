@@ -21,6 +21,7 @@ export interface AuthenticatedUser {
   parentId?: string | null;
   isBusiness?: boolean;
   businessName?: string | null;
+  ownerPhone?: string | null;
   businessPhone?: string | null;
   businessAddress?: string | null;
   businessCity?: string | null;
@@ -97,7 +98,9 @@ export const registerSchema = z.object({
   // optional at the API layer so older clients/tests keep working (the
   // account is still created as a business, name used as fallback).
   businessName: z.string().trim().min(2, 'Business name must be at least 2 characters long').max(160).optional(),
-  businessPhone: z.string().trim().max(40).optional(),
+  ownerPhone: z.string().trim().max(40).optional(),
+  // Business contact numbers — may hold several, comma-separated.
+  businessPhone: z.string().trim().max(120).optional(),
   businessAddress: z.string().trim().max(300).optional(),
   businessCity: z.string().trim().max(100).optional(),
   businessCountry: z.string().trim().max(100).optional(),

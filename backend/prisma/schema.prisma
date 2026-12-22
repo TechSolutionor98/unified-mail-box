@@ -82,11 +82,20 @@ model User {
   // and appear in All Businesses even with isBusiness=false (legacy).
   isBusiness           Boolean                @default(false)
   businessName         String?
+  // Owner's personal number vs the business contact number(s)
+  // (businessPhone may hold several, comma-separated).
+  ownerPhone           String?
   businessPhone        String?
   businessAddress      String?
   businessCity         String?
   businessCountry      String?
   businessWebsite      String?
+  // Who created the account: admin id + display label when admin-added,
+  // createdByLabel = "Self registered" for public registration, both
+  // null for legacy rows (shown honestly as "—"). Plain strings, no FK,
+  // so deleting the creator/business never breaks on this.
+  createdById          String?
+  createdByLabel       String?
   parent               User?                  @relation("SubUsers", fields: [parentId], references: [id], onDelete: Cascade)
   subUsers             User[]                 @relation("SubUsers")
   createdAt            DateTime               @default(now())
@@ -106,6 +115,7 @@ model User {
   @@index([role, status])
   @@index([parentId])
   @@index([isBusiness, parentId])
+  @@index([createdById])
 }
 
 // Admin-controlled: which business domains a user may create/manage Hostinger mailboxes in.

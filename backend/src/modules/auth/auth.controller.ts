@@ -110,11 +110,12 @@ export class AuthController {
 
   public static async updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { name, businessName, businessPhone, businessAddress, businessCity, businessCountry, businessWebsite } =
+      const { name, businessName, ownerPhone, businessPhone, businessAddress, businessCity, businessCountry, businessWebsite } =
         req.body || {};
       const profile = await AuthService.updateProfile(req.user!.id, {
         name,
         businessName,
+        ownerPhone,
         businessPhone,
         businessAddress,
         businessCity,
