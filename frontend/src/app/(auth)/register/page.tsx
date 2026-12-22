@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Mail, Lock, User, Building2, Phone, MapPin, Globe } from 'lucide-react';
+import { Mail, Lock, User, Building2, Phone, MapPin, Globe, Package as PackageIcon } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { AuthShell } from '@/components/auth/AuthShell';
+import { PublicPackageInfo, packagePriceLabel } from '@/components/PackageCard';
 import { TextField, PasswordField, FormAlert, SubmitButton } from '@/components/ui/FormControls';
 
 export default function RegisterPage() {
@@ -24,6 +25,29 @@ export default function RegisterPage() {
   const [businessCountry, setBusinessCountry] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Package chosen on the landing page (?package=<id>): shown as a banner
+  // and auto-requested right after registration so the admin gets the
+  // request without the new business having to ask again.
+  const [selectedPackage, setSelectedPackage] = useState<PublicPackageInfo | null>(null);
+
+  useEffect(() => {
+    const packageId = new URLSearchParams(window.location.search).get('package');
+    if (!packageId) return;
+    let cancelled = false;
+    api
+      .get('/packages/public')
+      .then((res) => {
+        if (cancelled) return;
+        const found = (res.data?.data?.packages || []).find(
+          (pkg: PublicPackageInfo) => pkg.id === packageId
+        );
+        if (found) setSelectedPackage(found);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,6 +72,18 @@ export default function RegisterPage() {
       if (res.data?.success) {
         const { token, user } = res.data.data;
         login(token, user);
+        if (selectedPackage) {
+          // Best-effort: registration already succeeded, so a failed
+          // package request must not block entering the dashboard —
+          // the business can request again from the Packages page.
+          try {
+            await api.post(`/packages/${selectedPackage.id}/request`);
+            router.push('/packages');
+            return;
+          } catch {
+            // fall through to dashboard
+          }
+        }
         router.push('/dashboard');
       }
     } catch (err: any) {
@@ -80,6 +116,25 @@ export default function RegisterPage() {
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <FormAlert message={error} />
+        {selectedPackage && (
+          <div className="flex items-start gap-3 rounded-2xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/[0.08] px-4 py-3">
+            <span className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0">
+              <PackageIcon className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                You&apos;re registering for the {selectedPackage.name} package
+              </p>
+              <p className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {packagePriceLabel(selectedPackage)}
+                {selectedPackage.trialDays > 0
+                  ? ` · ${selectedPackage.trialDays}-day trial included`
+                  : ''}
+                {' '}— we&apos;ll send the request to our team right after you register.
+              </p>
+            </div>
+          </div>
+        )}
         <TextField
           label="Business name"
           icon={Building2}

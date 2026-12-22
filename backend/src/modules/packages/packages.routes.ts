@@ -132,6 +132,39 @@ async function pendingRequests(businessId: string) {
   return pending;
 }
 
+/**
+ * Public packages for logged-out visitors (landing page pricing).
+ * Only packages meant for everyone: active, not private, and NOT
+ * targeted at specific users (onlyForUsers must be empty). Cached
+ * in memory for 60s so landing traffic does not hammer the DB.
+ */
+let publicCache: { at: number; packages: ReturnType<typeof publicPackage>[] } | null = null;
+const PUBLIC_CACHE_MS = 60_000;
+
+router.get('/public', async (_req, res, next) => {
+  try {
+    if (!publicCache || Date.now() - publicCache.at > PUBLIC_CACHE_MS) {
+      const all = (await prisma.package.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      })) as PackageRow[];
+      const packages = all
+        .filter((pkg) => {
+          if (!pkg.isActive || pkg.isPrivate) return false;
+          const targeted = (pkg.onlyForUsers || '')
+            .split(',')
+            .map((e) => e.trim())
+            .filter(Boolean);
+          return targeted.length === 0;
+        })
+        .map(publicPackage);
+      publicCache = { at: Date.now(), packages };
+    }
+    res.status(200).json({ success: true, data: { packages: publicCache.packages } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/', authenticate, async (req, res, next) => {
   try {
     const resolved = await resolveBusiness(req.user!.id);
