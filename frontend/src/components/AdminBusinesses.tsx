@@ -683,7 +683,7 @@ export function AdminBusinesses({
               </colgroup>
               <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
-                  <SortHeader label="Registered on" sortKeyName="createdAt" />
+                  <SortHeader label="Registered on" sortKeyName="createdAt" className="sticky left-0 z-20 bg-slate-50 dark:bg-[#090d16] shadow-[8px_0_12px_-8px_rgba(15,23,42,0.18)]" />
                   <SortHeader label="Business Name" sortKeyName="businessName" />
                   <SortHeader label="Owner" sortKeyName="name" />
                   <SortHeader label="Email" sortKeyName="email" />
@@ -693,11 +693,11 @@ export function AdminBusinesses({
                   <SortHeader label="Status" sortKeyName="status" />
                   <SortHeader label="Current Subscription" sortKeyName="subscription" />
                   <SortHeader label="Created By" sortKeyName="createdBy" />
-                  <th className="py-3 px-3 align-bottom uppercase tracking-wide text-[11px] leading-tight font-extrabold">Action</th>
+                  <th className="py-3 px-3 align-bottom uppercase tracking-wide text-[11px] leading-tight font-extrabold sticky right-0 z-20 bg-slate-50 dark:bg-[#090d16] shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.18)]">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {sorted.map((b) => {
+                {sorted.map((b, rowIndex) => {
                   const displayName = b.businessName || b.name || 'Unnamed Business';
                   const registered = new Date(b.createdAt);
                   const address = addressOf(b);
@@ -706,12 +706,18 @@ export function AdminBusinesses({
                     .map((n) => n.trim())
                     .filter(Boolean);
                   const suspended = b.status === 'SUSPENDED';
+                  // Opaque background for sticky first/last cells, matching
+                  // the row zebra + hover so scrolling content passes under.
+                  const stickyBg =
+                    rowIndex % 2 === 0
+                      ? 'bg-white dark:bg-[#0c121e] group-hover:bg-[#f7f9ff] dark:group-hover:bg-[#11172b]'
+                      : 'bg-[#fbfcfe] dark:bg-[#111622] group-hover:bg-[#f7f9ff] dark:group-hover:bg-[#12182c]';
                   return (
                     <tr
                       key={b.id}
-                      className="odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors align-top"
+                      className="group odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors align-top"
                     >
-                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                      <td className={`py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300 sticky left-0 z-[5] shadow-[8px_0_12px_-8px_rgba(15,23,42,0.18)] ${stickyBg}`}>
                         <div className="font-bold">
                           {registered.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}
                         </div>
@@ -793,7 +799,7 @@ export function AdminBusinesses({
                         )}
                       </td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-words">{b.createdBy || '—'}</td>
-                      <td className="py-3 px-3">
+                      <td className={`py-3 px-3 sticky right-0 z-[5] shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.18)] ${stickyBg}`}>
                         <button
                           type="button"
                           onClick={(e) => toggleMenu(b, e.currentTarget)}
