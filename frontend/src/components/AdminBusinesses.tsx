@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Building2,
   Search,
@@ -19,7 +20,9 @@ import {
   X,
   Eye,
   Pencil,
-  Check
+  Check,
+  Package,
+  Ban
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -305,6 +308,48 @@ export function AdminBusinesses({
   const [entering, setEntering] = useState<BusinessItem | null>(null);
   const [enterBusy, setEnterBusy] = useState(false);
   const [enterError, setEnterError] = useState<string | null>(null);
+
+  // Row Actions dropdown — fixed-position portal so the table's
+  // overflow container can never clip it. Opens downward below the button.
+  const [openMenu, setOpenMenu] = useState<{ id: string; top: number; left: number; maxHeight: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const close = () => setOpenMenu(null);
+    const onMouseDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [openMenu]);
+
+  const toggleMenu = (b: BusinessItem, btn: HTMLButtonElement) => {
+    if (openMenu?.id === b.id) {
+      setOpenMenu(null);
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    const menuWidth = 224;
+    const top = rect.bottom + 6;
+    setOpenMenu({
+      id: b.id,
+      top,
+      left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
+      maxHeight: Math.max(160, window.innerHeight - top - 8)
+    });
+  };
 
   const [showAdd, setShowAdd] = useState(false);
   const [addForm, setAddForm] = useState<BusinessForm>(emptyForm);
@@ -622,7 +667,7 @@ export function AdminBusinesses({
       ) : (
         <div className="animate-rise bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm shadow-slate-900/[0.03]">
           <div className="overflow-x-auto max-h-[calc(100dvh-15.5rem)] overflow-y-auto">
-            <table className="w-full min-w-[1630px] text-left text-[13px]">
+            <table className="w-full min-w-[1575px] text-left text-[13px]">
               <colgroup>
                 <col style={{ width: 105 }} />
                 <col style={{ width: 180 }} />
@@ -634,7 +679,7 @@ export function AdminBusinesses({
                 <col style={{ width: 100 }} />
                 <col style={{ width: 150 }} />
                 <col style={{ width: 120 }} />
-                <col style={{ width: 185 }} />
+                <col style={{ width: 130 }} />
               </colgroup>
               <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
@@ -749,51 +794,17 @@ export function AdminBusinesses({
                       </td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-words">{b.createdBy || '—'}</td>
                       <td className="py-3 px-3">
-                        <div className="flex flex-col gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEntering(b);
-                              setEnterError(null);
-                            }}
-                            className={`${greenBtn} inline-flex items-center gap-1`}
-                            title={`Enter ${displayName} panel as admin`}
-                          >
-                            <Eye className="w-3.5 h-3.5" /> Manage
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(b)}
-                            className="press w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 font-bold transition whitespace-nowrap text-xs leading-tight inline-flex items-center justify-center gap-1.5"
-                            title={`Edit ${displayName} details`}
-                          >
-                            <Pencil className="w-3.5 h-3.5" /> Edit Details
-                          </button>
-                          <button type="button" onClick={() => onAssignPackage(b)} className={greenBtn} title={`Add subscription for ${displayName}`}>
-                            Add Subscription
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onAssignDomains(b)}
-                            className={`${greenBtn} inline-flex items-center gap-1`}
-                            title={`Assign domains to ${displayName}`}
-                          >
-                            <Globe className="w-3.5 h-3.5" /> Assign Domains
-                          </button>
-                          {b.id !== currentUserId && (
-                              <button type="button" onClick={() => onToggleStatus(b)} className={greenBtn}>
-                                {suspended ? 'Activate' : 'Deactivate'}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => openDelete(b)}
-                              className={`${greenBtn} inline-flex items-center gap-1`}
-                              title={`Delete ${displayName}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" /> Delete
-                            </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => toggleMenu(b, e.currentTarget)}
+                          className={`${greenBtn} ${openMenu?.id === b.id ? 'ring-4 ring-emerald-500/25' : ''}`}
+                          aria-haspopup="menu"
+                          aria-expanded={openMenu?.id === b.id}
+                          title={`Actions for ${displayName}`}
+                        >
+                          Actions
+                          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openMenu?.id === b.id ? 'rotate-180' : ''}`} />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -803,6 +814,90 @@ export function AdminBusinesses({
           </div>
         </div>
       )}
+
+      {/* Row Actions dropdown (portal, fixed — never clipped by table) */}
+      {openMenu &&
+        (() => {
+          const b = businesses.find((x) => x.id === openMenu.id);
+          if (!b) return null;
+          const displayName = b.businessName || b.name || 'Unnamed Business';
+          const suspended = b.status === 'SUSPENDED';
+          const itemClass =
+            'w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 transition text-left';
+          const run = (fn: () => void) => () => {
+            setOpenMenu(null);
+            fn();
+          };
+          return createPortal(
+            <div
+              ref={menuRef}
+              role="menu"
+              className="fixed z-[90] w-56 overflow-y-auto rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl shadow-slate-900/20 py-1.5 animate-pop"
+              style={{ top: openMenu.top, left: openMenu.left, maxHeight: openMenu.maxHeight }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className={itemClass}
+                title={`Enter ${displayName} panel as admin`}
+                onClick={run(() => {
+                  setEntering(b);
+                  setEnterError(null);
+                })}
+              >
+                <Eye className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> Manage
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={itemClass}
+                title={`Edit ${displayName} details`}
+                onClick={run(() => openEdit(b))}
+              >
+                <Pencil className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> Edit Details
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={itemClass}
+                title={`Add subscription for ${displayName}`}
+                onClick={run(() => onAssignPackage(b))}
+              >
+                <Package className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> Add Subscription
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={itemClass}
+                title={`Assign domains to ${displayName}`}
+                onClick={run(() => onAssignDomains(b))}
+              >
+                <Globe className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> Assign Domains
+              </button>
+              {b.id !== currentUserId && (
+                <button type="button" role="menuitem" className={itemClass} onClick={run(() => onToggleStatus(b))}>
+                  {suspended ? (
+                    <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Ban className="w-4 h-4 shrink-0 text-amber-500" />
+                  )}
+                  {suspended ? 'Activate' : 'Deactivate'}
+                </button>
+              )}
+              <div className="my-1.5 border-t border-slate-100 dark:border-slate-800" />
+              <button
+                type="button"
+                role="menuitem"
+                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition text-left"
+                title={`Delete ${displayName}`}
+                onClick={run(() => openDelete(b))}
+              >
+                <Trash2 className="w-4 h-4 shrink-0" /> Delete
+              </button>
+            </div>,
+            document.body
+          );
+        })()}
 
       {/* ADD BUSINESS MODAL */}
       {showAdd && (
