@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -309,7 +309,7 @@ export function AdminBusinesses({
   const [enterBusy, setEnterBusy] = useState(false);
   const [enterError, setEnterError] = useState<string | null>(null);
 
-  // Row Actions dropdown — fixed-position portal so the table's
+  // Row Actions dropdown â€” fixed-position portal so the table's
   // overflow container can never clip it. Opens downward below the button.
   const [openMenu, setOpenMenu] = useState<{ id: string; top: number; left: number; maxHeight: number } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -590,6 +590,22 @@ export function AdminBusinesses({
         ) : (
           <ArrowUpDown className="w-3 h-3 shrink-0 mt-px opacity-50" />
         )}
+        className={`block text-left uppercase tracking-wide text-[11px] leading-tight font-extrabold transition hover:text-indigo-600 dark:hover:text-indigo-300 ${
+          sortKey === sortKeyName ? 'text-indigo-600 dark:text-indigo-300' : ''
+        }`}
+      >
+        <span>
+          {label}
+          {sortKey === sortKeyName ? (
+            sortDir === 'asc' ? (
+              <ArrowUp className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle" />
+            ) : (
+              <ArrowDown className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle" />
+            )
+          ) : (
+            <ArrowUpDown className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle opacity-50" />
+          )}
+        </span>
       </button>
     </th>
   );
@@ -606,7 +622,7 @@ export function AdminBusinesses({
           <div>
             <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight">All Businesses</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Every business account — self-registered or added by admin. Storage and packages belong to the
+              Every business account â€” self-registered or added by admin. Storage and packages belong to the
               business, shared by its mailboxes and sub-users.
             </p>
           </div>
@@ -617,7 +633,7 @@ export function AdminBusinesses({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search business, contact or domain…"
+              placeholder="Search business, contact or domainâ€¦"
               className="w-full sm:w-64 bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder:font-normal focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition"
             />
           </div>
@@ -653,7 +669,7 @@ export function AdminBusinesses({
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             {search
               ? 'Try a different business name, contact, email or domain.'
-              : 'Businesses that register themselves will appear here — or add the first one now.'}
+              : 'Businesses that register themselves will appear here â€” or add the first one now.'}
           </p>
           {!search && (
             <button
@@ -684,6 +700,7 @@ export function AdminBusinesses({
               <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
                   <SortHeader label="Registered on" sortKeyName="createdAt" />
+                  <SortHeader label="Registered on" sortKeyName="createdAt" className="sticky left-0 z-20 bg-slate-50 dark:bg-[#090d16] shadow-[8px_0_12px_-8px_rgba(15,23,42,0.18)]" />
                   <SortHeader label="Business Name" sortKeyName="businessName" />
                   <SortHeader label="Owner" sortKeyName="name" />
                   <SortHeader label="Email" sortKeyName="email" />
@@ -698,6 +715,11 @@ export function AdminBusinesses({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {sorted.map((b) => {
+                  <th className="py-3 px-3 align-bottom uppercase tracking-wide text-[11px] leading-tight font-extrabold sticky right-0 z-20 bg-slate-50 dark:bg-[#090d16] shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.18)]">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {sorted.map((b, rowIndex) => {
                   const displayName = b.businessName || b.name || 'Unnamed Business';
                   const registered = new Date(b.createdAt);
                   const address = addressOf(b);
@@ -712,6 +734,18 @@ export function AdminBusinesses({
                       className="odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors align-top"
                     >
                       <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                  // Opaque background for sticky first/last cells, matching
+                  // the row zebra + hover so scrolling content passes under.
+                  const stickyBg =
+                    rowIndex % 2 === 0
+                      ? 'bg-white dark:bg-[#0c121e] group-hover:bg-[#f7f9ff] dark:group-hover:bg-[#11172b]'
+                      : 'bg-[#fbfcfe] dark:bg-[#111622] group-hover:bg-[#f7f9ff] dark:group-hover:bg-[#12182c]';
+                  return (
+                    <tr
+                      key={b.id}
+                      className="group odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors align-top"
+                    >
+                      <td className={`py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300 sticky left-0 z-[5] shadow-[8px_0_12px_-8px_rgba(15,23,42,0.18)] ${stickyBg}`}>
                         <div className="font-bold">
                           {registered.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}
                         </div>
@@ -748,24 +782,24 @@ export function AdminBusinesses({
                         {!b.isBusiness && (
                           <span
                             className="inline-block mt-1.5 px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30"
-                            title="Created before business details existed — Edit Details to fill them in"
+                            title="Created before business details existed â€” Edit Details to fill them in"
                           >
                             Details pending
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100 break-words">{b.name || '—'}</td>
+                      <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100 break-words">{b.name || 'â€”'}</td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-all">{b.email}</td>
-                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">{b.ownerPhone || '—'}</td>
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">{b.ownerPhone || 'â€”'}</td>
                       <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
                         {contactNumbers.length ? (
                           contactNumbers.map((n) => <div key={n}>{n}</div>)
                         ) : (
-                          '—'
+                          'â€”'
                         )}
                       </td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
-                        <span className="break-words" title={address || undefined}>{address || '—'}</span>
+                        <span className="break-words" title={address || undefined}>{address || 'â€”'}</span>
                       </td>
                       <td className="py-3 px-3">
                         <span
@@ -789,11 +823,12 @@ export function AdminBusinesses({
                             </div>
                           </div>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-400">â€”</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-words">{b.createdBy || '—'}</td>
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-words">{b.createdBy || 'â€”'}</td>
                       <td className="py-3 px-3">
+                      <td className={`py-3 px-3 sticky right-0 z-[5] shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.18)] ${stickyBg}`}>
                         <button
                           type="button"
                           onClick={(e) => toggleMenu(b, e.currentTarget)}
@@ -815,7 +850,7 @@ export function AdminBusinesses({
         </div>
       )}
 
-      {/* Row Actions dropdown (portal, fixed — never clipped by table) */}
+      {/* Row Actions dropdown (portal, fixed â€” never clipped by table) */}
       {openMenu &&
         (() => {
           const b = businesses.find((x) => x.id === openMenu.id);
@@ -938,7 +973,7 @@ export function AdminBusinesses({
                   >
                     <span className="truncate">
                       {selectedPackage
-                        ? `${selectedPackage.name} · ${formatStorage(selectedPackage.storageGB * 1024 * 1024 * 1024)}`
+                        ? `${selectedPackage.name} آ· ${formatStorage(selectedPackage.storageGB * 1024 * 1024 * 1024)}`
                         : 'No package'}
                     </span>
                     <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${packagePickerOpen ? 'rotate-180' : ''}`} />
@@ -968,12 +1003,12 @@ export function AdminBusinesses({
                           <span className="font-extrabold text-slate-800 dark:text-slate-100">{p.name}</span>
                           <span className="text-slate-400">
                             {' '}
-                            · {formatStorage(p.storageGB * 1024 * 1024 * 1024)} · {p.currency} {Number(p.price).toFixed(2)}
+                            آ· {formatStorage(p.storageGB * 1024 * 1024 * 1024)} آ· {p.currency} {Number(p.price).toFixed(2)}
                           </span>
                         </button>
                       ))}
                       {packages.length === 0 && (
-                        <p className="px-4 py-2.5 text-xs text-slate-400">No active packages yet — create one in Packages.</p>
+                        <p className="px-4 py-2.5 text-xs text-slate-400">No active packages yet â€” create one in Packages.</p>
                       )}
                     </div>
                   )}
@@ -1013,7 +1048,7 @@ export function AdminBusinesses({
                         <input
                           value={domainSearch}
                           onChange={(e) => setDomainSearch(e.target.value)}
-                          placeholder="Search domains…"
+                          placeholder="Search domainsâ€¦"
                           className="w-full bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
                         />
                       </div>
@@ -1059,13 +1094,13 @@ export function AdminBusinesses({
                                 </span>
                                 <span className="block text-[11px] text-slate-400">
                                   {d.status.replace('_', ' ')}
-                                  {d.mailboxCount != null ? ` · ${d.mailboxCount} mailboxes` : ''}
+                                  {d.mailboxCount != null ? ` آ· ${d.mailboxCount} mailboxes` : ''}
                                   {owners.length ? (
                                     <span className="text-amber-600 dark:text-amber-400 font-semibold">
-                                      {' '}· already assigned to {owners.join(', ')} — assigning here shares it with this business too
+                                      {' '}آ· already assigned to {owners.join(', ')} â€” assigning here shares it with this business too
                                     </span>
                                   ) : (
-                                    ' · not assigned yet'
+                                    ' آ· not assigned yet'
                                   )}
                                 </span>
                               </span>
@@ -1086,7 +1121,7 @@ export function AdminBusinesses({
                   </div>
                 )}
                 <p className="text-[11px] text-slate-400 mt-1.5">
-                  Tick the domains this business will use — their Hostinger mailboxes will appear in the
+                  Tick the domains this business will use â€” their Hostinger mailboxes will appear in the
                   business panel.
                   {selectedPackage && (selectedPackage.maxDomains || 0) > 0
                     ? ` Package "${selectedPackage.name}" allows ${selectedPackage.maxDomains} domain(s).`
@@ -1096,7 +1131,7 @@ export function AdminBusinesses({
                   (selectedPackage.maxDomains || 0) > 0 &&
                   selectedDomains.size > (selectedPackage.maxDomains || 0) && (
                     <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
-                      Too many domains for this package — remove {selectedDomains.size - (selectedPackage.maxDomains || 0)}{' '}
+                      Too many domains for this package â€” remove {selectedDomains.size - (selectedPackage.maxDomains || 0)}{' '}
                       or choose another package.
                     </p>
                   )}
@@ -1110,7 +1145,7 @@ export function AdminBusinesses({
                 />
                 <p className="text-[11px] text-slate-400 mt-1.5">
                   {selectedPackage
-                    ? `Package selected — the package storage (${formatStorage(selectedPackage.storageGB * 1024 * 1024 * 1024)}) will be used instead.`
+                    ? `Package selected â€” the package storage (${formatStorage(selectedPackage.storageGB * 1024 * 1024 * 1024)}) will be used instead.`
                     : 'Total storage pool for this business, shared by all its mailboxes and sub-users.'}
                 </p>
               </div>
@@ -1152,7 +1187,7 @@ export function AdminBusinesses({
                 <div>
                   <h3 className="font-extrabold text-slate-900 dark:text-white text-base">Edit Business Details</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Login email: {editing.email} — email changes go through the business&apos;s profile OTP flow.
+                    Login email: {editing.email} â€” email changes go through the business&apos;s profile OTP flow.
                   </p>
                 </div>
               </div>
@@ -1166,7 +1201,7 @@ export function AdminBusinesses({
               </button>
             </div>
 
-            {/* Compact summary — domains/mailboxes/storage/sub-users live
+            {/* Compact summary â€” domains/mailboxes/storage/sub-users live
                 here now that the table matches the reference columns. */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-4 space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
@@ -1309,7 +1344,7 @@ export function AdminBusinesses({
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   You will go into this business&apos;s panel as {entering.name || 'the owner'} ({entering.email})
-                  and can do everything there — domains, mailboxes, users, packages. A banner will stay on top
+                  and can do everything there â€” domains, mailboxes, users, packages. A banner will stay on top
                   with a <span className="font-bold">Back to Admin</span> button. The session lasts 2 hours and
                   is recorded in the audit log.
                 </p>
@@ -1318,7 +1353,7 @@ export function AdminBusinesses({
                 </p>
                 {(entering.status || '').toUpperCase() === 'SUSPENDED' && (
                   <p className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3 py-2 mt-2">
-                    This business is currently deactivated — you can still enter to fix things, but the owner
+                    This business is currently deactivated â€” you can still enter to fix things, but the owner
                     cannot sign in until you Activate it.
                   </p>
                 )}
