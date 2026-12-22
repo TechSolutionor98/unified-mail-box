@@ -14,7 +14,8 @@ import {
   ChevronRight,
   X,
   Users,
-  UserRound
+  UserRound,
+  Package as PackageIcon
 } from 'lucide-react';
 
 interface DashboardSidebarProps {
@@ -174,6 +175,17 @@ export function DashboardSidebar({
             <span className="flex items-center gap-2.5">
               <Users className="w-4 h-4 shrink-0" />
               <span>User Management</span>
+            </span>
+          </Link>
+
+          <Link
+            href="/packages"
+            onClick={onCloseMobile}
+            className={navItemClass(isActive('/packages'))}
+          >
+            <span className="flex items-center gap-2.5">
+              <PackageIcon className="w-4 h-4 shrink-0" />
+              <span>Packages</span>
             </span>
           </Link>
 

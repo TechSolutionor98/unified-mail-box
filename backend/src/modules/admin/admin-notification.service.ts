@@ -36,10 +36,12 @@ export interface AdminProvidedDomainDns {
 
 export interface AdminNotificationItem {
   id: string;
-  type: 'NEW_DOMAIN_REQUEST';
+  type: 'NEW_DOMAIN_REQUEST' | 'PACKAGE_REQUEST';
   title: string;
   message: string;
-  domain: string;
+  domain: string | null;
+  packageId?: string | null;
+  packageName?: string | null;
   requestedEmail: string | null;
   userId: string;
   userEmail: string;
@@ -521,6 +523,99 @@ export class AdminNotificationService {
       userEmail,
       userName,
       requestId: params.requestId,
+      isRead: false,
+      emailSent: emailResult.sent,
+      emailRecipients: emailResult.recipients,
+      emailError: emailResult.error,
+      createdAt: new Date().toISOString()
+    };
+
+    const existing = await this.readNotifications();
+    await this.writeNotifications([item, ...existing]);
+
+    return item;
+  }
+
+  /**
+   * Saves an in-app Admin notification and sends an email alert when a
+   * business requests a package from the user Packages page. The admin
+   * activates it from All Businesses after collecting payment manually.
+   */
+  public static async notifyPackageRequest(params: {
+    userId: string;
+    businessName?: string | null;
+    packageId: string;
+    packageName: string;
+    priceLabel: string;
+  }): Promise<AdminNotificationItem> {
+    const user = await prisma.user.findUnique({
+      where: { id: params.userId },
+      select: { name: true, email: true }
+    });
+    const userEmail = user?.email || 'Unknown user';
+    const userName = user?.name || null;
+    const displayBusiness = params.businessName
+      ? `${params.businessName} (${userEmail})`
+      : userName
+        ? `${userName} (${userEmail})`
+        : userEmail;
+    const title = `Package Request: ${params.packageName}`;
+    const message = `${displayBusiness} requested the "${params.packageName}" package (${params.priceLabel}).`;
+    const adminPortalUrl = `${env.CLIENT_URL.replace(/\/$/, '')}/admin?tab=businesses`;
+
+    const emailResult = await this.sendEmailAlert({
+      subject: `[Package Request] ${params.packageName} — requested by ${userEmail}`,
+      text: [
+        `New Package Request Received`,
+        ``,
+        `Business: ${displayBusiness}`,
+        `Package: ${params.packageName}`,
+        `Price: ${params.priceLabel}`,
+        ``,
+        `Next Step:`,
+        `Collect payment manually, then assign "${params.packageName}" to this business from All Businesses: ${adminPortalUrl}`
+      ].join('\n'),
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+          <div style="background: linear-gradient(135deg, #4f46e5, #7c3aed); padding: 20px 24px; color: #ffffff;">
+            <p style="margin: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85;">Unified Mail Admin Alert</p>
+            <h2 style="margin: 6px 0 0; font-size: 20px; font-weight: 700;">Package Request: ${escHtml(params.packageName)}</h2>
+          </div>
+          <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+            <p style="margin-top: 0;">A business requested a package from their Packages page. There is no online payment — collect payment manually, then assign the package.</p>
+            <table style="width: 100%; border-collapse: collapse; margin: 16px 0; background: #f8fafc; border-radius: 12px; overflow: hidden;">
+              <tr>
+                <td style="padding: 10px 14px; font-weight: 600; color: #64748b; width: 150px; border-bottom: 1px solid #e2e8f0;">Business</td>
+                <td style="padding: 10px 14px; font-weight: 700; border-bottom: 1px solid #e2e8f0;">${escHtml(displayBusiness)}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 14px; font-weight: 600; color: #64748b; border-bottom: 1px solid #e2e8f0;">Package</td>
+                <td style="padding: 10px 14px; font-weight: 700; color: #4f46e5; border-bottom: 1px solid #e2e8f0;">${escHtml(params.packageName)}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 14px; font-weight: 600; color: #64748b;">Price</td>
+                <td style="padding: 10px 14px; font-weight: 700;">${escHtml(params.priceLabel)}</td>
+              </tr>
+            </table>
+            <a href="${escHtml(adminPortalUrl)}" style="display: inline-block; padding: 12px 20px; background: #4f46e5; color: #ffffff; text-decoration: none; font-weight: 700; border-radius: 10px; font-size: 13px;">Open All Businesses &rarr;</a>
+          </div>
+        </div>
+      `
+    });
+
+    const item: AdminNotificationItem = {
+      id: crypto.randomUUID(),
+      type: 'PACKAGE_REQUEST',
+      title,
+      message,
+      domain: null,
+      packageId: params.packageId,
+      packageName: params.packageName,
+      requestedEmail: null,
+      userId: params.userId,
+      userEmail,
+      userName,
+      requestId: params.packageId,
       isRead: false,
       emailSent: emailResult.sent,
       emailRecipients: emailResult.recipients,
