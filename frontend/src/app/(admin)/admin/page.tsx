@@ -590,19 +590,6 @@ export default function AdminPage() {
                   <span>Hostinger Integration</span>
                 </span>
               </button>
-              <button
-                type="button"
-                onClick={() => { setActiveTab('system'); setSidebarOpen(false); }}
-                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'system'
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
-                  }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Shield className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'system' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
-                  <span>Super Admin Settings</span>
-                </span>
-              </button>
             </div>
           </div>
 
@@ -614,7 +601,8 @@ export default function AdminPage() {
                 { tab: 'subscriptions', label: 'Package Subscription', Icon: ReceiptText },
                 { tab: 'packages', label: 'Packages', Icon: PackageIcon },
                 { tab: 'coupons', label: 'Coupons', Icon: TicketPercent },
-                { tab: 'communicator', label: 'Communicator', Icon: Megaphone }
+                { tab: 'communicator', label: 'Communicator', Icon: Megaphone },
+                { tab: 'system', label: 'Super Admin Settings', Icon: Shield }
               ] as const).map(({ tab, label, Icon }) => (
                 <button
                   key={tab}
@@ -806,7 +794,8 @@ export default function AdminPage() {
                   { tab: 'packages', label: 'Packages', Icon: PackageIcon },
                   { tab: 'coupons', label: 'Coupons', Icon: TicketPercent },
                   { tab: 'system', label: 'Super Admin Settings', Icon: Shield },
-                  { tab: 'communicator', label: 'Communicator', Icon: Megaphone }
+                  { tab: 'communicator', label: 'Communicator', Icon: Megaphone },
+                { tab: 'system', label: 'Super Admin Settings', Icon: Shield }
                 ] as const
               ).map(({ tab, label, Icon }) => (
                 <button
