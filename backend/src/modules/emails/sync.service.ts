@@ -1,5 +1,8 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as crypto from 'crypto';
 import { prisma, EmailDirection, EmailStatus, FolderType } from '../../db';
 import { defaultVault } from '../../crypto/vault';
 import { sanitizeString, safeSnippet } from '../../utils/sanitize';
@@ -7,6 +10,7 @@ import { StorageService } from './storage.service';
 
 type SyncResult = {
   synced: number;
+  attachmentsSaved: number;
   skipped: number;
   skippedDueToQuota: number;
   quotaExceeded: boolean;
@@ -73,7 +77,7 @@ export class SyncService {
     if ((account as any).receiveSuspended) {
       // Receiving suspended by administrator: do not pull new mail in.
       // Mail keeps arriving at Hostinger and syncs when set back to Allow.
-      return { synced: 0, skipped: 0, skippedDueToQuota: 0, quotaExceeded: false, foldersChecked: [] };
+      return { synced: 0, attachmentsSaved: 0, skipped: 0, skippedDueToQuota: 0, quotaExceeded: false, foldersChecked: [] };
     }
 
     if (!account.encryptedCredentials) {
@@ -98,6 +102,7 @@ export class SyncService {
     });
 
     let synced = 0;
+    let attachmentsSaved = 0;
     let skipped = 0;
     let skippedDueToQuota = 0;
     let quotaExceeded = false;
@@ -122,6 +127,7 @@ export class SyncService {
       });
       return {
         synced: 0,
+        attachmentsSaved: 0,
         skipped: 0,
         skippedDueToQuota: 1,
         quotaExceeded: true,
@@ -136,6 +142,7 @@ export class SyncService {
       const inboxLimit = syncAll ? 0 : limitMessages;
       const inboxResult = await this.syncMailbox(client, account.id, 'INBOX', FolderType.INBOX, EmailDirection.INBOUND, inboxLimit, quotaState);
       synced += inboxResult.synced;
+      attachmentsSaved += inboxResult.attachmentsSaved;
       skipped += inboxResult.skipped;
       foldersChecked.push('INBOX');
 
@@ -153,6 +160,7 @@ export class SyncService {
           const sentLimit = syncAll ? 0 : Math.max(50, Math.floor(limitMessages / 2));
           const sentResult = await this.syncMailbox(client, account.id, sentBox.path, FolderType.SENT, EmailDirection.OUTBOUND, sentLimit, quotaState);
           synced += sentResult.synced;
+          attachmentsSaved += sentResult.attachmentsSaved;
           skipped += sentResult.skipped;
           foldersChecked.push(sentBox.name);
         }
@@ -210,7 +218,7 @@ export class SyncService {
           .catch(() => {});
       }
 
-      return { synced, skipped, skippedDueToQuota, quotaExceeded, foldersChecked };
+      return { synced, attachmentsSaved, skipped, skippedDueToQuota, quotaExceeded, foldersChecked };
     } catch (err: any) {
       await prisma.emailAccount.update({
         where: { id: account.id },
@@ -246,20 +254,21 @@ export class SyncService {
       quotaExceeded: boolean;
       skippedDueToQuota: number;
     }
-  ): Promise<{ synced: number; skipped: number }> {
+  ): Promise<{ synced: number; skipped: number; attachmentsSaved: number }> {
     let synced = 0;
     let skipped = 0;
+    let attachmentsSaved = 0;
 
     if (quotaState.runningUsedBytes >= quotaState.totalQuotaBytes) {
       quotaState.quotaExceeded = true;
-      return { synced: 0, skipped: 0 };
+      return { synced: 0, skipped: 0, attachmentsSaved: 0 };
     }
 
     const lock = await client.getMailboxLock(mailboxPath);
     try {
       const status = client.mailbox;
       if (!status || status.exists === 0) {
-        return { synced: 0, skipped: 0 };
+        return { synced: 0, skipped: 0, attachmentsSaved: 0 };
       }
 
       const totalMessages = status.exists;
@@ -271,29 +280,35 @@ export class SyncService {
       // Envelope-first pass: list Message-IDs without downloading bodies,
       // so a login auto-sync only fetches mail that is not stored yet
       // instead of re-downloading the whole recent window every time.
-      const candidates: Array<{ uid: number; messageId: string | null }> = [];
-      for await (const message of client.fetch(sequence, { envelope: true, uid: true })) {
+      const candidates: Array<{ uid: number; messageId: string | null; hasAttachments: boolean }> = [];
+      for await (const message of client.fetch(sequence, { envelope: true, uid: true, bodyStructure: true })) {
         if (!message.uid) continue;
         const rawId = message.envelope?.messageId
           ? sanitizeString(message.envelope.messageId).substring(0, 450)
           : null;
-        candidates.push({ uid: message.uid, messageId: rawId });
+        candidates.push({ uid: message.uid, messageId: rawId, hasAttachments: SyncService.bodyStructureHasAttachments((message as any).bodyStructure) });
       }
       if (candidates.length === 0) {
-        return { synced: 0, skipped: 0 };
+        return { synced: 0, skipped: 0, attachmentsSaved: 0 };
       }
 
       const knownIds = candidates.map((c) => c.messageId).filter((id): id is string => Boolean(id));
       const existingRows = knownIds.length > 0
         ? await prisma.email.findMany({
             where: { accountId, messageId: { in: knownIds } },
-            select: { messageId: true }
+            select: { id: true, messageId: true, _count: { select: { attachments: true } } }
           })
         : [];
       const existingIds = new Set(existingRows.map((row) => row.messageId));
+      const existingByMessageId = new Map(existingRows.map((row) => [row.messageId, row]));
+      // Fetch genuinely new mail, plus already-stored mail that has
+      // attachment parts on the server but no Attachment rows yet (synced
+      // before attachment saving existed) so a re-sync backfills them.
       const newUids = candidates
         .filter((c) => {
           if (c.messageId && existingIds.has(c.messageId)) {
+            const row = existingByMessageId.get(c.messageId);
+            if (c.hasAttachments && row && row._count.attachments === 0) return true;
             skipped++;
             return false;
           }
@@ -301,7 +316,7 @@ export class SyncService {
         })
         .map((c) => c.uid);
       if (newUids.length === 0) {
-        return { synced, skipped };
+        return { synced, skipped, attachmentsSaved };
       }
 
       // Fetch new bodies in UID batches (full sync can be thousands).
@@ -315,22 +330,17 @@ export class SyncService {
             const rawMessageId = parsed.messageId || `<${message.uid || Date.now()}@synced.local>`;
             const messageId = sanitizeString(rawMessageId).substring(0, 450);
 
-            // Envelope had no Message-ID (or it differed): dedupe again on
-            // the parsed ID before inserting.
-            if (existingIds.has(messageId)) {
-              skipped++;
-              continue;
-            }
             const existing = await prisma.email.findFirst({
-              where: {
-                accountId,
-                messageId
-              }
+              where: { accountId, messageId },
+              select: { id: true }
             });
 
             if (existing) {
+              // Already stored: only backfill any missing attachments.
               existingIds.add(messageId);
-              skipped++;
+              const saved = await SyncService.saveAttachments(existing.id, parsed.attachments || []);
+              attachmentsSaved += saved;
+              if (saved === 0) skipped++;
               continue;
             }
 
@@ -364,7 +374,7 @@ export class SyncService {
             const isStarred = message.flags ? message.flags.has('\\Flagged') : false;
             const receivedDate = parsed.date || new Date();
 
-            await prisma.email.create({
+            const createdEmail = await prisma.email.create({
               data: {
                 accountId,
                 messageId,
@@ -386,6 +396,10 @@ export class SyncService {
               }
             });
 
+            // Attachment bytes are already inside msgSizeBytes (raw source
+            // length), so quota accounting above covers the saved files.
+            attachmentsSaved += await SyncService.saveAttachments(createdEmail.id, parsed.attachments || []);
+
             existingIds.add(messageId);
             quotaState.runningUsedBytes += BigInt(msgSizeBytes);
             synced++;
@@ -398,6 +412,81 @@ export class SyncService {
       lock.release();
     }
 
-    return { synced, skipped };
+    return { synced, skipped, attachmentsSaved };
+  }
+
+  /** True when an IMAP body structure contains attachment parts. */
+  private static bodyStructureHasAttachments(node: any): boolean {
+    if (!node || typeof node !== 'object') return false;
+    const disposition = String(node.disposition || '').toLowerCase();
+    const filename = node.dispositionParameters?.filename || node.parameters?.name;
+    if (disposition === 'attachment' || filename) return true;
+    const children = node.childNodes || node.children || [];
+    return Array.isArray(children) && children.some((child: any) => SyncService.bodyStructureHasAttachments(child));
+  }
+
+  private static safeAttachmentFilename(raw: string | undefined, index: number): string {
+    const base = path.basename(String(raw || '').split('\\').join('/'));
+    const cleaned = base.replace(/[^A-Za-z0-9._ \-()[\]]/g, '_').replace(/^\.+/, '').trim();
+    return (cleaned || `attachment-${index + 1}`).substring(0, 180);
+  }
+
+  /**
+   * Save parsed attachments to backend/uploads/attachments/<emailId>/
+   * and create Attachment rows. Dedupes by filename+size so re-syncs and
+   * backfills never duplicate. Files over 25MB are skipped with a log.
+   * Returns how many were newly saved.
+   */
+  private static async saveAttachments(emailId: string, attachments: any[]): Promise<number> {
+    if (!attachments || attachments.length === 0) return 0;
+    const MAX_BYTES = 25 * 1024 * 1024;
+    const existing = await prisma.attachment.findMany({
+      where: { emailId },
+      select: { filename: true, sizeBytes: true }
+    });
+    const seen = new Set(existing.map((a) => `${a.filename}:${a.sizeBytes}`));
+    const dir = path.resolve(__dirname, '../../../uploads/attachments', emailId);
+    let saved = 0;
+
+    for (let i = 0; i < attachments.length; i++) {
+      const att = attachments[i];
+      const content: Buffer | undefined = att?.content;
+      if (!content || !Buffer.isBuffer(content)) continue;
+      if (content.length > MAX_BYTES) {
+        console.warn(`[SyncService] Skipping attachment over 25MB on email ${emailId}: ${att.filename || '(unnamed)'} (${content.length} bytes)`);
+        continue;
+      }
+      const filename = SyncService.safeAttachmentFilename(att.filename, i);
+      const key = `${filename}:${content.length}`;
+      if (seen.has(key)) continue;
+      try {
+        await fs.promises.mkdir(dir, { recursive: true });
+        // Avoid clobbering a different file that sanitized to the same name.
+        let diskName = filename;
+        let suffix = 1;
+        while (fs.existsSync(path.join(dir, diskName))) {
+          const ext = path.extname(filename);
+          diskName = `${filename.slice(0, filename.length - ext.length)}-${suffix}${ext}`;
+          suffix++;
+        }
+        await fs.promises.writeFile(path.join(dir, diskName), content);
+        await prisma.attachment.create({
+          data: {
+            emailId,
+            filename,
+            contentType: String(att.contentType || 'application/octet-stream').substring(0, 255),
+            sizeBytes: content.length,
+            contentId: att.contentId || att.cid || null,
+            storagePath: `uploads/attachments/${emailId}/${diskName}`,
+            checksum: crypto.createHash('sha256').update(content).digest('hex')
+          }
+        });
+        seen.add(key);
+        saved++;
+      } catch (err: any) {
+        console.warn(`[SyncService] Could not save attachment ${filename} on email ${emailId}:`, err?.message || err);
+      }
+    }
+    return saved;
   }
 }

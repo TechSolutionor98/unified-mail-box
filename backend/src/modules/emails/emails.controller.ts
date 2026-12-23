@@ -5,6 +5,7 @@ import { EmailsService } from './emails.service';
 import { SyncService } from './sync.service';
 import { FolderType } from '../../db';
 import { z } from 'zod';
+import * as fs from 'fs';
 
 export class EmailsController {
   public static async send(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -147,6 +148,28 @@ export class EmailsController {
           : `Sync completed: ${syncResult.synced} new emails saved (${syncResult.skipped} already in DB).`,
         data: syncResult
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async downloadAttachment(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const found = await EmailsService.getAttachmentForDownload(
+        req.user!.id,
+        req.params.attachmentId,
+        (req.user as any)?.mailboxId
+      );
+      if (!found) {
+        res.status(404).json({ success: false, error: 'Attachment not found' });
+        return;
+      }
+      const { attachment, absolutePath } = found;
+      const safeName = attachment.filename.replace(/["\r\n]/g, '_');
+      res.setHeader('Content-Type', attachment.contentType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(attachment.filename)}`);
+      res.setHeader('Content-Length', String(attachment.sizeBytes));
+      fs.createReadStream(absolutePath).pipe(res);
     } catch (error) {
       next(error);
     }

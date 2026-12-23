@@ -31,7 +31,11 @@ import {
   Save,
   Archive,
   MoreVertical,
-  KeyRound
+  KeyRound,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Download
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { sanitizeHtml } from '@/lib/sanitize-html';
@@ -54,6 +58,14 @@ interface ConnectedAccount {
   receiveSuspended?: boolean;
 }
 
+interface AttachmentItem {
+  id: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  contentId?: string | null;
+}
+
 interface EmailItem {
   id: string;
   messageId: string;
@@ -71,7 +83,8 @@ interface EmailItem {
   isStarred: boolean;
   receivedAt: string;
   sentAt?: string | null;
-  attachments?: any[];
+  attachments?: AttachmentItem[];
+  bcc?: string[] | string | null;
   _count?: { attachments: number };
 }
 
@@ -92,6 +105,8 @@ export default function DedicatedWebmailPage() {
   const [selectedEmail, setSelectedEmail] = useState<EmailItem | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [loadingEmails, setLoadingEmails] = useState(false);
   const [syncing, setSyncing] = useState(false);
   // Quiet inline notice when a background (login/periodic) sync fails.
@@ -197,6 +212,7 @@ export default function DedicatedWebmailPage() {
   // Folder listings contain previews. Load the complete selected message separately.
   useEffect(() => {
     const id = selectedEmail?.id;
+    setShowDetails(false);
     if (!id) return;
     let cancelled = false;
     api.get(`/emails/${id}`).then((res) => {
@@ -484,6 +500,42 @@ export default function DedicatedWebmailPage() {
     const bracketed = from.match(/<([^>]+)>/);
     if (bracketed) return bracketed[1].trim();
     return from.trim();
+  };
+
+  const formatBytes = (bytes: number) => {
+    if (!bytes) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const downloadAttachment = async (att: AttachmentItem) => {
+    setDownloadingId(att.id);
+    try {
+      const res = await api.get(`/emails/attachments/${att.id}/download`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = att.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setNotification({ type: 'error', message: 'Could not download this attachment.' });
+      setTimeout(() => setNotification(null), 4000);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  // Prev/next within the currently loaded list (Hostinger 1/50 style).
+  const selectedIndex = selectedEmail ? emails.findIndex(e => e.id === selectedEmail.id) : -1;
+  const openNeighbour = (delta: number) => {
+    const next = emails[selectedIndex + delta];
+    if (!next) return;
+    setSelectedEmail(next);
+    setShowMoreMenu(false);
   };
 
   const handleReply = (email: EmailItem) => {
@@ -1004,6 +1056,9 @@ export default function DedicatedWebmailPage() {
                     <span className={`flex-1 min-w-0 truncate text-xs ${!email.isRead ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-400'}`}>
                       {email.subject || '(No Subject)'}
                     </span>
+                    {(email._count?.attachments || 0) > 0 && (
+                      <Paperclip className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-label={`${email._count?.attachments} attachment(s)`} />
+                    )}
                     <span className="text-[11px] text-slate-400 shrink-0">
                       {formatListDate(email.receivedAt)}
                     </span>
@@ -1072,6 +1127,27 @@ export default function DedicatedWebmailPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {selectedIndex >= 0 && emails.length > 1 && (
+                    <div className="flex items-center gap-0.5 mr-1">
+                      <button
+                        onClick={() => openNeighbour(-1)}
+                        disabled={selectedIndex === 0}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-200 dark:hover:bg-slate-800 transition disabled:opacity-30 disabled:pointer-events-none"
+                        title="Previous message"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="text-[11px] font-bold text-slate-400 tabular-nums">{selectedIndex + 1}/{emails.length}</span>
+                      <button
+                        onClick={() => openNeighbour(1)}
+                        disabled={selectedIndex >= emails.length - 1}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-200 dark:hover:bg-slate-800 transition disabled:opacity-30 disabled:pointer-events-none"
+                        title="Next message"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                   {selectedEmail.folder === 'DRAFTS' ? (
                     <button
                       onClick={() => handleEditDraft(selectedEmail)}
@@ -1105,12 +1181,34 @@ export default function DedicatedWebmailPage() {
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0e1524]">
                   <div className="rounded-t-2xl px-4 sm:px-5 py-3.5 flex items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800/80">
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        From: <span className="font-mono font-normal text-indigo-600 dark:text-indigo-400">{selectedEmail.from}</span>
+                      <p className="text-sm text-slate-900 dark:text-white truncate">
+                        <span className="font-extrabold">{formatSender(selectedEmail.from)}</span>{' '}
+                        <span className="text-xs text-slate-500 dark:text-slate-400">&lt;{extractEmail(selectedEmail.from)}&gt;</span>
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        To: {Array.isArray(selectedEmail.to) ? selectedEmail.to.join(', ') : selectedEmail.to || activeAccount?.email}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowDetails(v => !v)}
+                        className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-indigo-500 transition"
+                        title={showDetails ? 'Hide details' : 'Show details'}
+                      >
+                        {(() => {
+                          const toList = Array.isArray(selectedEmail.to) ? selectedEmail.to : selectedEmail.to ? [selectedEmail.to] : [];
+                          const mine = activeAccount?.email && toList.some(t => t.toLowerCase().includes(activeAccount.email.toLowerCase()));
+                          return mine || toList.length === 0 ? 'to me' : `to ${toList.join(', ')}`;
+                        })()}
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDetails ? 'rotate-180' : ''}`} />
+                      </button>
+                      {showDetails && (
+                        <div className="mt-2 space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          <p><span className="font-bold text-slate-700 dark:text-slate-300">From:</span> {selectedEmail.from}</p>
+                          <p><span className="font-bold text-slate-700 dark:text-slate-300">To:</span> {Array.isArray(selectedEmail.to) ? selectedEmail.to.join(', ') : selectedEmail.to || activeAccount?.email}</p>
+                          {selectedEmail.cc && (Array.isArray(selectedEmail.cc) ? selectedEmail.cc.length > 0 : true) && (
+                            <p><span className="font-bold text-slate-700 dark:text-slate-300">Cc:</span> {Array.isArray(selectedEmail.cc) ? selectedEmail.cc.join(', ') : selectedEmail.cc}</p>
+                          )}
+                          <p><span className="font-bold text-slate-700 dark:text-slate-300">Date:</span> {new Date(selectedEmail.receivedAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
+                          <p><span className="font-bold text-slate-700 dark:text-slate-300">Subject:</span> {selectedEmail.subject || '(No Subject)'}</p>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
@@ -1130,6 +1228,13 @@ export default function DedicatedWebmailPage() {
                         title="Reply"
                       >
                         <Reply className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleForward(selectedEmail)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                        title="Forward"
+                      >
+                        <Forward className="w-4 h-4" />
                       </button>
                       <div className="relative">
                         <button
@@ -1191,6 +1296,35 @@ export default function DedicatedWebmailPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Attachments */}
+                  {(selectedEmail.attachments?.length || 0) > 0 && (
+                    <div className="px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap gap-2">
+                      {selectedEmail.attachments!.map(att => (
+                        <div
+                          key={att.id}
+                          className="inline-flex items-center gap-2 max-w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 pl-3 pr-1.5 py-1.5"
+                        >
+                          <Paperclip className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="min-w-0">
+                            <span className="block max-w-[220px] truncate text-xs font-bold text-slate-700 dark:text-slate-200" title={att.filename}>{att.filename}</span>
+                            <span className="block text-[10px] text-slate-400">{formatBytes(att.sizeBytes)}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => downloadAttachment(att)}
+                            disabled={downloadingId === att.id}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition disabled:opacity-50"
+                            title={`Download ${att.filename}`}
+                          >
+                            {downloadingId === att.id
+                              ? <RefreshCw className="w-4 h-4 animate-spin" />
+                              : <Download className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Message Content */}
                   <div className="rounded-b-2xl px-4 sm:px-5 py-5 prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed font-sans">

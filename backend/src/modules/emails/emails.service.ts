@@ -1,4 +1,6 @@
 import dns from 'dns';
+import * as fs from 'fs';
+import * as path from 'path';
 import { prisma, FolderType, EmailDirection, EmailStatus } from '../../db';
 import { StorageService } from './storage.service';
 import { sanitizeString, safeSnippet, sanitizeStringArray } from '../../utils/sanitize';
@@ -438,5 +440,35 @@ export class EmailsService {
       where: { id: emailId },
       data: { isRead: !email.isRead }
     });
+  }
+
+  /**
+   * Resolve an attachment for download. Access mirrors getEmail: the
+   * mailbox must belong to the signed-in user; a mailbox-scope session
+   * (webmail login) is additionally pinned to its own mailbox.
+   * Returns null when the row or the file on disk is missing.
+   */
+  public static async getAttachmentForDownload(userId: string, attachmentId: string, mailboxId?: string) {
+    const attachment = await prisma.attachment.findFirst({
+      where: {
+        id: attachmentId,
+        email: {
+          account: { userId },
+          ...(mailboxId ? { accountId: mailboxId } : {})
+        }
+      }
+    });
+    if (!attachment) return null;
+
+    const uploadsRoot = path.resolve(__dirname, '../../../uploads');
+    const absolute = path.resolve(__dirname, '../../../', attachment.storagePath);
+    if (!absolute.startsWith(uploadsRoot + path.sep)) return null;
+    try {
+      const stat = await fs.promises.stat(absolute);
+      if (!stat.isFile()) return null;
+    } catch {
+      return null;
+    }
+    return { attachment, absolutePath: absolute };
   }
 }

@@ -39,6 +39,15 @@ export async function authorizeMailboxSession(req: Request, userId: string, mail
       if (requestedAccount !== mailboxId) denied('This session can only access its authenticated mailbox');
       return;
     }
+    const attachmentRoute = route.match(/^[/]attachments[/]([^/]+)[/]download$/);
+    if (attachmentRoute && req.method === 'GET') {
+      const attachment = await prisma.attachment.findFirst({
+        where: { id: attachmentRoute[1], email: { accountId: mailboxId, account: { userId } } },
+        select: { id: true }
+      });
+      if (!attachment) denied('Attachment not found', 404);
+      return;
+    }
     const messageRoute = route.match(/^[/]([^/]+)(?:[/](?:folder|star|read))?$/);
     if (messageRoute && ['GET', 'PATCH', 'DELETE'].includes(req.method)) {
       const message = await prisma.email.findFirst({

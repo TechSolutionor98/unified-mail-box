@@ -31,3 +31,6 @@ test-results/
 
 # Data-export backups (contain business data)
 backend/backups/
+
+# Saved mail attachments
+backend/uploads/
