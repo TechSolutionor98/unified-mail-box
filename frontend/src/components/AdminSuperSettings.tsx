@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Settings,
-  AppWindow,
   Mail,
   CreditCard,
   DatabaseBackup,
@@ -23,7 +22,6 @@ type Values = Record<string, any>;
 
 const MENU = [
   { id: 'overview', label: 'Super Admin Settings', Icon: Settings },
-  { id: 'application', label: 'Application Settings', Icon: AppWindow },
   { id: 'emailSmtp', label: 'Email/SMTP Settings', Icon: Mail },
   { id: 'paymentGateways', label: 'Payment Gateways', Icon: CreditCard },
   { id: 'backup', label: 'Backup', Icon: DatabaseBackup },
@@ -229,110 +227,6 @@ export function AdminSuperSettings({
             </div>
           ) : (
             <>
-              {section === 'application' && (
-                <div className="space-y-4">
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <Field label="Business Name:">
-                      <input {...textProps('businessName', 'Business Name')} />
-                    </Field>
-                    <Field label="Email:">
-                      <input {...textProps('email', 'superadmin@example.com')} />
-                    </Field>
-                    <Field label="Currency:">
-                      <select
-                        value={v.defaultCurrency || 'AED'}
-                        onChange={(e) => set('defaultCurrency', e.target.value)}
-                        className={inputCls}
-                      >
-                        {['AED', 'USD', 'PKR', 'GBP', 'EUR', 'SAR', 'INR', 'CAD', 'AUD', 'JPY'].map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Landmark:">
-                      <input {...textProps('landmark', 'Landmark')} />
-                    </Field>
-                    <Field label="Zip Code:">
-                      <input {...textProps('zipCode', 'Zip')} />
-                    </Field>
-                    <Field label="State:">
-                      <input {...textProps('state', 'State')} />
-                    </Field>
-                    <Field label="City:">
-                      <input {...textProps('city', 'City')} />
-                    </Field>
-                    <Field label="Country:">
-                      <input {...textProps('country', 'Country')} />
-                    </Field>
-                    <Field label="Min days for subscription expiry alert:">
-                      <input
-                        type="number"
-                        min={0}
-                        value={v.minSubscriptionExpiryAlertDays ?? 5}
-                        onChange={(e) => set('minSubscriptionExpiryAlertDays', Number(e.target.value))}
-                        className={inputCls}
-                      />
-                    </Field>
-                  </div>
-                  <Toggle
-                    label="Enable business based username"
-                    hint="If enabled business ID will be suffixed to username. This will only be applied to newly created users & not existing users."
-                    checked={Boolean(v.businessBasedUsername)}
-                    onChange={(val) => set('businessBasedUsername', val)}
-                  />
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
-                    <Field label="App Name:">
-                      <input {...textProps('appName', 'App Name')} />
-                    </Field>
-                    <Field label="App Title:">
-                      <input {...textProps('appTitle', 'App Title')} />
-                    </Field>
-                    <Field label="App Default Language:">
-                      <select
-                        value={v.defaultLanguage || 'English'}
-                        onChange={(e) => set('defaultLanguage', e.target.value)}
-                        className={inputCls}
-                      >
-                        {['English', 'Urdu', 'Arabic', 'Hindi'].map((l) => (
-                          <option key={l} value={l}>{l}</option>
-                        ))}
-                      </select>
-                    </Field>
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <Toggle
-                      label="Allow Registration"
-                      hint="When off, new business registration is blocked immediately."
-                      checked={v.registrationOpen !== false}
-                      onChange={(val) => set('registrationOpen', val)}
-                    />
-                    <Toggle
-                      label="Enable Terms & Conditions in Registration"
-                      checked={Boolean(v.termsInRegistration)}
-                      onChange={(val) => set('termsInRegistration', val)}
-                    />
-                  </div>
-                  <Field label="Registration Terms & Conditions:">
-                    <textarea
-                      value={v.registrationTerms || ''}
-                      onChange={(e) => set('registrationTerms', e.target.value)}
-                      rows={5}
-                      placeholder="Write registration terms & conditions?"
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Google map api key:">
-                    <input {...textProps('googleMapApiKey', 'Google map api key')} />
-                  </Field>
-                  <Toggle
-                    label="Maintenance mode"
-                    hint="Saved setting ? the maintenance page is not enforced yet."
-                    checked={Boolean(v.maintenanceMode)}
-                    onChange={(val) => set('maintenanceMode', val)}
-                  />
-                </div>
-              )}
-
               {section === 'emailSmtp' && (
                 <div className="space-y-4">
                   <Note>
