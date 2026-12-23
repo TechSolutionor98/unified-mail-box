@@ -399,7 +399,12 @@ export function AdminSuperSettings({
                   <div className="flex items-end gap-2">
                     <div className="flex-1 max-w-sm">
                       <Field label="Test email recipient (optional)">
-                        <input {...textProps('testRecipient', 'you@example.com')} />
+                        <input
+                          value={testRecipient}
+                          onChange={(e) => setTestRecipient(e.target.value)}
+                          placeholder="you@example.com"
+                          className={inputCls}
+                        />
                       </Field>
                     </div>
                     <button
