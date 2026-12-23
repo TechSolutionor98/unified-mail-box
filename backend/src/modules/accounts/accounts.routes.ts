@@ -3,6 +3,8 @@ import type { Request, Response, NextFunction } from 'express';
 import { AccountsController } from './accounts.controller';
 import { authenticate } from '../rbac/guards';
 import { HostingerMailboxController } from '../hostinger/hostinger-mailbox.controller';
+import { HostingerMailboxService } from '../hostinger/hostinger-mailbox.service';
+import { AdminNotificationService } from '../admin/admin-notification.service';
 import { prisma } from '../../db';
 import { getCurrentPackage, moduleEnabled } from '../admin/package-limits';
 
@@ -65,6 +67,55 @@ router.patch('/:id/restrictions', authenticate, AccountsController.updateRestric
 
 // Hostinger mailbox management (real mailbox on Hostinger mail server)
 router.get('/:id/connection-info', authenticate, HostingerMailboxController.connectionInfo);
+// Send mail-client setup instructions (manual settings, no password) to an
+// email address the user chooses - cPanel "Email Instructions" behaviour.
+// Access is checked by getConnectionInfo (owner / shared-domain sub-user).
+router.post('/:id/send-config-email', authenticate, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const to = String(req.body?.to || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      res.status(400).json({ success: false, error: 'Please enter a valid email address.' });
+      return;
+    }
+    const info: any = await HostingerMailboxService.getConnectionInfo((req as any).user.id, req.params.id);
+    const lines = [
+      `Set Up Mail Client for "${info.email}"`,
+      '',
+      'Secure SSL/TLS Settings (Recommended)',
+      `Username: ${info.username}`,
+      'Password: Use the email account\'s password.',
+      `Incoming Server: ${info.imap.host}`,
+      `  IMAP Port: ${info.imap.port}${info.protocols?.imap ? '' : ' (IMAP currently disabled)'}`,
+      `  POP3 Port: ${info.pop3.port}${info.protocols?.pop3 ? '' : ' (POP3 currently disabled)'}`,
+      `Outgoing Server: ${info.smtp.host}`,
+      `  SMTP Port: ${info.smtp.port} (or ${info.smtp.altPort} STARTTLS)`,
+      '',
+      'IMAP, POP3, and SMTP require authentication.',
+      '',
+      'Notes:',
+      '- IMAP email access coordinates between the server and your mail application. Messages that have been read/deleted/replied to will show up as such, both on the server and in the mail application.',
+      '- POP3 does not coordinate with the server. Messages marked as read/deleted/replied to in the mail application will not show up as such on the server.',
+      '- Outgoing mail is sent using SMTP.',
+      '- We recommend using POP3 over SSL/TLS or IMAP over SSL/TLS since they provide increased security for your interactions with the remote mail server.'
+    ];
+    const text = lines.join('\n');
+    const html = `<pre style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`;
+    const result = await AdminNotificationService.sendSystemEmail({
+      to,
+      subject: `Mail client setup instructions for ${info.email}`,
+      text,
+      html
+    });
+    if (!result.sent) {
+      res.status(409).json({ success: false, error: result.error || 'Could not send the setup instructions email.' });
+      return;
+    }
+    res.status(200).json({ success: true, message: `Setup instructions sent to ${to}` });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/:id/hostinger', authenticate, HostingerMailboxController.overview);
 router.patch('/:id/password', authenticate, HostingerMailboxController.changePassword);
 router.post('/:id/save-password', authenticate, HostingerMailboxController.savePassword);
