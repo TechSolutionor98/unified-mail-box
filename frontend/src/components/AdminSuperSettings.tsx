@@ -14,6 +14,8 @@ import {
   Save,
   Send,
   Download,
+  Upload,
+  History,
   Info
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -108,6 +110,11 @@ export function AdminSuperSettings({
   const [cronStatus, setCronStatus] = useState<any>(null);
   const [cronBusy, setCronBusy] = useState<string | null>(null);
   const [pusherBusy, setPusherBusy] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
+  const [restoreConfirm, setRestoreConfirm] = useState('');
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [restoreResult, setRestoreResult] = useState<any>(null);
+  const [uploadSummary, setUploadSummary] = useState<any>(null);
 
   const v: Values = values[section] || {};
   const set = (field: string, value: any) =>
@@ -234,6 +241,36 @@ export function AdminSuperSettings({
     } catch (err: any) {
       showToast('error', err.response?.data?.error || 'Delete failed');
     }
+  };
+
+
+  const uploadBackup = async (file: File | null) => {
+    if (!file) return;
+    if (file.size > 9 * 1024 * 1024) { showToast('error', 'Backup file too large (max 9 MB)'); return; }
+    setBackupBusy(true);
+    try {
+      const content = await file.text();
+      const res = await api.post('/admin/backups/upload', { filename: file.name, content });
+      setUploadSummary(res.data?.data);
+      showToast('success', res.data?.message || 'Backup uploaded');
+      await loadBackups();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Backup upload failed — is this a backup file from this platform?');
+    } finally { setBackupBusy(false); }
+  };
+
+  const restoreBackup = async () => {
+    if (!restoreTarget || restoreConfirm !== 'RESTORE') return;
+    setRestoreBusy(true);
+    try {
+      const res = await api.post(`/admin/backups/${encodeURIComponent(restoreTarget)}/restore`, { confirm: 'RESTORE' });
+      setRestoreResult(res.data?.data);
+      setRestoreTarget(null); setRestoreConfirm('');
+      showToast('success', res.data?.message || 'Backup restored');
+      await loadBackups();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Restore failed');
+    } finally { setRestoreBusy(false); }
   };
 
   const runCronJob = async (job: string) => {
@@ -558,7 +595,7 @@ export function AdminSuperSettings({
                     Backups are real data-export files (businesses, packages, coupons, subscriptions,
                     domain requests, mailbox list, settings) saved on the server in backend/backups.
                     Password hashes, mailbox passwords and secret keys are NOT included, and this is
-                    not a full MySQL dump — restore is manual. Auto-backup runs on the schedule below;
+                    not a full MySQL dump. Restore merges/upserts into the current database and does NOT wipe existing data; a safety backup is created automatically before restore. Auto-backup runs on the schedule below;
                     old backups past the retention days are deleted automatically.
                   </Note>
                   <Toggle
@@ -599,6 +636,10 @@ export function AdminSuperSettings({
                       {backupBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
                       {backupBusy ? 'Creating backup…' : 'Run Backup Now'}
                     </button>
+                    <label className="press px-4 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-500/40 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" /> Upload Backup
+                      <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => { uploadBackup(e.target.files?.[0] || null); e.target.value = ''; }} />
+                    </label>
                     <button
                       type="button"
                       onClick={exportSettings}
@@ -607,6 +648,38 @@ export function AdminSuperSettings({
                       <Download className="w-3.5 h-3.5" /> Export settings (JSON)
                     </button>
                   </div>
+                  {uploadSummary && (
+                    <Note>
+                      Uploaded {uploadSummary.name}: {Object.entries(uploadSummary.counts || {}).map(([k, n]) => `${k} ${n}`).join(' · ')}.
+                      Use Restore on it below to merge this data into the current database.
+                    </Note>
+                  )}
+                  {restoreResult && (
+                    <Note>
+                      Restore complete from {restoreResult.restoredFrom} (safety backup: {restoreResult.safetyBackup}).{' '}
+                      {Object.entries(restoreResult.report || {}).map(([k, r]: any) => `${k}: +${r.inserted} new, ${r.updated} updated, ${r.skipped} skipped`).join(' · ')}.{' '}
+                      {restoreResult.note}
+                    </Note>
+                  )}
+                  {restoreTarget && (
+                    <div className="p-4 rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 space-y-3">
+                      <p className="text-xs font-extrabold text-amber-800 dark:text-amber-200">Restore {restoreTarget}?</p>
+                      <p className="text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
+                        This merges/upserts the backup into the current database — existing data is NOT wiped.
+                        A safety backup of the current data is created first. Passwords, mailbox credentials and
+                        secret keys are not in the backup: new users must reset their password and mailbox
+                        passwords must be re-saved. Type RESTORE to confirm.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input value={restoreConfirm} onChange={(e) => setRestoreConfirm(e.target.value)} placeholder="Type RESTORE" className={`${inputCls} max-w-[180px]`} />
+                        <button type="button" disabled={restoreBusy || restoreConfirm !== 'RESTORE'} onClick={restoreBackup} className="press px-4 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-extrabold disabled:opacity-50 flex items-center gap-1.5">
+                          {restoreBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <History className="w-3.5 h-3.5" />}
+                          {restoreBusy ? 'Restoring…' : 'Restore now'}
+                        </button>
+                        <button type="button" onClick={() => { setRestoreTarget(null); setRestoreConfirm(''); }} className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold">Cancel</button>
+                      </div>
+                    </div>
+                  )}
                   <div className="space-y-2">
                     <h4 className="text-xs font-extrabold text-slate-900 dark:text-white">Saved backups</h4>
                     {backups.length === 0 ? (
@@ -619,6 +692,9 @@ export function AdminSuperSettings({
                         </div>
                         <button type="button" onClick={() => downloadBackup(b.name)} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-bold flex items-center gap-1">
                           <Download className="w-3 h-3" /> Download
+                        </button>
+                        <button type="button" onClick={() => { setRestoreTarget(b.name); setRestoreConfirm(''); setRestoreResult(null); }} className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 text-[11px] font-bold flex items-center gap-1">
+                          <History className="w-3 h-3" /> Restore
                         </button>
                         <button type="button" onClick={() => deleteBackup(b.name)} className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-500/30 bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 text-[11px] font-bold flex items-center gap-1">
                           <Trash2 className="w-3 h-3" /> Delete

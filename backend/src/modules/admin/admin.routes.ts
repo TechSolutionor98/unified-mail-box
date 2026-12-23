@@ -983,6 +983,30 @@ router.get('/backups/:name/download', ...superAdminOnly, async (req, res, next) 
   }
 });
 
+router.post('/backups/upload', ...superAdminOnly, async (req, res, next) => {
+  try {
+    const backup = BackupService.uploadBackup(String(req.body?.filename || ''), String(req.body?.content || ''));
+    await AuditService.log({ actorId: req.user!.id, action: 'BACKUP_UPLOADED', targetType: 'BACKUP', targetId: backup.name, metadata: { counts: backup.counts } }).catch(() => {});
+    res.status(201).json({ success: true, message: `Backup uploaded: ${backup.name}`, data: backup });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message || 'Backup upload failed' });
+  }
+});
+
+router.post('/backups/:name/restore', ...superAdminOnly, async (req, res, next) => {
+  try {
+    if (req.body?.confirm !== 'RESTORE') {
+      res.status(400).json({ success: false, error: 'Type RESTORE to confirm restore' });
+      return;
+    }
+    const result = await BackupService.restoreBackup(req.params.name, req.user!.id);
+    await AuditService.log({ actorId: req.user!.id, action: 'BACKUP_RESTORED', targetType: 'BACKUP', targetId: req.params.name, metadata: { report: result.report, safetyBackup: result.safetyBackup } }).catch(() => {});
+    res.status(200).json({ success: true, message: 'Backup restored (merge/upsert, existing data not wiped)', data: result });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message || 'Restore failed' });
+  }
+});
+
 router.delete('/backups/:name', ...superAdminOnly, async (req, res, next) => {
   try {
     BackupService.deleteBackup(req.params.name);
