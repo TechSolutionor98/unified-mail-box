@@ -14,6 +14,7 @@ import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
 import { ConnectionTester } from '../accounts/connection-tester';
 import { AdminNotificationService } from '../admin/admin-notification.service';
+import { SyncService } from '../emails/sync.service';
 
 export class AuthService {
   public static async register(input: RegisterInput, req?: Request) {
@@ -594,6 +595,7 @@ export class AuthService {
       } catch {}
     }
 
+    let credentialsJustSaved = false;
     // Fallback for linked Hostinger mailboxes whose password wasn't stored locally yet:
     // verify the password directly against IMAP and cache encrypted credentials on success.
     if (!isValid && !account.initialPassword && !account.encryptedCredentials && env.NODE_ENV !== 'test') {
@@ -632,6 +634,7 @@ export class AuthService {
             where: { id: account.id },
             data: { encryptedCredentials }
           });
+          credentialsJustSaved = true;
         } catch {}
       }
     }
@@ -669,6 +672,31 @@ export class AuthService {
     const token = jwt.sign(payload, env.JWT_SECRET, {
       expiresIn: '7d'
     });
+
+    // Previous-mail guarantee: every successful webmail login kicks off a
+    // FULL background sync (all INBOX + Sent, deduped by Message-ID) so
+    // old mail lands in our database without the user pressing Sync.
+    // Fire-and-forget: the login response never waits for IMAP and a sync
+    // failure never fails the login. The frontend's login auto-sync asks
+    // for the same syncAll run, so both share one in-flight IMAP session
+    // (SyncService in-flight dedupe). Storage quota can still pause the
+    // import part-way; that is logged, not hidden.
+    if (
+      env.NODE_ENV !== 'test' &&
+      (account.encryptedCredentials || credentialsJustSaved) &&
+      !(account as any).receiveSuspended
+    ) {
+      SyncService.syncAccount(account.userId, account.id, 0, true)
+        .then((r) => {
+          console.log(
+            `[WebmailLoginSync] ${account.email}: ${r.synced} new mail(s) saved to DB, ` +
+              `${r.skipped} already stored${r.quotaExceeded ? ', paused: storage quota reached' : ''}.`
+          );
+        })
+        .catch((err) => {
+          console.warn(`[WebmailLoginSync] ${account.email} background sync failed:`, err?.message || err);
+        });
+    }
 
     return {
       token,

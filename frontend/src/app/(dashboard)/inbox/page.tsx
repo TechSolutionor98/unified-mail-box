@@ -582,7 +582,11 @@ export default function InboxPage() {
           message: err.response?.data?.error || 'Failed to sync emails from provider.'
         });
       } else {
-        setSyncNotice('Could not fetch new mail automatically — use Sync to retry.');
+        setSyncNotice(
+          err.response?.status === 413
+            ? 'Storage is full, so previous mails could not all be saved. Free up space or upgrade storage.'
+            : 'Could not fetch new mail automatically — use Sync to retry.'
+        );
       }
     } finally {
       syncingRef.current = false;
@@ -599,7 +603,8 @@ export default function InboxPage() {
     if (autoSyncedRef.current.has(activeAccount.id)) return;
     // Claim before the async call so StrictMode/re-renders can't double-fire.
     autoSyncedRef.current.add(activeAccount.id);
-    void handleSyncMailbox(false, 'auto');
+    // Full previous-mail sync when the mailbox is opened, in background.
+    void handleSyncMailbox(true, 'auto');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, activeAccount?.id, activeAccount?.status, activeAccount?.hasCredentials, activeAccount?.receiveSuspended]);
 
@@ -636,7 +641,7 @@ export default function InboxPage() {
       autoSyncedRef.current.add(selectedAccountId);
       setNotification({ type: 'success', message: 'Password saved — syncing your mailbox now.' });
       await fetchAccounts();
-      await handleSyncMailbox();
+      await handleSyncMailbox(true);
     } catch (err: any) {
       setNotification({ type: 'error', message: err.response?.data?.error || 'Could not save the mailbox password.' });
     } finally {

@@ -22,10 +22,12 @@ export class SyncService {
   private static inFlight = new Map<string, Promise<SyncResult>>();
 
   /**
-   * Sync an account's recent emails from IMAP into our database.
-   * Recent = latest 250 INBOX + latest 125 Sent messages, deduped by
-   * Message-ID, so a login auto-sync brings previous mail in without
-   * re-downloading bodies that are already stored.
+   * Sync an account's emails from IMAP into our database, deduped by
+   * Message-ID (envelope-first, so stored mail is not re-downloaded).
+   * Recent = latest 250 INBOX + latest 125 Sent. syncAll = the mailbox's
+   * full previous history; webmail login triggers it in the background
+   * so old mail is saved to our DB automatically. Storage quota can
+   * pause either run part-way (quotaExceeded in the result).
    */
   public static syncAccount(
     userId: string,
@@ -34,9 +36,19 @@ export class SyncService {
     syncAll = false
   ): Promise<SyncResult> {
     const key = `${userId}:${accountId}:${syncAll ? 'all' : 'recent'}`;
+    // A running FULL sync already covers a recent request (login trigger
+    // + frontend auto-sync + periodic check must not open parallel IMAP
+    // sessions for the same mailbox).
+    const runningAll = this.inFlight.get(`${userId}:${accountId}:all`);
+    if (runningAll) return runningAll;
     const running = this.inFlight.get(key);
     if (running) return running;
-    const promise = this.syncAccountInternal(userId, accountId, limitMessages, syncAll)
+    // Full requested while a recent sync is mid-flight: queue the full
+    // run right behind it instead of running both at once. Registered
+    // under the 'all' key immediately so later callers share it.
+    const start = () => this.syncAccountInternal(userId, accountId, limitMessages, syncAll);
+    const runningRecent = syncAll ? this.inFlight.get(`${userId}:${accountId}:recent`) : undefined;
+    const promise = (runningRecent ? runningRecent.catch(() => undefined).then(start) : start())
       .finally(() => {
         if (this.inFlight.get(key) === promise) this.inFlight.delete(key);
       });

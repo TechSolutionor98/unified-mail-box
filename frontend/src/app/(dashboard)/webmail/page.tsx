@@ -281,13 +281,16 @@ export default function DedicatedWebmailPage() {
    * place, failure shows a small inline notice. 'manual' keeps the
    * existing toast behaviour.
    */
-  const runSync = async (account: ConnectedAccount, mode: 'auto' | 'manual') => {
+  const runSync = async (account: ConnectedAccount, mode: 'auto' | 'manual', full = false) => {
     if (syncingRef.current) return;
     syncingRef.current = true;
     setSyncing(true);
     if (mode === 'auto') setSyncNotice(null);
     try {
-      await api.post('/emails/sync', { accountId: account.id, syncType: 'recent' });
+      // full = every previous mail (login / manual Sync), saved to our DB;
+      // the backend login trigger runs the same syncAll job, and the two
+      // share one in-flight sync server-side. Periodic checks stay recent.
+      await api.post('/emails/sync', { accountId: account.id, limit: full ? 0 : 250, syncAll: full });
       autoSyncedRef.current.add(account.id);
       if (viewRef.current.account?.id === account.id) {
         await fetchFolderCounts(account.id);
@@ -304,7 +307,11 @@ export default function DedicatedWebmailPage() {
           message: err.response?.data?.error || 'Sync request failed.'
         });
       } else {
-        setSyncNotice('Could not fetch new mail automatically — tap Sync to retry.');
+        setSyncNotice(
+          err.response?.status === 413
+            ? 'Storage is full, so previous mails could not all be saved. Free up space or upgrade storage.'
+            : 'Could not fetch new mail automatically — tap Sync to retry.'
+        );
       }
     } finally {
       syncingRef.current = false;
@@ -315,7 +322,7 @@ export default function DedicatedWebmailPage() {
 
   const handleSync = async () => {
     if (!activeAccount) return;
-    await runSync(activeAccount, 'manual');
+    await runSync(activeAccount, 'manual', true);
   };
 
   // Auto-fetch previous mails on webmail login / account switch, once
@@ -328,7 +335,8 @@ export default function DedicatedWebmailPage() {
     if (autoSyncedRef.current.has(activeAccount.id)) return;
     // Claim before the async call so StrictMode/re-renders can't double-fire.
     autoSyncedRef.current.add(activeAccount.id);
-    void runSync(activeAccount, 'auto');
+    // Full previous-mail sync on login, in the background.
+    void runSync(activeAccount, 'auto', true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeAccount?.id, activeAccount?.hasCredentials, activeAccount?.receiveSuspended]);
 
