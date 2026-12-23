@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../../db';
 import { authenticate } from '../rbac/guards';
 import { AdminNotificationService } from '../admin/admin-notification.service';
+import { SuperSettingsService } from '../admin/super-settings.service';
 
 /**
  * User-facing packages: businesses see the packages the admin created
@@ -175,14 +176,15 @@ router.get('/', authenticate, async (req, res, next) => {
     const { caller, business } = resolved;
     const isSubUser = Boolean(caller.parentId);
 
-    const [all, current, myRequests, usedSubs] = await Promise.all([
+    const [all, current, myRequests, usedSubs, offlinePayment] = await Promise.all([
       prisma.package.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
       currentSubscription(business.id),
       pendingRequests(business.id),
       prisma.userPackage.findMany({
         where: { userId: business.id },
         select: { packageId: true }
-      })
+      }),
+      SuperSettingsService.getOfflinePayment()
     ]);
 
     const usedPackageIds = new Set(usedSubs.map((s) => s.packageId));
@@ -205,6 +207,7 @@ router.get('/', authenticate, async (req, res, next) => {
         currentPackage: current,
         myRequests,
         isSubUser,
+        offlinePayment,
         canRequest: !isSubUser && caller.role === 'USER'
       }
     });

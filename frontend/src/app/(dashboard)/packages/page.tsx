@@ -73,6 +73,7 @@ export default function PackagesPage() {
   const [current, setCurrent] = useState<CurrentPackage | null>(null);
   const [canRequest, setCanRequest] = useState(false);
   const [isSubUser, setIsSubUser] = useState(false);
+  const [offlinePayment, setOfflinePayment] = useState<{ enabled: boolean; details: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [requestingId, setRequestingId] = useState<string | null>(null);
@@ -93,6 +94,7 @@ export default function PackagesPage() {
       setCurrent(data.currentPackage || null);
       setCanRequest(Boolean(data.canRequest));
       setIsSubUser(Boolean(data.isSubUser));
+      setOfflinePayment(data.offlinePayment || null);
     } catch (err: any) {
       setLoadError(err?.response?.data?.error || 'Could not load packages. Please try again.');
     } finally {
@@ -423,6 +425,12 @@ export default function PackagesPage() {
               </div>
             )}
 
+            {offlinePayment?.enabled && (
+              <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 p-4 text-left">
+                <p className="text-xs font-extrabold text-emerald-800 dark:text-emerald-200">Offline payment details</p>
+                <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300 whitespace-pre-line">{offlinePayment.details}</p>
+              </div>
+            )}
             <p className="text-center text-[11px] text-slate-400 dark:text-slate-500">
               Prices are collected manually by our team — requesting a package does not charge you
               online.

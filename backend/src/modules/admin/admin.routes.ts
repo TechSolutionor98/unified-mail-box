@@ -9,6 +9,7 @@ import { AdminHostingerService } from './admin-hostinger.service';
 import { DomainAssignmentService } from './domain-assignment.service';
 import { DomainRequestService } from './domain-request.service';
 import { AdminNotificationService } from './admin-notification.service';
+import { SuperSettingsService } from './super-settings.service';
 import { AuthService } from '../auth/auth.service';
 
 const router = Router();
@@ -916,6 +917,41 @@ router.put('/notifications/config', ...adminOnly, async (req, res, next) => {
   try {
     const data = await AdminNotificationService.saveConfig(req.user!.id, req.body || {});
     res.status(200).json({ success: true, message: 'Admin notification email settings saved', data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---- Super Admin Settings sections (reference layout) ----
+const superAdminOnly = [authenticate, requireRole(Role.SUPER_ADMIN)];
+
+router.get('/super-settings/:section', ...superAdminOnly, async (req, res, next) => {
+  try {
+    if (!SuperSettingsService.isSection(req.params.section)) {
+      res.status(404).json({ success: false, error: 'Unknown settings section' });
+      return;
+    }
+    res.status(200).json({ success: true, data: await SuperSettingsService.getSection(req.params.section) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/super-settings/:section', ...superAdminOnly, async (req, res, next) => {
+  try {
+    if (!SuperSettingsService.isSection(req.params.section)) {
+      res.status(404).json({ success: false, error: 'Unknown settings section' });
+      return;
+    }
+    const data = await SuperSettingsService.saveSection(req.user!.id, req.params.section, req.body || {});
+    await AuditService.log({
+      actorId: req.user!.id,
+      action: 'SUPER_SETTINGS_UPDATED',
+      targetType: 'SYSTEM_SETTING',
+      targetId: req.params.section,
+      metadata: { section: req.params.section }
+    }).catch(() => {});
+    res.status(200).json({ success: true, message: 'Settings saved', data });
   } catch (error) {
     next(error);
   }

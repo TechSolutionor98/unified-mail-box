@@ -43,6 +43,7 @@ import { api } from '@/lib/api';
 import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
 import { AdminDomainRequests } from '@/components/AdminDomainRequests';
 import { AdminBusinesses, type BusinessItem } from '@/components/AdminBusinesses';
+import { AdminSuperSettings } from '@/components/AdminSuperSettings';
 import { AssignDomainsModal, type CachedHostingerDomain } from '@/components/AssignDomainsModal';
 import {
   PackagesSection,
@@ -1202,8 +1203,10 @@ export default function AdminPage() {
 
           {/* TAB 3: SYSTEM HEALTH & RBAC */}
           {activeTab === 'system' && (
-            <div className="space-y-4">
-              <div className="p-6 animate-rise rounded-3xl bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 shadow-sm shadow-slate-900/[0.03] space-y-4">
+            <AdminSuperSettings showToast={showToast}>
+              <div className="space-y-4">
+                <h3 className="font-extrabold text-base text-slate-900 dark:text-white">Super Admin Settings</h3>
+                <div className="p-6 rounded-3xl bg-slate-50 dark:bg-[#070a13] border border-slate-200/90 dark:border-slate-800 space-y-4">
                 <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
                   Cryptographic &amp; RBAC Verification
                 </h3>
@@ -1223,8 +1226,9 @@ export default function AdminPage() {
                     </p>
                   </div>
                 </div>
+                </div>
               </div>
-            </div>
+            </AdminSuperSettings>
           )}
 
           {/* TAB 4: HOSTINGER CLOUD INTEGRATION */}
