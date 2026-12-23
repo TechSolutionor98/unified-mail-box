@@ -26,7 +26,8 @@ const MENU = [
   { id: 'emailSmtp', label: 'Email/SMTP Settings', Icon: Mail },
   { id: 'paymentGateways', label: 'Payment Gateways', Icon: CreditCard },
   { id: 'backup', label: 'Backup', Icon: DatabaseBackup },
-  { id: 'cronJobs', label: 'Cron Jobs', Icon: Clock },
+  // CRON JOBS PAGE COMMENTED OUT for now (2026-12-23, Muhammad) - uncomment to restore
+  // { id: 'cronJobs', label: 'Cron Jobs', Icon: Clock },
   { id: 'pusher', label: 'Pusher Settings', Icon: Radio }
 ] as const;
 
