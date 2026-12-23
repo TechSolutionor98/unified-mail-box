@@ -734,25 +734,6 @@ export function AdminBusinesses({
                           </span>
                           <span className="font-extrabold text-slate-900 dark:text-white break-words" title={displayName}>{displayName}</span>
                         </div>
-                        {(b.domainAssignments || []).length > 0 ? (
-                          <div className="flex flex-wrap gap-1 mt-1.5">
-                            {(b.domainAssignments || []).slice(0, 2).map((a) => (
-                              <span
-                                key={a.id}
-                                className="px-1.5 py-0.5 rounded-md bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/30 text-[10px] font-bold font-mono text-purple-700 dark:text-purple-300"
-                              >
-                                {a.domain}
-                              </span>
-                            ))}
-                            {(b.domainAssignments || []).length > 2 && (
-                              <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-extrabold text-slate-500 dark:text-slate-400">
-                                +{(b.domainAssignments || []).length - 2} more
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="mt-1.5 text-[11px] font-semibold text-slate-400">No domains</p>
-                        )}
                         {!b.isBusiness && (
                           <span
                             className="inline-block mt-1.5 px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30"
