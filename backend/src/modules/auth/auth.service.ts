@@ -604,9 +604,10 @@ export class AuthService {
     }
 
     let credentialsJustSaved = false;
-    // Fallback for linked Hostinger mailboxes whose password wasn't stored locally yet:
-    // verify the password directly against IMAP and cache encrypted credentials on success.
-    if (!isValid && !account.initialPassword && !account.encryptedCredentials && env.NODE_ENV !== 'test') {
+    // Fallback: stored password may be old/missing (e.g. changed on
+    // Hostinger). Verify directly against IMAP; on success refresh the
+    // stored credentials so login + sync use the current password.
+    if (!isValid && env.NODE_ENV !== 'test') {
       const sc = (account.serverConfig as Record<string, any> | null) || {};
       const imapHost = String(sc.imapHost || 'imap.hostinger.com');
       const imapPort = Number(sc.imapPort || 993);
