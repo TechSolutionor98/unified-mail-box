@@ -231,39 +231,102 @@ export function AdminSuperSettings({
             <>
               {section === 'application' && (
                 <div className="space-y-4">
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    <Field label="Application name">
-                      <input {...textProps('appName', 'e.g. TechSolutionor Mail')} />
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <Field label="Business Name:">
+                      <input {...textProps('businessName', 'Business Name')} />
                     </Field>
-                    <Field label="Support email">
-                      <input {...textProps('supportEmail', 'support@example.com')} />
+                    <Field label="Email:">
+                      <input {...textProps('email', 'superadmin@example.com')} />
                     </Field>
-                    <Field label="Default currency">
+                    <Field label="Currency:">
                       <select
                         value={v.defaultCurrency || 'AED'}
                         onChange={(e) => set('defaultCurrency', e.target.value)}
                         className={inputCls}
                       >
-                        {['AED', 'USD', 'PKR', 'GBP', 'EUR'].map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
+                        {['AED', 'USD', 'PKR', 'GBP', 'EUR', 'SAR', 'INR', 'CAD', 'AUD', 'JPY'].map((c) => (
+                          <option key={c} value={c}>{c}</option>
                         ))}
                       </select>
                     </Field>
-                    <Field label="Timezone">
-                      <input {...textProps('timezone', 'Asia/Dubai')} />
+                    <Field label="Landmark:">
+                      <input {...textProps('landmark', 'Landmark')} />
+                    </Field>
+                    <Field label="Zip Code:">
+                      <input {...textProps('zipCode', 'Zip')} />
+                    </Field>
+                    <Field label="State:">
+                      <input {...textProps('state', 'State')} />
+                    </Field>
+                    <Field label="City:">
+                      <input {...textProps('city', 'City')} />
+                    </Field>
+                    <Field label="Country:">
+                      <input {...textProps('country', 'Country')} />
+                    </Field>
+                    <Field label="Min days for subscription expiry alert:">
+                      <input
+                        type="number"
+                        min={0}
+                        value={v.minSubscriptionExpiryAlertDays ?? 5}
+                        onChange={(e) => set('minSubscriptionExpiryAlertDays', Number(e.target.value))}
+                        className={inputCls}
+                      />
                     </Field>
                   </div>
                   <Toggle
-                    label="Registration open"
-                    hint="When off, new business registration is blocked immediately."
-                    checked={v.registrationOpen !== false}
-                    onChange={(val) => set('registrationOpen', val)}
+                    label="Enable business based username"
+                    hint="If enabled business ID will be suffixed to username. This will only be applied to newly created users & not existing users."
+                    checked={Boolean(v.businessBasedUsername)}
+                    onChange={(val) => set('businessBasedUsername', val)}
                   />
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <Field label="App Name:">
+                      <input {...textProps('appName', 'App Name')} />
+                    </Field>
+                    <Field label="App Title:">
+                      <input {...textProps('appTitle', 'App Title')} />
+                    </Field>
+                    <Field label="App Default Language:">
+                      <select
+                        value={v.defaultLanguage || 'English'}
+                        onChange={(e) => set('defaultLanguage', e.target.value)}
+                        className={inputCls}
+                      >
+                        {['English', 'Urdu', 'Arabic', 'Hindi'].map((l) => (
+                          <option key={l} value={l}>{l}</option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <Toggle
+                      label="Allow Registration"
+                      hint="When off, new business registration is blocked immediately."
+                      checked={v.registrationOpen !== false}
+                      onChange={(val) => set('registrationOpen', val)}
+                    />
+                    <Toggle
+                      label="Enable Terms & Conditions in Registration"
+                      checked={Boolean(v.termsInRegistration)}
+                      onChange={(val) => set('termsInRegistration', val)}
+                    />
+                  </div>
+                  <Field label="Registration Terms & Conditions:">
+                    <textarea
+                      value={v.registrationTerms || ''}
+                      onChange={(e) => set('registrationTerms', e.target.value)}
+                      rows={5}
+                      placeholder="Write registration terms & conditions?"
+                      className={inputCls}
+                    />
+                  </Field>
+                  <Field label="Google map api key:">
+                    <input {...textProps('googleMapApiKey', 'Google map api key')} />
+                  </Field>
                   <Toggle
                     label="Maintenance mode"
-                    hint="Saved setting — the maintenance page is not enforced yet."
+                    hint="Saved setting ? the maintenance page is not enforced yet."
                     checked={Boolean(v.maintenanceMode)}
                     onChange={(val) => set('maintenanceMode', val)}
                   />
@@ -274,52 +337,106 @@ export function AdminSuperSettings({
                 <div className="space-y-4">
                   <Note>
                     This is the same SMTP config used for admin alerts and system emails (OTP, package
-                    requests). Saving here updates that config — there is only one.
+                    requests). Saving here updates that config ? there is only one.
                     {v.detectedFallbackEmail
                       ? ` Currently falling back to mailbox ${v.detectedFallbackEmail} if SMTP is empty.`
                       : ''}
                   </Note>
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    <Field label="SMTP host">
-                      <input {...textProps('smtpHost', 'smtp.hostinger.com')} />
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <Field label="Mail Driver:">
+                      <select
+                        value={v.mailDriver || 'smtp'}
+                        onChange={(e) => set('mailDriver', e.target.value)}
+                        className={inputCls}
+                      >
+                        {['smtp', 'sendmail', 'mailgun', 'mandrill', 'postmark', 'ses', 'smtp2go'].map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
                     </Field>
-                    <Field label="SMTP port">
+                    <Field label="Host:">
+                      <input {...textProps('smtpHost', 'smtp.mailtrap.io')} />
+                    </Field>
+                    <Field label="Port:">
                       <input
                         type="number"
-                        value={v.smtpPort ?? 465}
+                        value={v.smtpPort ?? 2525}
                         onChange={(e) => set('smtpPort', Number(e.target.value))}
                         className={inputCls}
                       />
                     </Field>
-                    <Field label="SMTP username">
-                      <input {...textProps('smtpUser', 'no-reply@example.com')} />
+                    <Field label="Username:">
+                      <input {...textProps('smtpUser', 'Username')} />
                     </Field>
-                    <Field label="SMTP password">
-                      <input {...secretProps('smtpPass', 'SMTP password')} />
+                    <Field label="Password:">
+                      <input {...secretProps('smtpPass', 'Password')} />
                     </Field>
-                    <Field label="From name">
-                      <input {...textProps('fromName', 'TechSolutionor')} />
+                    <Field label="Encryption:">
+                      <select
+                        value={v.smtpSecure === false ? 'none' : 'tls'}
+                        onChange={(e) => set('smtpSecure', e.target.value !== 'none')}
+                        className={inputCls}
+                      >
+                        <option value="tls">tls / ssl</option>
+                        <option value="none">none</option>
+                      </select>
                     </Field>
-                    <Field label="From email">
-                      <input {...textProps('fromEmail', 'no-reply@example.com')} />
+                    <Field label="From Address:">
+                      <input {...textProps('fromEmail', 'techsolutionor@gmail.com')} />
                     </Field>
-                    <Field label="Admin notification email">
+                    <Field label="From Name:">
+                      <input {...textProps('fromName', 'techsolutionor@gmail.com')} />
+                    </Field>
+                    <Field label="Admin notification email:">
                       <input {...textProps('adminNotificationEmail', 'admin@example.com')} />
                     </Field>
                   </div>
-                  <Toggle
-                    label="Secure connection (SSL/TLS)"
-                    hint="On for port 465, usually off for port 587 (STARTTLS)."
-                    checked={v.smtpSecure !== false}
-                    onChange={(val) => set('smtpSecure', val)}
-                  />
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      value={testRecipient}
-                      onChange={(e) => setTestRecipient(e.target.value)}
-                      placeholder="Test recipient (blank = admin notification email)"
-                      className={`${inputCls} flex-1`}
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <Toggle
+                      label="Allow businesses to use Superadmin email configuration"
+                      checked={Boolean(v.allowBusinessUseSuperadminSmtp)}
+                      onChange={(val) => set('allowBusinessUseSuperadminSmtp', val)}
                     />
+                    <Toggle
+                      label="Enable new business registration email"
+                      checked={Boolean(v.enableNewBusinessRegistrationEmail)}
+                      onChange={(val) => set('enableNewBusinessRegistrationEmail', val)}
+                    />
+                    <Toggle
+                      label="Enable new subscription email"
+                      checked={Boolean(v.enableNewSubscriptionEmail)}
+                      onChange={(val) => set('enableNewSubscriptionEmail', val)}
+                    />
+                  </div>
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-4">
+                    <Toggle
+                      label="Enable welcome email to new business"
+                      checked={v.enableWelcomeEmail !== false}
+                      onChange={(val) => set('enableWelcomeEmail', val)}
+                    />
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      <span className="font-extrabold">Welcome email template:</span>
+                      <span className="ml-2 text-slate-400">Available Tags: {'{business_name}'}, {'{owner_name}'}</span>
+                    </p>
+                    <Field label="Welcome email subject:">
+                      <input {...textProps('welcomeEmailSubject', 'Welcome to Tech Solutionor')} />
+                    </Field>
+                    <Field label="Welcome email body:">
+                      <textarea
+                        value={v.welcomeEmailBody || ''}
+                        onChange={(e) => set('welcomeEmailBody', e.target.value)}
+                        rows={6}
+                        placeholder="Welcome email body?"
+                        className={inputCls}
+                      />
+                    </Field>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1 max-w-sm">
+                      <Field label="Test email recipient (optional)">
+                        <input {...textProps('testRecipient', 'you@example.com')} />
+                      </Field>
+                    </div>
                     <button
                       type="button"
                       onClick={sendTest}
@@ -511,37 +628,51 @@ export function AdminSuperSettings({
               {section === 'cronJobs' && (
                 <div className="space-y-4">
                   <Note>
-                    These switches are saved. Mail sync currently runs on webmail login and while webmail is
-                    open; the background scheduler wiring for these switches is pending.
+                    To send subscription expiry alert &amp; automated application backup process you must set up
+                    a cron job with this command:
                   </Note>
-                  <Toggle
-                    label="Mail sync job"
-                    hint="Periodically sync previous mails for mailboxes into the database."
-                    checked={v.mailSyncEnabled !== false}
-                    onChange={(val) => set('mailSyncEnabled', val)}
-                  />
-                  <Toggle
-                    label="Package expiry check"
-                    hint="Check subscriptions and expire packages past their end date."
-                    checked={v.packageExpiryEnabled !== false}
-                    onChange={(val) => set('packageExpiryEnabled', val)}
-                  />
+                  <div className="rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 p-4">
+                    <code className="block text-[11px] font-mono text-slate-700 dark:text-slate-200 break-all">
+                      * * * * * php /home/USERNAME/domains/DOMAIN/public_html/artisan schedule:run &gt;&gt; /dev/null 2&gt;&amp;1
+                    </code>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Set it in cron jobs tab in cpanel or directadmin, or similar panel.
+                    <br />
+                    Or edit crontab if using cloud/dedicated hosting.
+                    <br />
+                    Or contact hosting for help with cron job settings.
+                  </p>
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                    <Toggle
+                      label="Mail sync job"
+                      hint="Periodically sync previous mails for mailboxes into the database."
+                      checked={v.mailSyncEnabled !== false}
+                      onChange={(val) => set('mailSyncEnabled', val)}
+                    />
+                    <Toggle
+                      label="Package expiry check"
+                      hint="Check subscriptions and expire packages past their end date."
+                      checked={v.packageExpiryEnabled !== false}
+                      onChange={(val) => set('packageExpiryEnabled', val)}
+                    />
+                  </div>
                 </div>
               )}
 
               {section === 'pusher' && (
                 <div className="grid sm:grid-cols-2 gap-4">
-                  <Field label="Pusher App ID:">
-                    <input {...textProps('appId')} />
+                  <Field label="PUSHER APP ID:">
+                    <input {...textProps('appId', 'PUSHER APP ID')} />
                   </Field>
-                  <Field label="Pusher Key:">
-                    <input {...textProps('key')} />
+                  <Field label="PUSHER APP KEY:">
+                    <input {...textProps('key', 'PUSHER APP KEY')} />
                   </Field>
-                  <Field label="Pusher Secret:">
-                    <input {...secretProps('secret', 'Pusher Secret')} />
+                  <Field label="PUSHER APP SECRET:">
+                    <input {...secretProps('secret', 'PUSHER APP SECRET')} />
                   </Field>
-                  <Field label="Pusher Cluster:">
-                    <input {...textProps('cluster', 'e.g. ap2')} />
+                  <Field label="PUSHER APP CLUSTER:">
+                    <input {...textProps('cluster', 'PUSHER APP CLUSTER')} />
                   </Field>
                 </div>
               )}

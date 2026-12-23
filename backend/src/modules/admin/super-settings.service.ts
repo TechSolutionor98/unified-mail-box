@@ -21,15 +21,34 @@ interface FieldDef {
 
 export const SUPER_SETTINGS_SECTIONS: Record<string, Record<string, FieldDef>> = {
   application: {
-    appName: { type: 'string', def: '' },
-    supportEmail: { type: 'string', def: '' },
-    defaultCurrency: { type: 'string', def: 'AED' },
-    timezone: { type: 'string', def: 'Asia/Dubai' },
-    maintenanceMode: { type: 'boolean', def: false },
-    registrationOpen: { type: 'boolean', def: true }
+    businessName: { type: 'string', def: '', maxLength: 200 },
+    email: { type: 'string', def: '', maxLength: 200 },
+    defaultCurrency: { type: 'string', def: 'AED', maxLength: 10 },
+    landmark: { type: 'string', def: '', maxLength: 200 },
+    zipCode: { type: 'string', def: '', maxLength: 20 },
+    state: { type: 'string', def: '', maxLength: 100 },
+    city: { type: 'string', def: '', maxLength: 100 },
+    country: { type: 'string', def: '', maxLength: 100 },
+    minSubscriptionExpiryAlertDays: { type: 'number', def: 5 },
+    businessBasedUsername: { type: 'boolean', def: false },
+    appName: { type: 'string', def: '', maxLength: 200 },
+    appTitle: { type: 'string', def: '', maxLength: 200 },
+    defaultLanguage: { type: 'string', def: 'English', maxLength: 50 },
+    registrationOpen: { type: 'boolean', def: true },
+    termsInRegistration: { type: 'boolean', def: false },
+    registrationTerms: { type: 'string', def: '', maxLength: 50000 },
+    googleMapApiKey: { type: 'string', def: '', maxLength: 300 },
+    maintenanceMode: { type: 'boolean', def: false }
   },
   emailSmtp: {
     // Backed by AdminNotificationService config (see get/save below).
+    mailDriver: { type: 'enum', def: 'smtp', options: ['smtp', 'sendmail', 'mailgun', 'mandrill', 'postmark', 'ses', 'smtp2go'] },
+    allowBusinessUseSuperadminSmtp: { type: 'boolean', def: false },
+    enableNewBusinessRegistrationEmail: { type: 'boolean', def: false },
+    enableNewSubscriptionEmail: { type: 'boolean', def: false },
+    enableWelcomeEmail: { type: 'boolean', def: true },
+    welcomeEmailSubject: { type: 'string', def: '', maxLength: 300 },
+    welcomeEmailBody: { type: 'string', def: '', maxLength: 50000 },
     smtpHost: { type: 'string', def: '' },
     smtpPort: { type: 'number', def: 465 },
     smtpSecure: { type: 'boolean', def: true },
@@ -65,7 +84,7 @@ export const SUPER_SETTINGS_SECTIONS: Record<string, Record<string, FieldDef>> =
     packageExpiryEnabled: { type: 'boolean', def: true }
   },
   pusher: {
-    appId: { type: 'string', def: '' },
+    appId: { type: 'string', def: '', maxLength: 200 },
     key: { type: 'string', def: '' },
     secret: { type: 'secret', def: '' },
     cluster: { type: 'string', def: '' }
@@ -111,6 +130,7 @@ export class SuperSettingsService {
     if (section === 'emailSmtp') {
       const [cfg, raw] = await Promise.all([AdminNotificationService.getPublicConfig(), readRaw(section)]);
       return {
+        mailDriver: raw.mailDriver || 'smtp',
         smtpHost: cfg.smtpHost,
         smtpPort: cfg.smtpPort,
         smtpSecure: cfg.smtpSecure,
@@ -121,7 +141,13 @@ export class SuperSettingsService {
         fromName: raw.fromName || '',
         fromEmail: cfg.fromEmail,
         adminNotificationEmail: cfg.adminNotificationEmail,
-        detectedFallbackEmail: cfg.detectedFallbackEmail
+        detectedFallbackEmail: cfg.detectedFallbackEmail,
+        allowBusinessUseSuperadminSmtp: Boolean(raw.allowBusinessUseSuperadminSmtp),
+        enableNewBusinessRegistrationEmail: Boolean(raw.enableNewBusinessRegistrationEmail),
+        enableNewSubscriptionEmail: Boolean(raw.enableNewSubscriptionEmail),
+        enableWelcomeEmail: raw.enableWelcomeEmail !== false,
+        welcomeEmailSubject: raw.welcomeEmailSubject || '',
+        welcomeEmailBody: raw.welcomeEmailBody || ''
       };
     }
     return publicView(section, await readRaw(section));
@@ -147,15 +173,23 @@ export class SuperSettingsService {
           typeof body.smtpPass === 'string' && !isMasked(body.smtpPass) ? body.smtpPass : undefined,
         fromEmail: typeof body.fromEmail === 'string' ? body.fromEmail : undefined
       });
-      if (typeof body.fromName === 'string') {
-        const raw = await readRaw(section);
-        raw.fromName = body.fromName.trim().slice(0, 200);
-        await prisma.systemSetting.upsert({
-          where: { key: keyFor(section) },
-          create: { key: keyFor(section), value: raw as any, updatedByUserId: adminId },
-          update: { value: raw as any, updatedByUserId: adminId }
-        });
+      const extra: Record<string, any> = {};
+      const strFields = ['fromName', 'welcomeEmailSubject'] as const;
+      for (const f of strFields) {
+        if (typeof body[f] === 'string') extra[f] = (body[f] as string).trim().slice(0, 300);
       }
+      if (typeof body.welcomeEmailBody === 'string') extra.welcomeEmailBody = body.welcomeEmailBody.slice(0, 50000);
+      if (typeof body.mailDriver === 'string') extra.mailDriver = body.mailDriver;
+      for (const f of ['allowBusinessUseSuperadminSmtp', 'enableNewBusinessRegistrationEmail', 'enableNewSubscriptionEmail', 'enableWelcomeEmail'] as const) {
+        if (f in body) extra[f] = Boolean(body[f]);
+      }
+      const raw = await readRaw(section);
+      Object.assign(raw, extra);
+      await prisma.systemSetting.upsert({
+        where: { key: keyFor(section) },
+        create: { key: keyFor(section), value: raw as any, updatedByUserId: adminId },
+        update: { value: raw as any, updatedByUserId: adminId }
+      });
       return this.getSection(section);
     }
 

@@ -575,6 +575,38 @@ export default function AdminPage() {
           </div>
 
           <div>
+            <p className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-[0.16em] px-2.5 pb-2">System</p>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('hostinger'); setSidebarOpen(false); }}
+                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'hostinger'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
+                  }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <Globe className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'hostinger' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
+                  <span>Hostinger Integration</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('system'); setSidebarOpen(false); }}
+                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'system'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
+                  }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <Shield className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'system' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
+                  <span>Super Admin Settings</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div>
             <p className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-[0.16em] px-2.5 pb-2">Superadmin</p>
             <div className="space-y-1.5">
               {([
@@ -604,38 +636,6 @@ export default function AdminPage() {
                   )}
                 </button>
               ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-[0.16em] px-2.5 pb-2">System</p>
-            <div className="space-y-1.5">
-              <button
-                type="button"
-                onClick={() => { setActiveTab('hostinger'); setSidebarOpen(false); }}
-                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'hostinger'
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
-                  }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Globe className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'hostinger' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
-                  <span>Hostinger Integration</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { setActiveTab('system'); setSidebarOpen(false); }}
-                className={`group relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 hover:translate-x-0.5 ${activeTab === 'system'
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70'
-                  }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Shield className={`w-[18px] h-[18px] shrink-0 ${activeTab === 'system' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400'} transition-colors`} />
-                  <span>Health &amp; Access</span>
-                </span>
-              </button>
             </div>
           </div>
         </nav>
