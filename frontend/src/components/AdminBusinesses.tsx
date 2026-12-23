@@ -590,22 +590,6 @@ export function AdminBusinesses({
         ) : (
           <ArrowUpDown className="w-3 h-3 shrink-0 mt-px opacity-50" />
         )}
-        className={`block text-left uppercase tracking-wide text-[11px] leading-tight font-extrabold transition hover:text-indigo-600 dark:hover:text-indigo-300 ${
-          sortKey === sortKeyName ? 'text-indigo-600 dark:text-indigo-300' : ''
-        }`}
-      >
-        <span>
-          {label}
-          {sortKey === sortKeyName ? (
-            sortDir === 'asc' ? (
-              <ArrowUp className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle" />
-            ) : (
-              <ArrowDown className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle" />
-            )
-          ) : (
-            <ArrowUpDown className="inline-block w-3 h-3 ml-1 -mt-0.5 align-middle opacity-50" />
-          )}
-        </span>
       </button>
     </th>
   );
@@ -714,11 +698,6 @@ export function AdminBusinesses({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {sorted.map((b) => {
-                  <th className="py-3 px-3 align-bottom uppercase tracking-wide text-[11px] leading-tight font-extrabold sticky right-0 z-20 bg-slate-50 dark:bg-[#090d16] shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.18)]">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {sorted.map((b, rowIndex) => {
                   const displayName = b.businessName || b.name || 'Unnamed Business';
                   const registered = new Date(b.createdAt);
@@ -728,12 +707,6 @@ export function AdminBusinesses({
                     .map((n) => n.trim())
                     .filter(Boolean);
                   const suspended = b.status === 'SUSPENDED';
-                  return (
-                    <tr
-                      key={b.id}
-                      className="odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors align-top"
-                    >
-                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
                   // Opaque background for sticky first/last cells, matching
                   // the row zebra + hover so scrolling content passes under.
                   const stickyBg =
@@ -827,7 +800,6 @@ export function AdminBusinesses({
                         )}
                       </td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-words">{b.createdBy || 'â€”'}</td>
-                      <td className="py-3 px-3">
                       <td className={`py-3 px-3 sticky right-0 z-[5] shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.18)] ${stickyBg}`}>
                         <button
                           type="button"
