@@ -669,7 +669,7 @@ export function AdminBusinesses({
       ) : (
         <div className="animate-rise bg-white dark:bg-[#0c121e] border border-slate-200/90 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm shadow-slate-900/[0.03]">
           <div className="overflow-x-auto max-h-[calc(100dvh-15.5rem)] overflow-y-auto">
-            <table className="w-full min-w-[1575px] text-left text-[13px]">
+            <table className="w-full min-w-[1575px] text-left text-[13px] border-separate border-spacing-0">
               <colgroup>
                 <col style={{ width: 105 }} />
                 <col style={{ width: 180 }} />
@@ -743,18 +743,18 @@ export function AdminBusinesses({
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100 break-words">{b.name || '—'}</td>
+                      <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100 break-words">{b.name || '-'}</td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-all">{b.email}</td>
-                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">{b.ownerPhone || '—'}</td>
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">{b.ownerPhone || '-'}</td>
                       <td className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
                         {contactNumbers.length ? (
                           contactNumbers.map((n) => <div key={n}>{n}</div>)
                         ) : (
-                          '—'
+                          '-'
                         )}
                       </td>
                       <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
-                        <span className="break-words" title={address || undefined}>{address || '—'}</span>
+                        <span className="break-words" title={address || undefined}>{address || '-'}</span>
                       </td>
                       <td className="py-3 px-3">
                         <span
@@ -781,7 +781,7 @@ export function AdminBusinesses({
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-words">{b.createdBy || '—'}</td>
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-words">{b.createdBy || '-'}</td>
                       <td className={`py-3 px-3 sticky right-0 z-[5] shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.18)] ${stickyBg}`}>
                         <button
                           type="button"
