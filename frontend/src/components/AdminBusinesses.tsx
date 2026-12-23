@@ -685,8 +685,8 @@ export function AdminBusinesses({
               </colgroup>
               <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
-                  <SortHeader label="Registered on" sortKeyName="createdAt" className="sticky left-0 z-20 bg-slate-50 dark:bg-[#090d16] shadow-[8px_0_12px_-8px_rgba(15,23,42,0.18)]" />
-                  <SortHeader label="Business Name" sortKeyName="businessName" />
+                  <SortHeader label="Registered on" sortKeyName="createdAt" className="sticky left-0 z-20 bg-slate-50 dark:bg-[#090d16]" />
+                  <SortHeader label="Business Name" sortKeyName="businessName" className="sticky left-[105px] z-20 bg-slate-50 dark:bg-[#090d16] shadow-[8px_0_12px_-8px_rgba(15,23,42,0.18)]" />
                   <SortHeader label="Owner" sortKeyName="name" />
                   <SortHeader label="Email" sortKeyName="email" />
                   <SortHeader label="Owner number" sortKeyName="ownerPhone" />
@@ -719,7 +719,7 @@ export function AdminBusinesses({
                       key={b.id}
                       className="group odd:bg-white even:bg-slate-50/60 dark:odd:bg-transparent dark:even:bg-slate-900/30 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/[0.06] transition-colors align-top"
                     >
-                      <td className={`py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300 sticky left-0 z-[5] shadow-[8px_0_12px_-8px_rgba(15,23,42,0.18)] ${stickyBg}`}>
+                      <td className={`py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300 sticky left-0 z-[5] ${stickyBg}`}>
                         <div className="font-bold">
                           {registered.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}
                         </div>
@@ -727,7 +727,7 @@ export function AdminBusinesses({
                           {registered.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
                         </div>
                       </td>
-                      <td className="py-3 px-3">
+                      <td className={`py-3 px-3 sticky left-[105px] z-[5] shadow-[8px_0_12px_-8px_rgba(15,23,42,0.18)] ${stickyBg}`}>
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm shadow-indigo-600/20">
                             {displayName.trim().slice(0, 1).toUpperCase()}
