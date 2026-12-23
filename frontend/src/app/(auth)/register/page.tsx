@@ -190,7 +190,7 @@ export default function RegisterPage() {
             placeholder="+971 50 000 0000"
           />
           <TextField
-            label="Business contact numbers (optional)"
+            label="Business numbers (optional)"
             icon={Phone}
             type="tel"
             autoComplete="tel"
@@ -210,16 +210,16 @@ export default function RegisterPage() {
             onChange={(e) => setBusinessCity(e.target.value)}
             placeholder="Dubai"
           />
+          <TextField
+            label="Country (optional)"
+            icon={Globe}
+            type="text"
+            autoComplete="country-name"
+            value={businessCountry}
+            onChange={(e) => setBusinessCountry(e.target.value)}
+            placeholder="United Arab Emirates"
+          />
         </div>
-        <TextField
-          label="Country (optional)"
-          icon={Globe}
-          type="text"
-          autoComplete="country-name"
-          value={businessCountry}
-          onChange={(e) => setBusinessCountry(e.target.value)}
-          placeholder="United Arab Emirates"
-        />
         <div className="pt-1">
           <SubmitButton loading={loading} loadingText="Registering business…">
             Register business
