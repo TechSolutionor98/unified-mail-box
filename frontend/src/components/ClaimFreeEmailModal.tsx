@@ -483,14 +483,15 @@ export const ClaimFreeEmailModal: React.FC<ClaimFreeEmailModalProps> = ({
 
       setTimeout(() => {
         setProvisionProgress(100);
-        setProvisioningStage('Mailbox provisioned! Opening DNS Setup guide...');
+        setProvisioningStage('Mailbox provisioned!');
       }, 1600);
 
       setTimeout(() => {
         setClaimedEmail(fullEmail);
         setClaimedPassword(password);
-        // Advance to Step 3: CONNECT_DNS so the user has the exact DNS records to enter at their registrar!
-        setStep('CONNECT_DNS');
+        // Muhammad 2026-12-23: DNS guide screen must NOT appear after
+        // creating a business email - go straight to success.
+        setStep('SUCCESS');
         onAccountClaimed();
       }, 2100);
 
