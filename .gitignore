@@ -28,3 +28,6 @@ coverage/
 playwright-report/
 test-results/
 .local-postgres/
+
+# Data-export backups (contain business data)
+backend/backups/

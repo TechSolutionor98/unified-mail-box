@@ -197,6 +197,19 @@ export class SyncService {
         }
       });
 
+      if (synced > 0) {
+        // Real-time admin notification (no-op unless Pusher keys saved).
+        import('../admin/pusher.service')
+          .then(({ PusherService }) => PusherService.notify('new-mail', {
+            title: 'New mail synced',
+            message: `${synced} new mail(s) saved for ${account.email}`,
+            email: account.email,
+            count: synced,
+            at: new Date().toISOString()
+          }))
+          .catch(() => {});
+      }
+
       return { synced, skipped, skippedDueToQuota, quotaExceeded, foldersChecked };
     } catch (err: any) {
       await prisma.emailAccount.update({

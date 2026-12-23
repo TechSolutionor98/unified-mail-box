@@ -2,6 +2,7 @@ import { app } from './app';
 import { env } from './config/env';
 import { EmailQueueService } from './modules/emails/email-queue.service';
 import { StorageService } from './modules/emails/storage.service';
+import { CronService } from './modules/admin/cron.service';
 
 const PORT = env.PORT || 5000;
 
@@ -13,6 +14,8 @@ EmailQueueService.initialize().catch((err) => {
 StorageService.recalculateAllAccounts().catch((err) => {
   console.warn('[Server] Storage recalculation notice:', err.message);
 });
+
+CronService.start();
 
 const server = app.listen(PORT, () => {
   console.log(`=======================================================`);

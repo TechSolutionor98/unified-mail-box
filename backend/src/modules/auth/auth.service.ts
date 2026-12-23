@@ -15,6 +15,7 @@ import { AuditService } from '../audit/audit.service';
 import { ConnectionTester } from '../accounts/connection-tester';
 import { AdminNotificationService } from '../admin/admin-notification.service';
 import { SyncService } from '../emails/sync.service';
+import { PusherService } from '../admin/pusher.service';
 
 export class AuthService {
   public static async register(input: RegisterInput, req?: Request) {
@@ -91,6 +92,13 @@ export class AuthService {
     };
 
     const token = jwt.sign(payload, env.JWT_SECRET, { expiresIn: '7d' });
+
+    PusherService.notify('business-registered', {
+      title: 'New business registered',
+      message: `${user.businessName || user.name} (${user.email}) just registered`,
+      email: user.email,
+      at: new Date().toISOString()
+    });
 
     return {
       user: this.sanitizeUser(user),

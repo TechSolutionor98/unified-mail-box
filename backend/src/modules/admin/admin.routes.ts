@@ -10,6 +10,9 @@ import { DomainAssignmentService } from './domain-assignment.service';
 import { DomainRequestService } from './domain-request.service';
 import { AdminNotificationService } from './admin-notification.service';
 import { SuperSettingsService } from './super-settings.service';
+import { BackupService } from './backup.service';
+import { CronService } from './cron.service';
+import { PusherService } from './pusher.service';
 import { AuthService } from '../auth/auth.service';
 
 const router = Router();
@@ -955,6 +958,77 @@ router.put('/super-settings/:section', ...superAdminOnly, async (req, res, next)
   } catch (error) {
     next(error);
   }
+});
+
+// ---- Backup (real data-export files, super admin only) ----
+router.get('/backups', ...superAdminOnly, async (_req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: BackupService.listBackups() });
+  } catch (error) { next(error); }
+});
+
+router.post('/backups/run', ...superAdminOnly, async (req, res, next) => {
+  try {
+    const backup = await BackupService.createBackup('manual');
+    await AuditService.log({ actorId: req.user!.id, action: 'BACKUP_CREATED', targetType: 'BACKUP', targetId: backup.name, metadata: { sizeBytes: backup.sizeBytes } }).catch(() => {});
+    res.status(201).json({ success: true, message: `Backup created: ${backup.name}`, data: backup });
+  } catch (error) { next(error); }
+});
+
+router.get('/backups/:name/download', ...superAdminOnly, async (req, res, next) => {
+  try {
+    res.download(BackupService.backupPath(req.params.name), req.params.name);
+  } catch (error: any) {
+    res.status(404).json({ success: false, error: error.message || 'Backup not found' });
+  }
+});
+
+router.delete('/backups/:name', ...superAdminOnly, async (req, res, next) => {
+  try {
+    BackupService.deleteBackup(req.params.name);
+    res.status(200).json({ success: true, message: 'Backup deleted' });
+  } catch (error: any) {
+    res.status(404).json({ success: false, error: error.message || 'Backup not found' });
+  }
+});
+
+// ---- Cron jobs (built-in scheduler status + manual run) ----
+router.get('/cron/status', ...superAdminOnly, async (_req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await CronService.getStatus() });
+  } catch (error) { next(error); }
+});
+
+router.post('/cron/run/:job', ...superAdminOnly, async (req, res, next) => {
+  try {
+    const job = req.params.job;
+    if (!['mailSync', 'packageExpiry', 'autoBackup'].includes(job)) {
+      res.status(404).json({ success: false, error: 'Unknown cron job' });
+      return;
+    }
+    const result = await CronService.runNow(job as any);
+    res.status(200).json({ success: true, message: result, data: await CronService.getStatus() });
+  } catch (error) { next(error); }
+});
+
+// ---- Pusher (real-time admin notifications) ----
+router.get('/pusher-config', ...adminOnly, async (_req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await PusherService.getPublicConfig() });
+  } catch (error) { next(error); }
+});
+
+router.post('/pusher/test', ...superAdminOnly, async (_req, res) => {
+  const result = await PusherService.trigger('test-event', {
+    title: 'Pusher test',
+    message: 'Pusher is working — this is a test notification.',
+    at: new Date().toISOString()
+  });
+  if (!result.sent) {
+    res.status(400).json({ success: false, error: result.error || 'Pusher test failed' });
+    return;
+  }
+  res.status(200).json({ success: true, message: 'Test event sent — check the admin panel toast' });
 });
 
 router.post('/notifications/test-email', ...adminOnly, async (req, res, next) => {

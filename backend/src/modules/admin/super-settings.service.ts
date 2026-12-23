@@ -81,17 +81,15 @@ export const SUPER_SETTINGS_SECTIONS: Record<string, Record<string, FieldDef>> =
   },
   cronJobs: {
     mailSyncEnabled: { type: 'boolean', def: true },
-    packageExpiryEnabled: { type: 'boolean', def: true }
+    mailSyncIntervalMinutes: { type: 'number', def: 15 },
+    packageExpiryEnabled: { type: 'boolean', def: true },
+    expiryAlertDays: { type: 'number', def: 5 }
   },
   pusher: {
     appId: { type: 'string', def: '', maxLength: 200 },
     key: { type: 'string', def: '' },
     secret: { type: 'secret', def: '' },
     cluster: { type: 'string', def: '' }
-  },
-  additionalCode: {
-    customJs: { type: 'string', def: '', maxLength: 50000 },
-    customCss: { type: 'string', def: '', maxLength: 50000 }
   }
 };
 
@@ -236,6 +234,24 @@ export class SuperSettingsService {
     }
 
     return publicView(section, raw);
+  }
+
+  /** Internal values with secrets decrypted — backend use only, never send to a client. */
+  public static async getInternalValues(section: string): Promise<Record<string, any>> {
+    const raw = await readRaw(section);
+    const out: Record<string, any> = {};
+    for (const [field, def] of Object.entries(SUPER_SETTINGS_SECTIONS[section] || {})) {
+      if (def.type === 'secret') {
+        try {
+          out[field] = raw[`${field}Encrypted`] ? String(defaultVault.decrypt(raw[`${field}Encrypted`])) : '';
+        } catch {
+          out[field] = '';
+        }
+      } else {
+        out[field] = raw[field] !== undefined ? raw[field] : def.def;
+      }
+    }
+    return out;
   }
 
   /** Offline payment details for the user Packages page (non-secret). */

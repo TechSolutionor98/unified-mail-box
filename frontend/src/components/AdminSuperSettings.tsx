@@ -8,7 +8,8 @@ import {
   DatabaseBackup,
   Clock,
   Radio,
-  Code2,
+  Trash2,
+  Play,
   RefreshCw,
   Save,
   Send,
@@ -26,8 +27,7 @@ const MENU = [
   { id: 'paymentGateways', label: 'Payment Gateways', Icon: CreditCard },
   { id: 'backup', label: 'Backup', Icon: DatabaseBackup },
   { id: 'cronJobs', label: 'Cron Jobs', Icon: Clock },
-  { id: 'pusher', label: 'Pusher Settings', Icon: Radio },
-  { id: 'additionalCode', label: 'Additional Javascript and CSS', Icon: Code2 }
+  { id: 'pusher', label: 'Pusher Settings', Icon: Radio }
 ] as const;
 
 const inputCls =
@@ -102,6 +102,11 @@ export function AdminSuperSettings({
   const [saving, setSaving] = useState(false);
   const [testRecipient, setTestRecipient] = useState('');
   const [sendingTest, setSendingTest] = useState(false);
+  const [backups, setBackups] = useState<any[]>([]);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [cronStatus, setCronStatus] = useState<any>(null);
+  const [cronBusy, setCronBusy] = useState<string | null>(null);
+  const [pusherBusy, setPusherBusy] = useState(false);
 
   const v: Values = values[section] || {};
   const set = (field: string, value: any) =>
@@ -175,6 +180,88 @@ export function AdminSuperSettings({
     } catch (err: any) {
       showToast('error', err.response?.data?.error || 'Export failed');
     }
+  };
+
+
+  const loadBackups = useCallback(async () => {
+    try {
+      const res = await api.get('/admin/backups');
+      setBackups(res.data?.data || []);
+    } catch { /* list stays empty, run button still works */ }
+  }, []);
+
+  const loadCronStatus = useCallback(async () => {
+    try {
+      const res = await api.get('/admin/cron/status');
+      setCronStatus(res.data?.data || null);
+    } catch { /* status optional */ }
+  }, []);
+
+  useEffect(() => {
+    if (section === 'backup') loadBackups();
+    if (section === 'cronJobs') loadCronStatus();
+  }, [section, loadBackups, loadCronStatus]);
+
+  const runBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const res = await api.post('/admin/backups/run');
+      showToast('success', res.data?.message || 'Backup created');
+      await loadBackups();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Backup failed');
+    } finally { setBackupBusy(false); }
+  };
+
+  const downloadBackup = async (name: string) => {
+    try {
+      const res = await api.get(`/admin/backups/${encodeURIComponent(name)}/download`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = name; a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      showToast('error', 'Download failed');
+    }
+  };
+
+  const deleteBackup = async (name: string) => {
+    try {
+      await api.delete(`/admin/backups/${encodeURIComponent(name)}`);
+      showToast('success', 'Backup deleted');
+      await loadBackups();
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Delete failed');
+    }
+  };
+
+  const runCronJob = async (job: string) => {
+    setCronBusy(job);
+    try {
+      const res = await api.post(`/admin/cron/run/${job}`);
+      showToast('success', res.data?.message || 'Job finished');
+      setCronStatus(res.data?.data || cronStatus);
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Job failed');
+      loadCronStatus();
+    } finally { setCronBusy(null); }
+  };
+
+  const sendPusherTest = async () => {
+    setPusherBusy(true);
+    try {
+      const res = await api.post('/admin/pusher/test');
+      showToast('success', res.data?.message || 'Test event sent');
+    } catch (err: any) {
+      showToast('error', err.response?.data?.error || 'Pusher test failed — save valid keys first');
+    } finally { setPusherBusy(false); }
+  };
+
+  const fmtSize = (bytes: number) => bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  const jobStatusLine = (job: string) => {
+    const st = cronStatus?.[job];
+    if (!st?.lastRunAt) return 'Not run yet';
+    return `Last run: ${new Date(st.lastRunAt).toLocaleString()} — ${st.lastResult || ''}`;
   };
 
   const secretProps = (field: string, placeholder: string) => ({
@@ -284,23 +371,6 @@ export function AdminSuperSettings({
                     <Field label="Admin notification email:">
                       <input {...textProps('adminNotificationEmail', 'admin@example.com')} />
                     </Field>
-                  </div>
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <Toggle
-                      label="Allow businesses to use Superadmin email configuration"
-                      checked={Boolean(v.allowBusinessUseSuperadminSmtp)}
-                      onChange={(val) => set('allowBusinessUseSuperadminSmtp', val)}
-                    />
-                    <Toggle
-                      label="Enable new business registration email"
-                      checked={Boolean(v.enableNewBusinessRegistrationEmail)}
-                      onChange={(val) => set('enableNewBusinessRegistrationEmail', val)}
-                    />
-                    <Toggle
-                      label="Enable new subscription email"
-                      checked={Boolean(v.enableNewSubscriptionEmail)}
-                      onChange={(val) => set('enableNewSubscriptionEmail', val)}
-                    />
                   </div>
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-4">
                     <Toggle
@@ -479,11 +549,15 @@ export function AdminSuperSettings({
               {section === 'backup' && (
                 <div className="space-y-4">
                   <Note>
-                    Backup preferences are saved here. The automatic backup runner is not active yet — use
-                    Export settings below for a real copy of these settings today.
+                    Backups are real data-export files (businesses, packages, coupons, subscriptions,
+                    domain requests, mailbox list, settings) saved on the server in backend/backups.
+                    Password hashes, mailbox passwords and secret keys are NOT included, and this is
+                    not a full MySQL dump — restore is manual. Auto-backup runs on the schedule below;
+                    old backups past the retention days are deleted automatically.
                   </Note>
                   <Toggle
                     label="Enable auto-backup"
+                    hint="The built-in scheduler creates backups automatically on the chosen frequency."
                     checked={Boolean(v.autoBackupEnabled)}
                     onChange={(val) => set('autoBackupEnabled', val)}
                   />
@@ -509,96 +583,146 @@ export function AdminSuperSettings({
                       />
                     </Field>
                   </div>
-                  <button
-                    type="button"
-                    onClick={exportSettings}
-                    className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-50 transition shadow-sm flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Export settings (JSON)
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={runBackup}
+                      disabled={backupBusy}
+                      className="press px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 text-white text-xs font-extrabold shadow-md shadow-emerald-600/25 flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {backupBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                      {backupBusy ? 'Creating backup…' : 'Run Backup Now'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={exportSettings}
+                      className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-50 transition shadow-sm flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export settings (JSON)
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-extrabold text-slate-900 dark:text-white">Saved backups</h4>
+                    {backups.length === 0 ? (
+                      <p className="text-xs text-slate-400">No backups yet — click Run Backup Now to create the first one.</p>
+                    ) : backups.map((b) => (
+                      <div key={b.name} className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{b.name}</p>
+                          <p className="text-[11px] text-slate-400">{new Date(b.createdAt).toLocaleString()} · {fmtSize(b.sizeBytes)}</p>
+                        </div>
+                        <button type="button" onClick={() => downloadBackup(b.name)} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-bold flex items-center gap-1">
+                          <Download className="w-3 h-3" /> Download
+                        </button>
+                        <button type="button" onClick={() => deleteBackup(b.name)} className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-500/30 bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 text-[11px] font-bold flex items-center gap-1">
+                          <Trash2 className="w-3 h-3" /> Delete
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
               {section === 'cronJobs' && (
                 <div className="space-y-4">
                   <Note>
-                    To send subscription expiry alert &amp; automated application backup process you must set up
-                    a cron job with this command:
+                    These jobs run automatically inside the backend — no cPanel/crontab setup needed.
+                    Changes apply within a minute of saving. Use Run now to test a job immediately.
                   </Note>
-                  <div className="rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 p-4">
-                    <code className="block text-[11px] font-mono text-slate-700 dark:text-slate-200 break-all">
-                      * * * * * php /home/USERNAME/domains/DOMAIN/public_html/artisan schedule:run &gt;&gt; /dev/null 2&gt;&amp;1
-                    </code>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Set it in cron jobs tab in cpanel or directadmin, or similar panel.
-                    <br />
-                    Or edit crontab if using cloud/dedicated hosting.
-                    <br />
-                    Or contact hosting for help with cron job settings.
-                  </p>
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  <div className="space-y-3">
                     <Toggle
                       label="Mail sync job"
                       hint="Periodically sync previous mails for mailboxes into the database."
                       checked={v.mailSyncEnabled !== false}
                       onChange={(val) => set('mailSyncEnabled', val)}
                     />
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <Field label="Sync every (minutes)">
+                        <input
+                          type="number"
+                          min={1}
+                          value={v.mailSyncIntervalMinutes ?? 15}
+                          onChange={(e) => set('mailSyncIntervalMinutes', Number(e.target.value))}
+                          className={inputCls}
+                        />
+                      </Field>
+                      <Field label="Expiry alert before (days)">
+                        <input
+                          type="number"
+                          min={0}
+                          value={v.expiryAlertDays ?? 5}
+                          onChange={(e) => set('expiryAlertDays', Number(e.target.value))}
+                          className={inputCls}
+                        />
+                      </Field>
+                    </div>
                     <Toggle
                       label="Package expiry check"
-                      hint="Check subscriptions and expire packages past their end date."
+                      hint="Daily check: email the business and admin before a package expires (once per expiry)."
                       checked={v.packageExpiryEnabled !== false}
                       onChange={(val) => set('packageExpiryEnabled', val)}
                     />
+                  </div>
+                  <div className="space-y-2">
+                    {[
+                      { job: 'mailSync', label: 'Mail sync' },
+                      { job: 'packageExpiry', label: 'Package expiry alerts' },
+                      { job: 'autoBackup', label: 'Auto-backup' }
+                    ].map(({ job, label }) => (
+                      <div key={job} className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-800 dark:text-slate-100">{label}</p>
+                          <p className="text-[11px] text-slate-400 break-words">{jobStatusLine(job)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => runCronJob(job)}
+                          disabled={cronBusy === job}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
+                        >
+                          {cronBusy === job ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                          Run now
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
 
               {section === 'pusher' && (
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <Field label="PUSHER APP ID:">
-                    <input {...textProps('appId', 'PUSHER APP ID')} />
-                  </Field>
-                  <Field label="PUSHER APP KEY:">
-                    <input {...textProps('key', 'PUSHER APP KEY')} />
-                  </Field>
-                  <Field label="PUSHER APP SECRET:">
-                    <input {...secretProps('secret', 'PUSHER APP SECRET')} />
-                  </Field>
-                  <Field label="PUSHER APP CLUSTER:">
-                    <input {...textProps('cluster', 'PUSHER APP CLUSTER')} />
-                  </Field>
+                <div className="space-y-4">
+                  <Note>
+                    Add your Pusher app keys (from pusher.com) and save — the admin panel will then
+                    show live toast notifications for new package requests, new business registrations
+                    and newly synced mail. Without keys, nothing loads and no notifications are sent.
+                  </Note>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <Field label="PUSHER APP ID:">
+                      <input {...textProps('appId', 'PUSHER APP ID')} />
+                    </Field>
+                    <Field label="PUSHER APP KEY:">
+                      <input {...textProps('key', 'PUSHER APP KEY')} />
+                    </Field>
+                    <Field label="PUSHER APP SECRET:">
+                      <input {...secretProps('secret', 'PUSHER APP SECRET')} />
+                    </Field>
+                    <Field label="PUSHER APP CLUSTER:">
+                      <input {...textProps('cluster', 'e.g. ap2')} />
+                    </Field>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={sendPusherTest}
+                    disabled={pusherBusy}
+                    className="press px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 text-white text-xs font-extrabold shadow-md shadow-emerald-600/25 flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {pusherBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    {pusherBusy ? 'Sending…' : 'Send Test Event'}
+                  </button>
+                  <p className="text-[11px] text-slate-400">Save the keys first, then send the test — a toast should appear in this admin panel.</p>
                 </div>
               )}
 
-              {section === 'additionalCode' && (
-                <div className="space-y-4">
-                  <Note>
-                    Code is saved only — it is not injected into pages yet. Injection needs a security
-                    review first, because custom Javascript runs in every visitor&apos;s browser.
-                  </Note>
-                  <Field label="Additional Javascript">
-                    <textarea
-                      value={v.customJs || ''}
-                      onChange={(e) => set('customJs', e.target.value)}
-                      rows={8}
-                      spellCheck={false}
-                      placeholder="// Custom Javascript"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </Field>
-                  <Field label="Additional CSS">
-                    <textarea
-                      value={v.customCss || ''}
-                      onChange={(e) => set('customCss', e.target.value)}
-                      rows={8}
-                      spellCheck={false}
-                      placeholder="/* Custom CSS */"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </Field>
-                </div>
-              )}
 
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
                 <button

@@ -3,6 +3,7 @@ import { prisma } from '../../db';
 import { authenticate } from '../rbac/guards';
 import { AdminNotificationService } from '../admin/admin-notification.service';
 import { SuperSettingsService } from '../admin/super-settings.service';
+import { PusherService } from '../admin/pusher.service';
 
 /**
  * User-facing packages: businesses see the packages the admin created
@@ -295,6 +296,14 @@ router.post('/:id/request', authenticate, async (req, res, next) => {
         ip,
         userAgent: req.headers['user-agent'] || null
       }
+    });
+
+    PusherService.notify('package-request', {
+      title: 'Package request',
+      message: `${business.businessName || business.email} requested "${pkg.name}"`,
+      email: business.email,
+      packageName: pkg.name,
+      at: new Date().toISOString()
     });
 
     let emailSent = false;

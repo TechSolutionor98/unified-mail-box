@@ -276,6 +276,46 @@ export default function AdminPage() {
     setTimeout(() => setToast(null), 4000);
   };
 
+  // Pusher real-time notifications: only loads pusher-js (CDN) when the
+  // super admin has saved Pusher keys; otherwise nothing loads at all.
+  useEffect(() => {
+    let pusher: any = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api.get('/admin/pusher-config');
+        const cfg = res.data?.data;
+        if (cancelled || !cfg?.enabled || !cfg.key || !cfg.cluster) return;
+        await new Promise<void>((resolve, reject) => {
+          if ((window as any).Pusher) return resolve();
+          const script = document.createElement('script');
+          script.src = 'https://js.pusher.com/8.2.0/pusher.min.js';
+          script.onload = () => resolve();
+          script.onerror = () => reject(new Error('pusher-js failed to load'));
+          document.head.appendChild(script);
+        });
+        if (cancelled) return;
+        pusher = new (window as any).Pusher(cfg.key, { cluster: cfg.cluster });
+        const channel = pusher.subscribe(cfg.channel || 'admin-notifications');
+        const onEvent = (data: any) => {
+          const message = data?.message || data?.title || 'New notification';
+          setToast({ type: 'success', message });
+          setTimeout(() => setToast(null), 6000);
+        };
+        ['package-request', 'business-registered', 'new-mail', 'test-event'].forEach((ev) =>
+          channel.bind(ev, onEvent)
+        );
+      } catch {
+        // Pusher not configured / unreachable — admin panel works without it.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      try { pusher?.disconnect(); } catch { /* ignore */ }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const fetchHostingerDomains = async () => {
     try {
       const res = await api.get('/admin/hostinger/domains');
