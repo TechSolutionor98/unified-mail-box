@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Mail,
   Plus,
@@ -143,6 +144,7 @@ const isAccountRestricted = (acc: ConnectedAccount) =>
   acc.status !== 'ACTIVE' || Boolean(acc.receiveSuspended) || Boolean(acc.loginSuspended) || Boolean(acc.sendRestriction && acc.sendRestriction !== 'ALLOW');
 
 export default function InboxPage() {
+  const router = useRouter();
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
@@ -1299,7 +1301,7 @@ export default function InboxPage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => setIsClaimModalOpen(true)}
+                  onClick={() => selectedDomainView ? router.push(`/email-accounts/create?domain=${encodeURIComponent(selectedDomainView)}`) : setIsClaimModalOpen(true)}
                   className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-brand-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-bold transition shadow-xl shadow-indigo-600/25 flex items-center gap-2.5 active:scale-[0.98]"
                 >
                   <Plus className="w-5 h-5" />
@@ -1438,7 +1440,7 @@ export default function InboxPage() {
                     </button>
 
                     <button
-                      onClick={() => setIsClaimModalOpen(true)}
+                      onClick={() => selectedDomainView ? router.push(`/email-accounts/create?domain=${encodeURIComponent(selectedDomainView)}`) : setIsClaimModalOpen(true)}
                       className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1656,8 +1658,7 @@ export default function InboxPage() {
                                         title: 'Create Mailbox',
                                         desc: `New email address on ${domain}`,
                                         action: () => {
-                                          setSelectedDomainView(domain);
-                                          setIsClaimModalOpen(true);
+                                          router.push(`/email-accounts/create?domain=${encodeURIComponent(domain)}`);
                                         }
                                       }
                                     ].map((item) => (
@@ -1760,7 +1761,7 @@ export default function InboxPage() {
                     </button>
 
                     <button
-                      onClick={() => setIsClaimModalOpen(true)}
+                      onClick={() => router.push(selectedDomainView ? `/email-accounts/create?domain=${encodeURIComponent(selectedDomainView)}` : '/email-accounts/create')}
                       className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1820,7 +1821,7 @@ export default function InboxPage() {
                       </p>
                     </div>
                     <button
-                      onClick={() => setIsClaimModalOpen(true)}
+                      onClick={() => router.push(selectedDomainView ? `/email-accounts/create?domain=${encodeURIComponent(selectedDomainView)}` : '/email-accounts/create')}
                       className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-purple-600/25 inline-flex items-center gap-2"
                     >
                       <Plus className="w-4 h-4" /> Create Mailbox (@{selectedDomainView})

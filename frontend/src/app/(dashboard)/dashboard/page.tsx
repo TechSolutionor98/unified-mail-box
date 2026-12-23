@@ -328,7 +328,7 @@ export default function DashboardPage() {
             )}
             <button
               type="button"
-              onClick={() => setIsClaimOpen(true)}
+              onClick={() => router.push(activeDomain ? `/email-accounts/create?domain=${encodeURIComponent(activeDomain)}` : '/email-accounts/create')}
               className="inline-flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 hover:underline font-bold"
             >
               <Mail className="w-3.5 h-3.5" />
