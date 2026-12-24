@@ -1278,8 +1278,8 @@ export default function InboxPage() {
             </div>
 
             {/* Storage usage left, wheel graph right */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border shadow-sm space-y-3 ${isStorageFull ? 'border-red-300 dark:border-red-500/40' : 'border-slate-200 dark:border-slate-800/80'}`}>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            <div className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border shadow-sm flex flex-col justify-center gap-4 h-full ${isStorageFull ? 'border-red-300 dark:border-red-500/40' : 'border-slate-200 dark:border-slate-800/80'}`}>
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2"><HardDrive className={`w-4 h-4 ${isStorageFull ? 'text-red-500' : 'text-indigo-500'}`} /> Account Storage Usage</span>
                 <span className={`font-extrabold font-mono ${isStorageFull ? 'text-red-600 dark:text-red-400' : 'text-indigo-600 dark:text-indigo-400'}`}>{formatStorage(userQuota?.usedBytes)} Used of {totalCapacityGB} GB Total</span>
@@ -1301,9 +1301,9 @@ export default function InboxPage() {
             </div>
 
 
-            <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex items-center justify-center gap-8">
-              <div className="relative w-44 h-44 shrink-0">
-                <svg viewBox="0 0 120 120" className="w-44 h-44 -rotate-90">
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex items-center justify-center gap-8 h-full py-6">
+              <div className="relative w-36 h-36 shrink-0">
+                <svg viewBox="0 0 120 120" className="w-36 h-36 -rotate-90">
                   <circle cx="60" cy="60" r="46" fill="none" strokeWidth="22" className="stroke-slate-200 dark:stroke-slate-700" />
                   <circle cx="60" cy="60" r="46" fill="none" strokeWidth="22" className="stroke-emerald-500 transition-all duration-700" strokeDasharray={`${Math.max(totalUsedGB > 0 ? 8 : 0, (Math.min(100, totalCapacityGB > 0 ? (totalUsedGB / totalCapacityGB) * 100 : 0) / 100) * 289.03)} 289.03`} />
                 </svg>
