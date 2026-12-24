@@ -808,7 +808,7 @@ export default function InboxPage() {
   const openWebmailForAccount = (acc: ConnectedAccount) => {
     // Directly select this mailbox and show all its mails in webmail.
     setSelectedAccountId(acc.id);
-    setSelectedFolder('inbox');
+    setSelectedFolder('INBOX');
     setSelectedEmail(null);
     setViewMode('webmail');
   };
