@@ -1277,7 +1277,8 @@ export default function InboxPage() {
               </div>
             </div>
 
-            {/* STORAGE PROGRESS BAR CARD */}
+            {/* Storage usage left, wheel graph right */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border shadow-sm space-y-3 ${isStorageFull ? 'border-red-300 dark:border-red-500/40' : 'border-slate-200 dark:border-slate-800/80'}`}>
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2"><HardDrive className={`w-4 h-4 ${isStorageFull ? 'text-red-500' : 'text-indigo-500'}`} /> Account Storage Usage</span>
@@ -1297,6 +1298,27 @@ export default function InboxPage() {
                   <span>Storage limit reached ({totalCapacityGB} GB). New incoming or outgoing emails will not be saved, sent, or received until you delete emails or increase your total storage.</span>
                 </div>
               )}
+            </div>
+
+
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex items-center justify-center gap-8">
+              <div className="relative w-44 h-44 shrink-0">
+                <svg viewBox="0 0 120 120" className="w-44 h-44 -rotate-90">
+                  <circle cx="60" cy="60" r="46" fill="none" strokeWidth="22" className="stroke-slate-200 dark:stroke-slate-700" />
+                  <circle cx="60" cy="60" r="46" fill="none" strokeWidth="22" className="stroke-emerald-500 transition-all duration-700" strokeDasharray={`${Math.max(totalUsedGB > 0 ? 8 : 0, (Math.min(100, totalCapacityGB > 0 ? (totalUsedGB / totalCapacityGB) * 100 : 0) / 100) * 289.03)} 289.03`} />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-xl font-extrabold font-mono text-slate-900 dark:text-white">{totalCapacityGB > 0 ? ((totalUsedGB / totalCapacityGB) * 100).toFixed(2) : '0.00'}%</span>
+                  <span className="text-[10px] font-bold text-slate-400">Used</span>
+                </div>
+              </div>
+              <div className="space-y-3 text-xs">
+                <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100">Storage Wheel</p>
+                <p className="flex items-center gap-2 text-slate-500 dark:text-slate-400"><span className="w-3 h-3 rounded-sm bg-emerald-500 inline-block" /> Used: <strong className="text-slate-800 dark:text-slate-100">{formatStorage(userQuota?.usedBytes)}</strong></p>
+                <p className="flex items-center gap-2 text-slate-500 dark:text-slate-400"><span className="w-3 h-3 rounded-sm bg-slate-300 dark:bg-slate-600 inline-block" /> Free: <strong className="text-slate-800 dark:text-slate-100">{remainingFreeGB} GB</strong></p>
+                <p className="text-slate-400">Total: <strong className="text-slate-800 dark:text-slate-100">{totalCapacityGB} GB</strong></p>
+              </div>
+            </div>
             </div>
 
             {/* 1. HOSTINGER-STYLE VIEW: DOMAINS VIEW VS SPECIFIC DOMAIN MAILBOXES VIEW */}
