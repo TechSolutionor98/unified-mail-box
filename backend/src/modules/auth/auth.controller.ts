@@ -75,6 +75,19 @@ export class AuthController {
     }
   }
 
+  public static async declineInvite(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.declineInvitation(String(req.body?.token || ''));
+      res.status(200).json({
+        success: true,
+        message: 'Invitation cancelled. This link no longer works — the account owner will have to send a new invitation.',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public static async reauthenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const validated = reauthSchema.parse(req.body);

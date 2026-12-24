@@ -76,7 +76,7 @@ export class SubUsersService {
     await this.requireParent(parentId);
     const subs = await prisma.user.findMany({
       where: { parentId },
-      select: { id: true, name: true, email: true, status: true, createdAt: true, lastLoginAt: true, inviteExpiresAt: true, inviteAcceptedAt: true },
+      select: { id: true, name: true, email: true, status: true, createdAt: true, lastLoginAt: true, inviteExpiresAt: true, inviteAcceptedAt: true, inviteDeclinedAt: true },
       orderBy: { createdAt: 'desc' }
     });
     const result = [];
@@ -362,12 +362,14 @@ export class SubUsersService {
       where: { id: sub.id },
       data: {
         inviteTokenHash: hashInviteToken(token),
-        inviteExpiresAt: new Date(Date.now() + INVITE_EXPIRY_MS)
+        inviteExpiresAt: new Date(Date.now() + INVITE_EXPIRY_MS),
+        inviteDeclinedAt: null
       }
     });
 
     const businessName = parent.businessName || parent.name;
     const acceptUrl = `${env.CLIENT_URL.replace(/\/$/, '')}/accept-invite?token=${token}`;
+    const cancelUrl = `${acceptUrl}&action=cancel`;
     const text = [
       `Hello ${sub.name},`,
       '',
@@ -376,16 +378,19 @@ export class SubUsersService {
       'Accept the invitation to activate your login:',
       acceptUrl,
       '',
+      'Do not want to join? Cancel this invitation:',
+      cancelUrl,
+      '',
       'This link expires in 7 days. Until you accept, you cannot sign in.',
-      'If you were not expecting this invitation, you can ignore this email.'
+      'If you cancel, this link will stop working and the account owner will have to send a new invitation.'
     ].join('\n');
     const html = `
       <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1e293b">
         <h2 style="margin:0 0 12px">You are invited to Unified Mail</h2>
         <p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${escapeHtml(sub.name)}, <strong>${escapeHtml(businessName)}</strong> (${escapeHtml(parent.email)}) has invited you to join their Unified Mail account as a sub-user.</p>
         <p style="margin:0 0 20px;font-size:14px;line-height:1.6">Accept the invitation to activate your login. Until you accept, you cannot sign in.</p>
-        <p style="margin:0 0 20px"><a href="${acceptUrl}" style="display:inline-block;padding:12px 24px;border-radius:10px;background:#4f46e5;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px">Accept Invitation</a></p>
-        <p style="margin:0;font-size:12px;color:#64748b;line-height:1.6">This link expires in 7 days. If the button does not work, open this address:<br>${acceptUrl}<br><br>If you were not expecting this invitation, you can ignore this email.</p>
+        <p style="margin:0 0 20px"><a href="${acceptUrl}" style="display:inline-block;padding:12px 24px;border-radius:10px;background:#4f46e5;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px">Accept Invitation</a> <a href="${cancelUrl}" style="display:inline-block;padding:12px 24px;border-radius:10px;background:#ffffff;color:#dc2626;border:1px solid #fecaca;text-decoration:none;font-weight:bold;font-size:14px;margin-left:8px">Cancel Invitation</a></p>
+        <p style="margin:0;font-size:12px;color:#64748b;line-height:1.6">This link expires in 7 days. If the button does not work, open this address:<br>${acceptUrl}<br><br>If you cancel, this link will stop working and the account owner will have to send a new invitation.</p>
       </div>`;
 
     return AdminNotificationService.sendSystemEmail({
@@ -475,6 +480,33 @@ export class SubUsersService {
       targetType: 'USER',
       targetId: user.id,
       metadata: { email: user.email, passwordSetByInvitee: Boolean(newPassword) }
+    });
+    return { email: user.email, name: user.name };
+  }
+
+  /**
+   * Public: decline/cancel the invitation from the email link.
+   * The token is cleared, so the same link can neither accept nor
+   * decline again; the account stays PENDING_INVITE (login blocked)
+   * until the owner resends a fresh invitation.
+   */
+  public static async declineInvitation(token: string) {
+    const user = await this.findPendingInvite(token);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        inviteTokenHash: null,
+        inviteExpiresAt: null,
+        inviteDeclinedAt: new Date()
+      }
+    });
+    await AuditService.log({
+      actorId: user.id,
+      action: 'SUB_USER_INVITE_DECLINED',
+      targetUserId: user.id,
+      targetType: 'USER',
+      targetId: user.id,
+      metadata: { email: user.email }
     });
     return { email: user.email, name: user.name };
   }

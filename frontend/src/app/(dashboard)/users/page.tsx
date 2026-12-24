@@ -18,7 +18,8 @@ import {
   ShieldCheck,
   Globe,
   Clock,
-  Send
+  Send,
+  XCircle,
 } from 'lucide-react';
 
 interface SubUser {
@@ -32,6 +33,7 @@ interface SubUser {
   mailboxes: { id: string; email: string; status: string }[];
   inviteExpiresAt?: string | null;
   inviteAcceptedAt?: string | null;
+  inviteDeclinedAt?: string | null;
 }
 
 interface MyMailbox {
@@ -311,11 +313,15 @@ export default function UsersPage() {
                     <div className="min-w-0">
                       <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-2">
                         {sub.name}
-                        {sub.status === 'PENDING_INVITE' && (
+                        {sub.status === 'PENDING_INVITE' && (sub.inviteDeclinedAt ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30 shrink-0">
+                            <XCircle className="w-3 h-3" /> Invitation Cancelled
+                          </span>
+                        ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 shrink-0">
                             <Clock className="w-3 h-3" /> Invitation Pending
                           </span>
-                        )}
+                        ))}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{sub.email}</p>
                     </div>

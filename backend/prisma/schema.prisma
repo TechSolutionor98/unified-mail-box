@@ -100,10 +100,11 @@ model User {
   createdById          String?
   createdByLabel       String?
   // Sub-user invitation: only the SHA-256 hash of the emailed token is
-  // stored. Cleared on accept; inviteAcceptedAt records when.
+  // stored. Cleared on accept/decline; inviteAcceptedAt/inviteDeclinedAt record when.
   inviteTokenHash      String?                @unique
   inviteExpiresAt      DateTime?
   inviteAcceptedAt     DateTime?
+  inviteDeclinedAt     DateTime?
   parent               User?                  @relation("SubUsers", fields: [parentId], references: [id], onDelete: Cascade)
   subUsers             User[]                 @relation("SubUsers")
   createdAt            DateTime               @default(now())
