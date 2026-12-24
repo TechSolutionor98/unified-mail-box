@@ -1258,60 +1258,6 @@ export default function InboxPage() {
               </div>
             )}
 
-            {/* Hostinger Domain Management Hero Card */}
-            <div className="p-6 md:p-8 rounded-3xl bg-gradient-to-br from-purple-900 via-indigo-950 to-slate-950 text-white shadow-2xl relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border border-indigo-500/20">
-              <div className="absolute top-0 right-0 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-
-              <div className="space-y-2 z-10">
-                {selectedDomainView && (
-                  <Link
-                    href="/domains"
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center gap-1.5 w-fit mb-2"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" /> All Domains
-                  </Link>
-                )}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" /> {selectedDomainView ? selectedDomainView : 'Business Email'}
-                  </span>
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight font-mono">
-                  {selectedDomainView ? selectedDomainView : 'Your Email Domains'}
-                </h1>
-                <p className="text-xs sm:text-sm text-indigo-200/80 max-w-xl leading-relaxed">
-                  {selectedDomainView
-                    ? `Business mailboxes configured for @${selectedDomainView}.`
-                    : 'Manage your connected business domains. Click "Mailboxes" on any domain to view and configure its email accounts.'}
-                </p>
-              </div>
-
-              {/* PRIMARY ACTION BUTTONS */}
-              <div className="flex flex-wrap items-center gap-2.5 z-10 shrink-0">
-                {selectedDomainView && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedDnsDomain(selectedDomainView);
-                      setIsDnsModalOpen(true);
-                    }}
-                    className="px-4 py-3.5 rounded-2xl border border-white/20 hover:bg-white/10 text-white text-xs font-bold transition flex items-center gap-2"
-                  >
-                    <Globe className="w-4 h-4 text-sky-400" />
-                    <span>DNS Settings</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => selectedDomainView ? router.push(`/email-accounts/create?domain=${encodeURIComponent(selectedDomainView)}`) : setIsClaimModalOpen(true)}
-                  className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-brand-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-bold transition shadow-xl shadow-indigo-600/25 flex items-center gap-2.5 active:scale-[0.98]"
-                >
-                  <Plus className="w-5 h-5" />
-                  <span>{selectedDomainView ? `Create Mailbox (@${selectedDomainView})` : 'Add Domain / Create Mail'}</span>
-                </button>
-              </div>
-            </div>
-
             {/* STORAGE OVERVIEW METRIC CARDS (Total Storage, Storage Used, Available Storage) */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm">
