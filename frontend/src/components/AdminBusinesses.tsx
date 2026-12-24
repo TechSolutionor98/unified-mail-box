@@ -25,7 +25,7 @@ import {
   Ban
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { useAuth } from '@/lib/auth-context';
+import { useRouter } from 'next/navigation';
 import { StorageInput, formatStorage } from '@/components/StorageInput';
 import type { AdminPackage } from '@/components/AdminSuperSections';
 import type { CachedHostingerDomain } from '@/components/AssignDomainsModal';
@@ -304,10 +304,7 @@ export function AdminBusinesses({
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const { startImpersonation } = useAuth();
-  const [entering, setEntering] = useState<BusinessItem | null>(null);
-  const [enterBusy, setEnterBusy] = useState(false);
-  const [enterError, setEnterError] = useState<string | null>(null);
+  const router = useRouter();
 
   // Row Actions dropdown — fixed-position portal so the table's
   // overflow container can never clip it. Opens downward below the button.
@@ -516,22 +513,6 @@ export function AdminBusinesses({
       setDeleteError(err.response?.data?.error || 'Failed to delete the business');
     } finally {
       setDeleteBusy(false);
-    }
-  };
-
-  // Manage = enter the business owner's panel as admin (impersonation).
-  const confirmEnterPanel = async () => {
-    if (!entering || enterBusy) return;
-    setEnterBusy(true);
-    setEnterError(null);
-    try {
-      const res = await api.post(`/admin/businesses/${entering.id}/impersonate`);
-      const { token, user } = res.data.data;
-      startImpersonation(token, user);
-      window.location.href = '/dashboard';
-    } catch (err: any) {
-      setEnterError(err.response?.data?.error || 'Failed to enter the business panel');
-      setEnterBusy(false);
     }
   };
 
@@ -828,11 +809,8 @@ export function AdminBusinesses({
                 type="button"
                 role="menuitem"
                 className={itemClass}
-                title={`Enter ${displayName} panel as admin`}
-                onClick={run(() => {
-                  setEntering(b);
-                  setEnterError(null);
-                })}
+                title={`View ${displayName} details and users`}
+                onClick={run(() => router.push(`/admin/businesses/${b.id}`))}
               >
                 <Eye className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" /> Manage
               </button>
@@ -1280,63 +1258,6 @@ export function AdminBusinesses({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* ENTER BUSINESS PANEL CONFIRM */}
-      {entering && (
-        <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-amber-200 dark:border-amber-500/30 rounded-3xl shadow-2xl p-6 space-y-4 animate-pop">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center shrink-0">
-                <Eye className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-extrabold text-slate-900 dark:text-white text-base">
-                  Enter {entering.businessName || entering.name} panel?
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  You will go into this business&apos;s panel as {entering.name || 'the owner'} ({entering.email})
-                  and can do everything there — domains, mailboxes, users, packages. A banner will stay on top
-                  with a <span className="font-bold">Back to Admin</span> button. The session lasts 2 hours and
-                  is recorded in the audit log.
-                </p>
-                <p className="text-xs font-bold text-slate-600 dark:text-slate-300 mt-2">
-                  Login email and password cannot be changed from inside the panel.
-                </p>
-                {(entering.status || '').toUpperCase() === 'SUSPENDED' && (
-                  <p className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3 py-2 mt-2">
-                    This business is currently deactivated — you can still enter to fix things, but the owner
-                    cannot sign in until you Activate it.
-                  </p>
-                )}
-              </div>
-            </div>
-            {enterError && (
-              <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl px-3 py-2">
-                {enterError}
-              </p>
-            )}
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEntering(null)}
-                disabled={enterBusy}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmEnterPanel}
-                disabled={enterBusy}
-                className="press px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition shadow-md shadow-amber-600/25 disabled:opacity-50 inline-flex items-center gap-1.5"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                {enterBusy ? 'Entering...' : 'Enter Panel'}
-              </button>
-            </div>
           </div>
         </div>
       )}

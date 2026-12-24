@@ -756,8 +756,11 @@ export class AuthService {
 
     const target = await prisma.user.findUnique({ where: { id: businessId } });
     if (!target) fail('Business not found', 404);
-    if (target!.role !== Role.USER || target!.parentId) {
-      fail('Only a top-level business account panel can be entered', 400);
+    if (target!.role !== Role.USER) {
+      fail('Only a business account panel can be entered', 400);
+    }
+    if (target!.status === UserStatus.PENDING_INVITE) {
+      fail('This user has not accepted their invitation yet, so their panel cannot be entered', 403);
     }
     if (target!.id === admin.id) fail('You cannot enter your own panel this way', 400);
     if (target!.status === UserStatus.BANNED) {

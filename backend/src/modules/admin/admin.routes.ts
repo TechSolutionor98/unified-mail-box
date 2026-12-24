@@ -614,6 +614,133 @@ router.delete('/businesses/:id', ...adminOnly, async (req, res, next) => {
   }
 });
 
+
+// View Business page (Super Admin > All Businesses > Manage): business
+// details, package subscription history, owner + sub-users, domains.
+// Real data only — fields with no source are simply not returned.
+router.get('/businesses/:id/details', ...adminOnly, async (req, res, next) => {
+  try {
+    const business = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true, name: true, email: true, role: true, status: true, parentId: true,
+        isBusiness: true, businessName: true, ownerPhone: true, businessPhone: true,
+        businessAddress: true, businessCity: true, businessCountry: true,
+        businessWebsite: true, createdById: true, createdByLabel: true,
+        storageQuotaBytes: true, createdAt: true, lastLoginAt: true,
+        _count: { select: { emailAccounts: true, subUsers: true } },
+        emailAccounts: { select: { storageUsedBytes: true } },
+        domainAssignments: { select: { id: true, domain: true, createdAt: true }, orderBy: { domain: 'asc' } }
+      }
+    });
+    if (!business) { res.status(404).json({ success: false, error: 'Business not found' }); return; }
+    if (business.role !== Role.USER || business.parentId) {
+      res.status(400).json({ success: false, error: 'This account is not a top-level business account' });
+      return;
+    }
+
+    const [subUsers, subscriptions, assignAudits] = await Promise.all([
+      prisma.user.findMany({
+        where: { parentId: business.id },
+        select: {
+          id: true, name: true, email: true, role: true, status: true,
+          accessLevel: true, createdAt: true, lastLoginAt: true,
+          inviteExpiresAt: true, inviteAcceptedAt: true, inviteDeclinedAt: true,
+          domainAssignments: { select: { domain: true }, orderBy: { domain: 'asc' } }
+        },
+        orderBy: { createdAt: 'asc' }
+      }),
+      prisma.userPackage.findMany({
+        where: { userId: business.id },
+        orderBy: { startedAt: 'desc' },
+        select: {
+          id: true, status: true, couponCode: true, discountPercent: true,
+          startedAt: true, expiresAt: true, createdAt: true,
+          package: {
+            select: {
+              id: true, name: true, storageGB: true, price: true, currency: true,
+              priceInterval: true, intervalCount: true, trialDays: true
+            }
+          }
+        }
+      }),
+      // Who assigned each package (audit trail); matched by package name
+      // + nearest time in the frontend is overkill — return raw list and
+      // match server-side below by createdAt proximity.
+      prisma.auditLog.findMany({
+        where: { action: 'ADMIN_PACKAGE_ASSIGNED', targetUserId: business.id },
+        select: { createdAt: true, metadata: true, actor: { select: { name: true, email: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 50
+      })
+    ]);
+
+    const { emailAccounts, ...businessRest } = business;
+    res.status(200).json({
+      success: true,
+      data: {
+        business: {
+          ...businessRest,
+          createdBy: business.createdByLabel || null,
+          storageQuotaBytes: business.storageQuotaBytes.toString(),
+          storageUsedBytes: emailAccounts
+            .reduce((sum, a) => sum + BigInt(a.storageUsedBytes || 0), BigInt(0))
+            .toString(),
+          subUsersCount: business._count.subUsers,
+          mailboxesCount: business._count.emailAccounts
+        },
+        subUsers,
+        subscriptions: subscriptions.map((sub) => {
+          const audit = assignAudits.find(
+            (a) =>
+              Math.abs(new Date(a.createdAt).getTime() - new Date(sub.createdAt).getTime()) < 5 * 60 * 1000 &&
+              (a.metadata as any)?.package === sub.package.name
+          );
+          return {
+            ...sub,
+            trialEndsAt:
+              sub.package.trialDays > 0
+                ? new Date(new Date(sub.startedAt).getTime() + sub.package.trialDays * 24 * 60 * 60 * 1000)
+                : null,
+            paidVia: sub.couponCode
+              ? `Coupon ${sub.couponCode}${sub.discountPercent ? ` (-${sub.discountPercent}%)` : ''}`
+              : sub.package.price > 0
+                ? 'Manual / Offline'
+                : 'FREE',
+            assignedBy: audit ? audit.actor.name || audit.actor.email : null
+          };
+        })
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Login as a specific user of a business (owner or sub-user) from the
+// View Business page. Same impersonation session/banner/audit as Manage.
+router.post('/businesses/:id/users/:userId/impersonate', ...adminOnly, async (req, res, next) => {
+  try {
+    const target = await prisma.user.findUnique({
+      where: { id: req.params.userId },
+      select: { id: true, parentId: true, name: true, email: true }
+    });
+    if (!target || (target.id !== req.params.id && target.parentId !== req.params.id)) {
+      res.status(404).json({ success: false, error: 'User not found in this business' });
+      return;
+    }
+    const result = await AuthService.startImpersonation(req.user!, target.id, req);
+    res.status(200).json({
+      success: true,
+      message: `Entering ${result.user.name} (${result.user.email}) panel`,
+      data: result
+    });
+  } catch (error: any) {
+    if (error?.statusCode) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
+    next(error);
+  }
+});
+
 // Admin "Manage" → enter the business owner's panel (impersonation).
 // Returns a 2h portal session for the business user; the frontend swaps
 // tokens, shows a persistent banner, and restores the admin session on
