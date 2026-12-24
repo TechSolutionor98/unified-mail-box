@@ -157,6 +157,15 @@ export function DashboardShell({
       </header>
 
 
+      {user?.parentId && user?.accessLevel === 'READ_ONLY' && (
+        <div className="shrink-0 z-30 bg-sky-600 text-white px-4 sm:px-8 py-2 shadow-md">
+          <p className="flex items-center gap-2 text-xs sm:text-[13px] font-extrabold">
+            <Eye className="w-4 h-4 shrink-0" />
+            <span>Read-only access — you can view everything, but you cannot make changes. Ask the account owner to upgrade your access level.</span>
+          </p>
+        </div>
+      )}
+
       {user?.impersonatedBy && (
         <div className="shrink-0 z-30 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 text-white px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2 shadow-md">
           <p className="flex items-center gap-2 text-xs sm:text-[13px] font-extrabold min-w-0">

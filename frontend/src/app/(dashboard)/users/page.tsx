@@ -20,13 +20,45 @@ import {
   Clock,
   Send,
   XCircle,
+  Eye,
+  Pencil,
+  Crown,
 } from 'lucide-react';
+
+type AccessLevel = 'READ_ONLY' | 'EDIT' | 'ADMIN';
+
+const ACCESS_LEVELS: { value: AccessLevel; label: string; description: string; icon: any; badge: string }[] = [
+  {
+    value: 'READ_ONLY',
+    label: 'Read-only',
+    description: 'Can only view mail, mailboxes and domains. Cannot send, edit or delete anything.',
+    icon: Eye,
+    badge: 'bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30'
+  },
+  {
+    value: 'EDIT',
+    label: 'Edit',
+    description: 'Day-to-day work: send mail, create/edit mailboxes and DNS. Cannot manage sub-users, packages or domains purchase.',
+    icon: Pencil,
+    badge: 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30'
+  },
+  {
+    value: 'ADMIN',
+    label: 'Admin',
+    description: 'Full access like the account owner, including managing other sub-users.',
+    icon: Crown,
+    badge: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+  }
+];
+
+const levelMeta = (level?: string | null) => ACCESS_LEVELS.find((l) => l.value === level) || ACCESS_LEVELS[1];
 
 interface SubUser {
   id: string;
   name: string;
   email: string;
   status: string;
+  accessLevel?: AccessLevel;
   createdAt: string;
   lastLoginAt?: string | null;
   domains: string[];
@@ -57,11 +89,13 @@ export default function UsersPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [addForm, setAddForm] = useState({ name: '', email: '' });
   const [addDomains, setAddDomains] = useState<string[]>([]);
+  const [addAccessLevel, setAddAccessLevel] = useState<AccessLevel>('EDIT');
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
   const [accessFor, setAccessFor] = useState<SubUser | null>(null);
   const [accessDomains, setAccessDomains] = useState<string[]>([]);
+  const [accessLevel, setAccessLevel] = useState<AccessLevel>('EDIT');
   const [accessBusy, setAccessBusy] = useState(false);
 
   const [resetFor, setResetFor] = useState<SubUser | null>(null);
@@ -115,7 +149,8 @@ export default function UsersPage() {
       const res = await api.post('/accounts/sub-users', {
         name: addForm.name.trim(),
         email: addForm.email.trim(),
-        domains: addDomains
+        domains: addDomains,
+        accessLevel: addAccessLevel
       });
       showFeedback(
         res.data?.data?.invitationSent === false ? 'error' : 'success',
@@ -124,6 +159,7 @@ export default function UsersPage() {
       setShowAdd(false);
       setAddForm({ name: '', email: '' });
       setAddDomains([]);
+      setAddAccessLevel('EDIT');
       fetchAll();
     } catch (err: any) {
       setAddError(err.response?.data?.error || err.message || 'Failed to create sub-user');
@@ -134,6 +170,7 @@ export default function UsersPage() {
 
   const openAccess = (sub: SubUser) => {
     setAccessDomains(sub.domains || []);
+    setAccessLevel(sub.accessLevel || 'EDIT');
     setAccessFor(sub);
   };
 
@@ -142,6 +179,9 @@ export default function UsersPage() {
     setAccessBusy(true);
     try {
       const res = await api.put(`/accounts/sub-users/${accessFor.id}/domains`, { domains: accessDomains });
+      if (accessLevel !== (accessFor.accessLevel || 'EDIT')) {
+        await api.put(`/accounts/sub-users/${accessFor.id}/access-level`, { accessLevel });
+      }
       showFeedback('success', res.data?.message || 'Mailbox access updated');
       setAccessFor(null);
       fetchAll();
@@ -221,6 +261,40 @@ export default function UsersPage() {
     </div>
   );
 
+  const accessLevelCards = (selected: AccessLevel, setSelected: (v: AccessLevel) => void) => (
+    <div className="space-y-2">
+      {ACCESS_LEVELS.map((level) => {
+        const Icon = level.icon;
+        const active = selected === level.value;
+        return (
+          <label
+            key={level.value}
+            className={`flex items-start gap-3 px-3.5 py-3 rounded-2xl border cursor-pointer transition ${
+              active
+                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10 ring-1 ring-indigo-500/40'
+                : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <input
+              type="radio"
+              name="access-level"
+              checked={active}
+              onChange={() => setSelected(level.value)}
+              className="mt-0.5 w-4 h-4 accent-indigo-600 shrink-0"
+            />
+            <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${active ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400'}`} />
+            <span className="min-w-0">
+              <span className="block text-xs font-extrabold text-slate-800 dark:text-slate-100">{level.label}</span>
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">{level.description}</span>
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+
+  const canManageSubUsers = !user?.parentId || user?.accessLevel === 'ADMIN';
+
   const modalShell = (title: string, subtitle: string, onClose: () => void, body: React.ReactNode) => (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
       <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto">
@@ -259,13 +333,15 @@ export default function UsersPage() {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
-            <button
-              type="button"
-              onClick={() => { setShowAdd(true); setAddError(null); }}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-lg shadow-indigo-500/25 transition"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Sub-User
-            </button>
+            {canManageSubUsers && (
+              <button
+                type="button"
+                onClick={() => { setShowAdd(true); setAddError(null); }}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-lg shadow-indigo-500/25 transition"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Sub-User
+              </button>
+            )}
           </div>
         </div>
 
@@ -280,7 +356,17 @@ export default function UsersPage() {
           </div>
         )}
 
-        {loading ? (
+        {!canManageSubUsers ? (
+          <div className="text-center py-14 px-6 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/40">
+            <ShieldCheck className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+            <p className="mt-3 text-sm font-extrabold text-slate-700 dark:text-slate-200">
+              Your access level is {levelMeta(user?.accessLevel).label}
+            </p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Only the account owner or an admin-level sub-user can manage sub-users.
+            </p>
+          </div>
+        ) : loading ? (
           <div className="flex items-center justify-center py-16 text-slate-400">
             <Loader2 className="w-6 h-6 animate-spin" />
           </div>
@@ -309,8 +395,12 @@ export default function UsersPage() {
                       {(sub.name || sub.email).charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-2">
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-2 flex-wrap">
                         {sub.name}
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide border shrink-0 ${levelMeta(sub.accessLevel).badge}`}>
+                          {(() => { const Icon = levelMeta(sub.accessLevel).icon; return <Icon className="w-3 h-3" />; })()}
+                          {levelMeta(sub.accessLevel).label}
+                        </span>
                         {sub.status === 'PENDING_INVITE' && (sub.inviteDeclinedAt ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30 shrink-0">
                             <XCircle className="w-3 h-3" /> Invitation Cancelled
@@ -390,6 +480,10 @@ export default function UsersPage() {
             <input type="email" value={addForm.email} onChange={(e) => setAddForm({ ...addForm, email: e.target.value })} placeholder="ahmed@example.com" className={inputClass} />
           </div>
           <div>
+            <label className={labelClass}>Access Level</label>
+            {accessLevelCards(addAccessLevel, setAddAccessLevel)}
+          </div>
+          <div>
             <label className={labelClass}>Assign these domains (with all their mailboxes)</label>
             {domainCheckboxes(addDomains, setAddDomains)}
           </div>
@@ -406,9 +500,16 @@ export default function UsersPage() {
         </div>
       ))}
 
-      {accessFor && modalShell(`Domain Access — ${accessFor.name}`, 'Tick the domains to assign. The domain and all its mailboxes go to this sub-user.', () => setAccessFor(null), (
+      {accessFor && modalShell(`Manage Access — ${accessFor.name}`, 'Choose the access level and tick the domains to assign. The domain and all its mailboxes go to this sub-user.', () => setAccessFor(null), (
         <div className="space-y-4">
-          {domainCheckboxes(accessDomains, setAccessDomains)}
+          <div>
+            <label className={labelClass}>Access Level</label>
+            {accessLevelCards(accessLevel, setAccessLevel)}
+          </div>
+          <div>
+            <label className={labelClass}>Domains</label>
+            {domainCheckboxes(accessDomains, setAccessDomains)}
+          </div>
           <button
             type="button"
             onClick={submitAccess}

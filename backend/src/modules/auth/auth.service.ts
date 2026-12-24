@@ -872,6 +872,7 @@ export class AuthService {
       storageQuotaBytes: user.storageQuotaBytes.toString(),
       forcePasswordReset: user.forcePasswordReset,
       parentId: user.parentId ?? null,
+      accessLevel: user.accessLevel ?? null,
       isBusiness: user.isBusiness ?? false,
       businessName: user.businessName ?? null,
       ownerPhone: user.ownerPhone ?? null,

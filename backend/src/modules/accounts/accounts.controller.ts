@@ -363,8 +363,8 @@ export class AccountsController {
 
   public static async createSubUser(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { name, email, password, domains } = req.body || {};
-      const result = await SubUsersService.createSubUser(req.user!.id, { name, email, password, domains });
+      const { name, email, password, domains, accessLevel } = req.body || {};
+      const result = await SubUsersService.createSubUser(req.user!.id, { name, email, password, domains, accessLevel });
       res.status(201).json({
         success: true,
         message: result.invitationSent
@@ -400,6 +400,19 @@ export class AccountsController {
         message: result.domains.length
           ? `Access updated: ${result.domains.join(', ')} with ${result.mailboxes.length} mailbox(es).`
           : 'All domain access removed.',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async setSubUserAccessLevel(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.setSubUserAccessLevel(req.user!.id, req.params.id, req.body?.accessLevel);
+      res.status(200).json({
+        success: true,
+        message: `Access level for ${result.email} is now ${result.accessLevel}.`,
         data: result
       });
     } catch (error) {

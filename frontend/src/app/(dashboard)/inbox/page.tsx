@@ -1117,6 +1117,14 @@ export default function InboxPage() {
         </div>
       </header>
 
+      {user?.parentId && user?.accessLevel === 'READ_ONLY' && (
+        <div className="shrink-0 z-30 bg-sky-600 text-white px-4 sm:px-8 py-2 shadow-md">
+          <p className="text-xs sm:text-[13px] font-extrabold">
+            Read-only access — you can view everything, but you cannot make changes. Ask the account owner to upgrade your access level.
+          </p>
+        </div>
+      )}
+
       {/* GLOBAL NOTIFICATION BANNER */}
       {notification && (
         <div

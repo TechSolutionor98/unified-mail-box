@@ -13,6 +13,7 @@ interface InviteInfo {
   email: string;
   businessName: string | null;
   invitedByEmail: string | null;
+  accessLevel?: 'READ_ONLY' | 'EDIT' | 'ADMIN' | null;
   expiresAt: string | null;
 }
 
@@ -162,6 +163,9 @@ export default function AcceptInvitePage() {
             <p className="mt-1 text-xs">
               Account: <strong>{invite.email}</strong>
               {invite.invitedByEmail ? <> · Invited by {invite.invitedByEmail}</> : null}
+            </p>
+            <p className="mt-1 text-xs">
+              Access level: <strong>{invite.accessLevel === 'READ_ONLY' ? 'Read-only (view only)' : invite.accessLevel === 'ADMIN' ? 'Admin (full access)' : 'Edit'}</strong>
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Accept to activate your login. Set your password below.

@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { prisma, Role, UserStatus, AccountStatus, FolderType } from '../../db';
+import { prisma, Role, UserStatus, AccountStatus, FolderType, AccessLevel } from '../../db';
 import { env } from '../../config/env';
 import { AuditService } from '../audit/audit.service';
 import { AdminNotificationService } from '../admin/admin-notification.service';
@@ -10,6 +10,20 @@ const INVITE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 const hashInviteToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const escapeHtml = (v: string) =>
   v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export const ACCESS_LEVEL_LABELS: Record<string, string> = {
+  READ_ONLY: 'Read-only (view only, cannot make changes)',
+  EDIT: 'Edit (day-to-day work: mail, mailboxes and DNS)',
+  ADMIN: 'Admin (full access, like the account owner)'
+};
+
+export function parseAccessLevel(value: unknown): AccessLevel {
+  const level = String(value || '').trim().toUpperCase();
+  if (level === AccessLevel.READ_ONLY || level === AccessLevel.EDIT || level === AccessLevel.ADMIN) {
+    return level as AccessLevel;
+  }
+  throw httpError('Access level must be READ_ONLY, EDIT or ADMIN', 400);
+}
 
 function httpError(message: string, statusCode: number) {
   const error: any = new Error(message);
@@ -26,22 +40,42 @@ function httpError(message: string, statusCode: number) {
  * only the sub-user's linked row — the mailbox itself stays untouched.
  */
 export class SubUsersService {
-  private static async requireParent(parentId: string) {
+  /**
+   * Who may manage sub-users: the business owner, or an ADMIN-level
+   * sub-user acting for the owner (siblings are managed under the
+   * owner's account, so sharing/assignments stay owned by the parent).
+   * READ_ONLY / EDIT sub-users are also blocked earlier in the auth
+   * guard; this is the service-level backstop.
+   */
+  private static async requireParent(actorId: string) {
+    const actor = await prisma.user.findUnique({
+      where: { id: actorId },
+      select: { id: true, email: true, name: true, businessName: true, role: true, parentId: true, accessLevel: true }
+    });
+    if (!actor) throw httpError('User not found', 404);
+    if (!actor.parentId) return { ...actor, actorId, isOwner: true };
+    if (actor.accessLevel !== AccessLevel.ADMIN) {
+      throw httpError('Only the account owner or an admin-level sub-user can manage sub-users.', 403);
+    }
     const parent = await prisma.user.findUnique({
-      where: { id: parentId },
-      select: { id: true, email: true, name: true, businessName: true, role: true, parentId: true }
+      where: { id: actor.parentId },
+      select: { id: true, email: true, name: true, businessName: true, role: true, parentId: true, accessLevel: true }
     });
     if (!parent) throw httpError('User not found', 404);
-    if (parent.parentId) {
-      throw httpError('Sub-users cannot create their own sub-users.', 403);
+    return { ...parent, actorId, isOwner: false };
+  }
+
+  /** An admin sub-user may manage siblings, never themselves. */
+  private static guardSelfManage(manager: { actorId: string; isOwner: boolean }, subUserId: string) {
+    if (!manager.isOwner && manager.actorId === subUserId) {
+      throw httpError('You cannot change your own access. Ask the account owner.', 403);
     }
-    return parent;
   }
 
   private static async requireSubUser(parentId: string, subUserId: string) {
     const sub = await prisma.user.findUnique({
       where: { id: subUserId },
-      select: { id: true, name: true, email: true, status: true, parentId: true, createdAt: true }
+      select: { id: true, name: true, email: true, status: true, parentId: true, accessLevel: true, createdAt: true }
     });
     if (!sub || sub.parentId !== parentId) throw httpError('Sub-user not found', 404);
     return sub;
@@ -72,11 +106,11 @@ export class SubUsersService {
     return Array.from(domains).sort();
   }
 
-  public static async listSubUsers(parentId: string) {
-    await this.requireParent(parentId);
+  public static async listSubUsers(actorId: string) {
+    const parentId = (await this.requireParent(actorId)).id;
     const subs = await prisma.user.findMany({
       where: { parentId },
-      select: { id: true, name: true, email: true, status: true, createdAt: true, lastLoginAt: true, inviteExpiresAt: true, inviteAcceptedAt: true, inviteDeclinedAt: true },
+      select: { id: true, name: true, email: true, status: true, accessLevel: true, createdAt: true, lastLoginAt: true, inviteExpiresAt: true, inviteAcceptedAt: true, inviteDeclinedAt: true },
       orderBy: { createdAt: 'desc' }
     });
     const result = [];
@@ -97,10 +131,12 @@ export class SubUsersService {
   }
 
   public static async createSubUser(
-    parentId: string,
-    input: { name?: string; email?: string; password?: string; domains?: string[] }
+    actorId: string,
+    input: { name?: string; email?: string; password?: string; domains?: string[]; accessLevel?: string }
   ) {
-    const parent = await this.requireParent(parentId);
+    const parent = await this.requireParent(actorId);
+    const parentId = parent.id;
+    const accessLevel = input.accessLevel ? parseAccessLevel(input.accessLevel) : AccessLevel.EDIT;
     const name = String(input.name || '').trim();
     const email = String(input.email || '').trim().toLowerCase();
     const password = String(input.password || '');
@@ -130,17 +166,18 @@ export class SubUsersService {
         // Cannot sign in until they accept the emailed invitation.
         status: UserStatus.PENDING_INVITE,
         parentId,
+        accessLevel,
         maxAccounts: 5,
         dailySendLimit: 500,
         storageQuotaBytes: BigInt(10737418240)
       },
-      select: { id: true, name: true, email: true, status: true, createdAt: true }
+      select: { id: true, name: true, email: true, status: true, accessLevel: true, createdAt: true }
     });
 
     let sharedDomains: string[] = [];
     let sharedMailboxes: string[] = [];
     if (Array.isArray(input.domains) && input.domains.length) {
-      const result = await this.setSubUserDomains(parentId, sub.id, input.domains);
+      const result = await this.setSubUserDomains(actorId, sub.id, input.domains);
       sharedDomains = result.domains;
       sharedMailboxes = result.mailboxes;
     }
@@ -148,7 +185,7 @@ export class SubUsersService {
     const invitation = await this.sendInvitation(parent, sub);
 
     await AuditService.log({
-      actorId: parentId,
+      actorId,
       action: 'SUB_USER_CREATED',
       targetUserId: sub.id,
       targetType: 'USER',
@@ -158,6 +195,7 @@ export class SubUsersService {
         parentEmail: parent.email,
         sharedDomains,
         sharedMailboxes,
+        accessLevel,
         invitationSent: invitation.sent,
         invitationError: invitation.error
       }
@@ -178,8 +216,10 @@ export class SubUsersService {
    * Unselecting removes both. Only domains the parent actually has
    * (assigned or with mailboxes) can be shared.
    */
-  public static async setSubUserDomains(parentId: string, subUserId: string, domains: unknown) {
-    const parent = await this.requireParent(parentId);
+  public static async setSubUserDomains(actorId: string, subUserId: string, domains: unknown) {
+    const parent = await this.requireParent(actorId);
+    const parentId = parent.id;
+    this.guardSelfManage(parent, subUserId);
     const sub = await this.requireSubUser(parentId, subUserId);
     if (!Array.isArray(domains)) throw httpError('domains must be an array', 400);
 
@@ -216,7 +256,7 @@ export class SubUsersService {
     const mailboxResult = await this.syncSharedMailboxes(parent, sub, wantedAccounts);
 
     await AuditService.log({
-      actorId: parentId,
+      actorId,
       action: 'SUB_USER_DOMAIN_ACCESS_UPDATED',
       targetUserId: sub.id,
       targetType: 'USER',
@@ -225,6 +265,24 @@ export class SubUsersService {
     });
 
     return { domains: wanted, mailboxes: mailboxResult.shared };
+  }
+
+  /** Owner (or admin sub-user) changes a sub-user's access level. */
+  public static async setSubUserAccessLevel(actorId: string, subUserId: string, level: unknown) {
+    const parent = await this.requireParent(actorId);
+    this.guardSelfManage(parent, subUserId);
+    const sub = await this.requireSubUser(parent.id, subUserId);
+    const accessLevel = parseAccessLevel(level);
+    await prisma.user.update({ where: { id: sub.id }, data: { accessLevel } });
+    await AuditService.log({
+      actorId,
+      action: 'SUB_USER_ACCESS_LEVEL_UPDATED',
+      targetUserId: sub.id,
+      targetType: 'USER',
+      targetId: sub.id,
+      metadata: { email: sub.email, from: sub.accessLevel, to: accessLevel }
+    });
+    return { email: sub.email, accessLevel };
   }
 
   /**
@@ -299,9 +357,10 @@ export class SubUsersService {
     };
   }
 
-  public static async resetSubUserPassword(parentId: string, subUserId: string, password: string) {
-    await this.requireParent(parentId);
-    const sub = await this.requireSubUser(parentId, subUserId);
+  public static async resetSubUserPassword(actorId: string, subUserId: string, password: string) {
+    const parent = await this.requireParent(actorId);
+    this.guardSelfManage(parent, subUserId);
+    const sub = await this.requireSubUser(parent.id, subUserId);
     if (!password || password.length < 8) throw httpError('Password must be at least 8 characters', 400);
 
     await prisma.user.update({
@@ -311,7 +370,7 @@ export class SubUsersService {
     await prisma.session.deleteMany({ where: { userId: sub.id } });
 
     await AuditService.log({
-      actorId: parentId,
+      actorId,
       action: 'SUB_USER_PASSWORD_RESET',
       targetUserId: sub.id,
       targetType: 'USER',
@@ -322,9 +381,10 @@ export class SubUsersService {
     return { email: sub.email };
   }
 
-  public static async deleteSubUser(parentId: string, subUserId: string) {
-    await this.requireParent(parentId);
-    const sub = await this.requireSubUser(parentId, subUserId);
+  public static async deleteSubUser(actorId: string, subUserId: string) {
+    const parent = await this.requireParent(actorId);
+    this.guardSelfManage(parent, subUserId);
+    const sub = await this.requireSubUser(parent.id, subUserId);
 
     // Audit rows block user deletion (no cascade); they belong to the
     // sub-account being removed.
@@ -335,7 +395,7 @@ export class SubUsersService {
     await prisma.user.delete({ where: { id: sub.id } });
 
     await AuditService.log({
-      actorId: parentId,
+      actorId,
       action: 'SUB_USER_DELETED',
       targetType: 'USER',
       targetId: sub.id,
@@ -353,7 +413,7 @@ export class SubUsersService {
    */
   private static async sendInvitation(
     parent: { email: string; name: string; businessName: string | null },
-    sub: { id: string; name: string; email: string }
+    sub: { id: string; name: string; email: string; accessLevel?: AccessLevel | null }
   ): Promise<{ sent: boolean; error: string | null }> {
     const token = crypto.randomBytes(32).toString('hex');
     await prisma.user.update({
@@ -372,6 +432,7 @@ export class SubUsersService {
       `Hello ${sub.name},`,
       '',
       `${businessName} (${parent.email}) has invited you to join their Unified Mail account as a sub-user.`,
+      `Your access level: ${ACCESS_LEVEL_LABELS[sub.accessLevel || AccessLevel.EDIT]}.`,
       '',
       'Accept the invitation to activate your login:',
       acceptUrl,
@@ -386,6 +447,7 @@ export class SubUsersService {
       <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1e293b">
         <h2 style="margin:0 0 12px">You are invited to Unified Mail</h2>
         <p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${escapeHtml(sub.name)}, <strong>${escapeHtml(businessName)}</strong> (${escapeHtml(parent.email)}) has invited you to join their Unified Mail account as a sub-user.</p>
+        <p style="margin:0 0 12px;font-size:14px;line-height:1.6">Your access level: <strong>${escapeHtml(ACCESS_LEVEL_LABELS[sub.accessLevel || AccessLevel.EDIT])}</strong>.</p>
         <p style="margin:0 0 20px;font-size:14px;line-height:1.6">Accept the invitation to activate your login. Until you accept, you cannot sign in.</p>
         <p style="margin:0 0 20px"><a href="${acceptUrl}" style="display:inline-block;padding:12px 24px;border-radius:10px;background:#4f46e5;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px">Accept Invitation</a> <a href="${cancelUrl}" style="display:inline-block;padding:12px 24px;border-radius:10px;background:#ffffff;color:#dc2626;border:1px solid #fecaca;text-decoration:none;font-weight:bold;font-size:14px;margin-left:8px">Cancel Invitation</a></p>
         <p style="margin:0;font-size:12px;color:#64748b;line-height:1.6">This link expires in 7 days. If the button does not work, open this address:<br>${acceptUrl}<br><br>If you cancel, this link will stop working and the account owner will have to send a new invitation.</p>
@@ -400,15 +462,16 @@ export class SubUsersService {
   }
 
   /** Owner-only: send a fresh invitation link to a pending sub-user. */
-  public static async resendInvitation(parentId: string, subUserId: string) {
-    const parent = await this.requireParent(parentId);
-    const sub = await this.requireSubUser(parentId, subUserId);
+  public static async resendInvitation(actorId: string, subUserId: string) {
+    const parent = await this.requireParent(actorId);
+    this.guardSelfManage(parent, subUserId);
+    const sub = await this.requireSubUser(parent.id, subUserId);
     if (sub.status !== UserStatus.PENDING_INVITE) {
       throw httpError('This sub-user has already accepted their invitation.', 409);
     }
     const invitation = await this.sendInvitation(parent, sub);
     await AuditService.log({
-      actorId: parentId,
+      actorId,
       action: 'SUB_USER_INVITE_RESENT',
       targetUserId: sub.id,
       targetType: 'USER',
@@ -425,7 +488,7 @@ export class SubUsersService {
       where: { inviteTokenHash: hashInviteToken(clean) },
       select: {
         id: true, name: true, email: true, status: true,
-        inviteExpiresAt: true, parentId: true,
+        inviteExpiresAt: true, parentId: true, accessLevel: true,
         parent: { select: { name: true, email: true, businessName: true } }
       }
     });
@@ -446,6 +509,7 @@ export class SubUsersService {
       email: user.email,
       businessName: user.parent?.businessName || user.parent?.name || null,
       invitedByEmail: user.parent?.email || null,
+      accessLevel: user.accessLevel,
       expiresAt: user.inviteExpiresAt
     };
   }

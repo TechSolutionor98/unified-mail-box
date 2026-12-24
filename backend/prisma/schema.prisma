@@ -13,6 +13,15 @@ enum Role {
   USER
 }
 
+// Sub-user access level (only meaningful when parentId is set).
+// Existing sub-users default to ADMIN = the full manage rights they
+// already had; the owner picks the level explicitly for new invites.
+enum AccessLevel {
+  READ_ONLY
+  EDIT
+  ADMIN
+}
+
 enum UserStatus {
   ACTIVE
   SUSPENDED
@@ -79,6 +88,7 @@ model User {
   // Sub-users: a regular user creates sub-users under themselves and
   // shares mailbox access with them. Null = top-level account.
   parentId             String?
+  accessLevel          AccessLevel            @default(ADMIN)
   // Businesses: a top-level USER account IS a business account (the same
   // row, no parallel system). isBusiness marks accounts registered/added
   // explicitly as a business; older top-level users are businesses too

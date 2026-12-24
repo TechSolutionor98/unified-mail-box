@@ -14,6 +14,7 @@ export interface User {
   dailySendLimit: number;
   storageQuotaBytes: string;
   parentId?: string | null;
+  accessLevel?: 'READ_ONLY' | 'EDIT' | 'ADMIN' | null;
   isBusiness?: boolean;
   businessName?: string | null;
   ownerPhone?: string | null;

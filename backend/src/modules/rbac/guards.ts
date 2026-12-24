@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { prisma, Role, UserStatus } from '../../db';
+import { prisma, Role, UserStatus, AccessLevel } from '../../db';
 import type { JwtTokenPayload, AuthenticatedUser } from '../../types';
 import { env } from '../../config/env';
 import { RbacService } from './rbac.service';
@@ -137,6 +137,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       storageQuotaBytes: user.storageQuotaBytes.toString(),
       forcePasswordReset: user.forcePasswordReset,
       parentId: user.parentId ?? null,
+      accessLevel: user.accessLevel ?? null,
       isBusiness: user.isBusiness ?? false,
       businessName: user.businessName ?? null,
       ownerPhone: user.ownerPhone ?? null,
@@ -155,6 +156,55 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
           }
         : undefined
     };
+
+    // Sub-user access levels (READ_ONLY / EDIT / ADMIN). Only applies to
+    // sub-users (parentId set) on a normal portal session: the owner,
+    // platform admins, impersonation and mailbox-scope webmail sessions
+    // are never restricted here. Level is read from the DB on every
+    // request, so the owner changing it takes effect immediately.
+    if (user.parentId && !impersonation && !decoded.mailboxId && user.role === Role.USER) {
+      const level = user.accessLevel ?? AccessLevel.ADMIN;
+      const method = req.method.toUpperCase();
+      const path = (req.originalUrl || req.url || '').split('?')[0];
+      const deny = (message: string) => {
+        res.status(403).json({ success: false, error: message, accessLevel: level });
+      };
+      if (level === AccessLevel.READ_ONLY && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        // Own-account actions stay allowed; everything else that changes
+        // shared data (send mail, edit DNS/mailboxes, delete, sync,
+        // mark read, ...) is blocked. Domain search is a read in POST
+        // clothing; marking own notifications read is personal.
+        const allowed =
+          /^\/api\/auth\/(logout|reauth|change-password)$/.test(path) ||
+          (method === 'PATCH' && path === '/api/auth/profile') ||
+          path === '/api/accounts/domain-search' ||
+          /^\/api\/accounts\/notifications\/(read-all|[^/]+\/read)$/.test(path);
+        if (!allowed) {
+          deny('Forbidden: You have read-only access. You can view everything, but you cannot make changes. Ask the account owner to upgrade your access level.');
+          return;
+        }
+      }
+      if (level === AccessLevel.EDIT) {
+        // Edit = day-to-day work (mail, mailboxes, DNS, forwarders) but
+        // not owner-level control: sub-user management, packages,
+        // domain purchase/transfer/cancel, storage quotas, mailbox
+        // restrictions/passwords, deleting mailboxes.
+        const ownerOnly =
+          path.startsWith('/api/accounts/sub-users') ||
+          /^\/api\/packages\/[^/]+\/request$/.test(path) ||
+          path === '/api/accounts/domain-request' ||
+          path === '/api/accounts/domain-buy-request' ||
+          /^\/api\/hostinger\/domain-settings\/[^/]+\/cancel-plan$/.test(path) ||
+          /^\/api\/accounts\/[^/]+\/(quota|restrictions|password|save-password)$/.test(path) ||
+          (method === 'DELETE' && /^\/api\/accounts\/(?!dns-records$|notifications$)[^/]+$/.test(path));
+        if (ownerOnly) {
+          deny('Forbidden: This action needs admin access. Your access level is Edit — ask the account owner to upgrade your access level.');
+          return;
+        }
+      }
+      // ADMIN sub-users: full owner-like access within the shared
+      // account (platform admin routes still require a platform role).
+    }
 
     req.sessionRecord = {
       id: session.id,

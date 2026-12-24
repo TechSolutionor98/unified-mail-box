@@ -1,7 +1,7 @@
-import { Role, UserStatus } from '@prisma/client';
+import { Role, UserStatus, AccessLevel } from '@prisma/client';
 import { z } from 'zod';
 
-export { Role, UserStatus };
+export { Role, UserStatus, AccessLevel };
 
 // ==============================================================================
 // AUTHENTICATION & USER TYPES
@@ -19,6 +19,7 @@ export interface AuthenticatedUser {
   storageQuotaBytes: string;
   forcePasswordReset: boolean;
   parentId?: string | null;
+  accessLevel?: AccessLevel | null;
   isBusiness?: boolean;
   businessName?: string | null;
   ownerPhone?: string | null;
