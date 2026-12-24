@@ -1258,40 +1258,53 @@ export default function InboxPage() {
               </div>
             )}
 
-            {/* Account Metrics - dashboard style rings */}
-            <div className="p-5 md:p-6 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm">
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">Account Metrics</h2>
-                <span className="text-xs font-extrabold font-mono text-indigo-600 dark:text-indigo-400">{formatStorage(userQuota?.usedBytes)} Used of {totalCapacityGB} GB Total</span>
-              </div>
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {[
-                  { label: 'Storage Used', value: formatStorage(userQuota?.usedBytes), sub: `${usedPercent}% of total capacity`, percent: usedPercent, color: 'stroke-emerald-500' },
-                  { label: 'Storage Free', value: `${remainingFreeGB} GB`, sub: 'Remaining before limit', percent: totalCapacityGB > 0 ? 100 - usedPercent : 0, color: 'stroke-slate-400 dark:stroke-slate-500' },
-                  { label: 'Total Storage', value: `${totalCapacityGB} GB`, sub: 'Total account storage limit', percent: 100, color: 'stroke-indigo-500' },
-                  { label: 'Mailboxes', value: String(accounts.length), sub: `${accounts.filter((a) => a.status === 'ACTIVE').length} active mailboxes`, percent: accounts.length ? Math.round((accounts.filter((a) => a.status === 'ACTIVE').length / accounts.length) * 100) : 0, color: 'stroke-sky-500' },
-                ].map((m) => (
-                  <div key={m.label} className="flex flex-col items-center text-center gap-1">
-                    <div className="relative w-28 h-28">
-                      <svg viewBox="0 0 120 120" className="w-28 h-28 -rotate-90">
-                        <circle cx="60" cy="60" r="50" fill="none" strokeWidth="10" className="stroke-slate-100 dark:stroke-slate-800" />
-                        <circle cx="60" cy="60" r="50" fill="none" strokeWidth="10" strokeLinecap="round" className={`${m.color} transition-all duration-500`} strokeDasharray={`${(Math.min(100, Math.max(0, m.percent)) / 100) * 314.16} 314.16`} />
-                      </svg>
-                      <div className="absolute inset-0 flex items-center justify-center">
-                        <span className="text-sm font-extrabold font-mono text-slate-900 dark:text-white px-2">{m.value}</span>
-                      </div>
-                    </div>
-                    <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100">{m.label}</p>
-                    <p className="text-[11px] text-slate-400">{m.sub}</p>
-                  </div>
-                ))}
-              </div>
-              {isStorageFull && (
-                <div className="mt-4 p-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs flex items-center gap-2 font-medium">
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-red-500" />
-                  <span>Storage limit reached ({totalCapacityGB} GB). New incoming or outgoing emails will not be saved, sent, or received until you delete emails or increase your total storage.</span>
+            {/* Storage details left, circle graph right */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="p-5 md:p-6 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2"><HardDrive className="w-4 h-4 text-indigo-500" /> Account Storage Usage</h2>
+                  <span className="text-xs font-extrabold font-mono text-indigo-600 dark:text-indigo-400">{formatStorage(userQuota?.usedBytes)} Used of {totalCapacityGB} GB Total</span>
                 </div>
-              )}
+                <div className="grid grid-cols-3 gap-3 text-center">
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-900 p-3"><p className="text-[10px] font-bold text-slate-400">TOTAL</p><p className="text-lg font-extrabold font-mono text-slate-900 dark:text-white">{totalCapacityGB} GB</p></div>
+                  <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 p-3"><p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">USED</p><p className="text-lg font-extrabold font-mono text-emerald-600 dark:text-emerald-400">{formatStorage(userQuota?.usedBytes)}</p></div>
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-900 p-3"><p className="text-[10px] font-bold text-slate-400">FREE</p><p className="text-lg font-extrabold font-mono text-slate-700 dark:text-slate-200">{remainingFreeGB} GB</p></div>
+                </div>
+                <div className="w-full h-3.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div style={{ width: `${usedPercent}%` }} className="h-full bg-emerald-500 transition-all duration-500" />
+                </div>
+                <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" /> Used: <strong>{formatStorage(userQuota?.usedBytes)} ({usedPercent}%)</strong></span>
+                  <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-600 inline-block" /> Free: <strong>{remainingFreeGB} GB</strong></span>
+                  <span>Total Limit: <strong>{totalCapacityGB} GB</strong></span>
+                </div>
+                {isStorageFull && (
+                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs flex items-center gap-2 font-medium">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-red-500" />
+                    <span>Storage limit reached ({totalCapacityGB} GB). Delete emails or increase your total storage.</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-5 md:p-6 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex items-center justify-center gap-8">
+                <div className="relative w-44 h-44 shrink-0">
+                  <svg viewBox="0 0 120 120" className="w-44 h-44 -rotate-90">
+                    <circle cx="60" cy="60" r="50" fill="none" strokeWidth="14" className="stroke-slate-200 dark:stroke-slate-700" />
+                    <circle cx="60" cy="60" r="50" fill="none" strokeWidth="14" strokeLinecap="round" className="stroke-emerald-500 transition-all duration-500" strokeDasharray={`${(Math.min(100, Math.max(0, usedPercent)) / 100) * 314.16} 314.16`} />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="text-2xl font-extrabold font-mono text-slate-900 dark:text-white">{usedPercent}%</span>
+                    <span className="text-[10px] font-bold text-slate-400">Used</span>
+                  </div>
+                </div>
+                <div className="space-y-3 text-xs">
+                  <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100">Storage Graph</p>
+                  <p className="flex items-center gap-2 text-slate-500 dark:text-slate-400"><span className="w-3 h-3 rounded-full bg-emerald-500 inline-block" /> Used: <strong className="text-slate-800 dark:text-slate-100">{formatStorage(userQuota?.usedBytes)} ({usedPercent}%)</strong></p>
+                  <p className="flex items-center gap-2 text-slate-500 dark:text-slate-400"><span className="w-3 h-3 rounded-full bg-slate-300 dark:bg-slate-600 inline-block" /> Free: <strong className="text-slate-800 dark:text-slate-100">{remainingFreeGB} GB</strong></p>
+                  <p className="text-slate-400">Total: <strong className="text-slate-800 dark:text-slate-100">{totalCapacityGB} GB</strong></p>
+                  <p className="text-slate-400">Mailboxes: <strong className="text-slate-800 dark:text-slate-100">{accounts.length}</strong></p>
+                </div>
+              </div>
             </div>
 
             {/* 1. HOSTINGER-STYLE VIEW: DOMAINS VIEW VS SPECIFIC DOMAIN MAILBOXES VIEW */}
