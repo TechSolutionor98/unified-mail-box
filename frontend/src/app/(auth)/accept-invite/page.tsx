@@ -122,7 +122,7 @@ export default function AcceptInvitePage() {
         <div className="space-y-4">
           <div className="flex items-start gap-2.5 px-4 py-3 rounded-2xl border bg-red-50 border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-300 text-sm font-bold">
             <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>Invitation cancelled. This link no longer works — owner ko dobara invitation bhejna hoga agar aap join karna chahen.</span>
+            <span>Invitation cancelled. This link no longer works. The owner will need to send a new invitation if you want to join.</span>
           </div>
           <Link href="/login" className="block text-center py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-extrabold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition">
             Go to Sign In
@@ -140,7 +140,7 @@ export default function AcceptInvitePage() {
               {invite.invitedByEmail ? <> · Invited by {invite.invitedByEmail}</> : null}
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Cancel karne ke baad yehi link accept ke liye kaam nahi karega. Join karna ho to owner ko dobara invitation bhejna hoga.
+              After cancelling, this link will no longer work for accepting. If you want to join, the owner will need to send a new invitation.
             </p>
           </div>
           <FormAlert message={error} />
