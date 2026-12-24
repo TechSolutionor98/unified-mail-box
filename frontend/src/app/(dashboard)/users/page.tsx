@@ -339,7 +339,7 @@ export default function UsersPage() {
                 onClick={() => { setShowAdd(true); setAddError(null); }}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-lg shadow-indigo-500/25 transition"
               >
-                <Plus className="w-3.5 h-3.5" /> Add Sub-User
+                <Plus className="w-3.5 h-3.5" /> Add User
               </button>
             )}
           </div>
@@ -375,14 +375,14 @@ export default function UsersPage() {
             <Users className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
             <p className="mt-3 text-sm font-extrabold text-slate-700 dark:text-slate-200">No sub-users yet</p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Add a sub-user for your team member and assign the domains they should work on.
+              Add a user for your team member and assign the domains they should work on.
             </p>
             <button
               type="button"
               onClick={() => setShowAdd(true)}
               className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition"
             >
-              <Plus className="w-3.5 h-3.5" /> Add Sub-User
+              <Plus className="w-3.5 h-3.5" /> Add User
             </button>
           </div>
         ) : (
@@ -469,7 +469,7 @@ export default function UsersPage() {
         )}
       </div>
 
-      {showAdd && modalShell('Add Sub-User', 'An invitation email will be sent to this address. They must accept it before they can sign in.', () => setShowAdd(false), (
+      {showAdd && modalShell('Add User', 'An invitation email will be sent to this address. They must accept it before they can sign in.', () => setShowAdd(false), (
         <div className="space-y-4">
           <div>
             <label className={labelClass}>Name</label>
