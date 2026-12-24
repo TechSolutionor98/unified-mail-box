@@ -807,12 +807,10 @@ export default function InboxPage() {
 
   // Launch Webmail Login in a new browser tab on the current app domain with this mailbox email pre-filled
   const openWebmailForAccount = (acc: ConnectedAccount) => {
-    if (typeof window !== 'undefined') {
-      const loginUrl = `${window.location.origin}/webmail/login?email=${encodeURIComponent(acc.email)}&accountId=${encodeURIComponent(acc.id)}`;
-      window.open(loginUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
+    // Directly select this mailbox and show all its mails in webmail.
     setSelectedAccountId(acc.id);
+    setSelectedFolder('inbox');
+    setSelectedEmail(null);
     setViewMode('webmail');
   };
 
@@ -928,8 +926,12 @@ export default function InboxPage() {
     const requestedDomain = params.get('domain')?.toLowerCase();
     if (requestedDomain && userDomains.some((d) => d.toLowerCase() === requestedDomain)) {
       setSelectedDomainView(requestedDomain);
+    } else {
+      // Emails opens straight on the first domain's Email Accounts page.
+      const withMailboxes = userDomains.find((d) => accounts.some((a) => a.email.split('@')[1]?.toLowerCase() === d.toLowerCase()));
+      setSelectedDomainView(withMailboxes || userDomains[0]);
     }
-  }, [userDomains]);
+  }, [userDomains, accounts]);
 
   const primaryDomain = selectedDomainView || userDomains[0] || '';
 
@@ -1962,7 +1964,7 @@ export default function InboxPage() {
                                       />
                                     </td>
                                     <td className="px-2 py-3">
-                                      <p className="text-xs font-bold text-slate-800 dark:text-slate-100 font-mono">{acc.email}</p>
+                                      <button type="button" onClick={() => acc.status === 'ACTIVE' && openWebmailForAccount(acc)} className="text-xs font-bold text-indigo-700 dark:text-indigo-300 font-mono hover:underline text-left" title="Open all mails">{acc.email}</button>
                                       <p className="text-[10px] text-slate-400 mt-0.5">
                                         {acc.displayName || acc.email} &bull; {acc.emailCount || 0} messages synced
                                       </p>
