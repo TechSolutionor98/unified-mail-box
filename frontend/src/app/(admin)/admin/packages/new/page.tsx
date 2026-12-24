@@ -3,10 +3,11 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, ChevronDown, RefreshCw, UsersRound, Users, ReceiptText, Package as PackageIcon, TicketPercent, Shield, Megaphone, Check } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Menu, RefreshCw, UsersRound, Users, ReceiptText, Package as PackageIcon, TicketPercent, Shield, Megaphone, Check } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { StorageInput } from '@/components/StorageInput';
+import { AdminSidebar } from '@/components/AdminSidebar';
 
 const inputClass =
   'w-full bg-slate-50/60 dark:bg-[#070b14] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white placeholder:font-normal placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 focus:bg-white dark:focus:bg-[#070b14] transition';
@@ -156,6 +157,7 @@ function PackageFormPage() {
   const [loading, setLoading] = useState(Boolean(editId));
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && (!user || (user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN'))) {
@@ -255,7 +257,9 @@ function PackageFormPage() {
   }
 
   return (
-    <div className="ambient-mesh min-h-screen bg-slate-100 dark:bg-[#070a13] text-slate-800 dark:text-slate-100">
+    <div className="ambient-mesh h-screen h-[100dvh] bg-slate-100 dark:bg-[#070a13] text-slate-800 dark:text-slate-100 flex relative overflow-hidden">
+      <AdminSidebar activeTab="packages" open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <div className="flex-1 min-w-0 overflow-y-auto">
       {toast && (
         <div
           className={`fixed top-4 left-1/2 -translate-x-1/2 z-[100] animate-pop max-w-[92vw] px-4 py-2.5 rounded-xl text-xs font-extrabold shadow-2xl border ${
@@ -305,9 +309,14 @@ function PackageFormPage() {
 
       <main className="max-w-6xl mx-auto px-4 py-6 sm:px-6 sm:py-8 space-y-5">
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <div className="flex items-start gap-2">
+            <button type="button" onClick={() => setSidebarOpen(true)} className="md:hidden p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Open menu">
+              <Menu className="w-5 h-5" />
+            </button>
+            <div>
             <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight">Packages</h1>
             <p className="text-sm font-semibold text-slate-500 dark:text-slate-400 mt-1">{editId ? 'Edit package details and limits.' : 'Add a new package with its limits, pricing and modules.'}</p>
+            </div>
           </div>
           <Link href="/admin?tab=packages" className="press inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c121e] text-xs font-extrabold text-slate-700 dark:text-slate-200 hover:border-indigo-200 hover:text-indigo-700 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300 shadow-sm transition shrink-0">
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Packages
@@ -468,6 +477,7 @@ function PackageFormPage() {
           </div>
         )}
       </main>
+      </div>
     </div>
   );
 }

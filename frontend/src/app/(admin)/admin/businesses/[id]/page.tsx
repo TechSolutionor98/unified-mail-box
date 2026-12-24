@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   User,
   Users,
+  Menu,
   X
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -29,6 +30,7 @@ import { useAuth } from '@/lib/auth-context';
 import { formatStorage } from '@/components/StorageInput';
 import { AssignDomainsModal, type CachedHostingerDomain } from '@/components/AssignDomainsModal';
 import { AssignPackageModal } from '@/components/AdminSuperSections';
+import { AdminSidebar } from '@/components/AdminSidebar';
 
 interface BusinessDetails {
   id: string;
@@ -135,6 +137,7 @@ export default function ViewBusinessPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [userSearch, setUserSearch] = useState('');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -348,7 +351,9 @@ export default function ViewBusinessPage() {
   }
 
   return (
-    <div className="ambient-mesh min-h-screen bg-slate-100 dark:bg-[#070a13] text-slate-800 dark:text-slate-100">
+    <div className="ambient-mesh h-screen h-[100dvh] bg-slate-100 dark:bg-[#070a13] text-slate-800 dark:text-slate-100 flex relative overflow-hidden">
+      <AdminSidebar activeTab="businesses" open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <div className="flex-1 min-w-0 overflow-y-auto">
       {toast && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] px-4 py-2.5 rounded-xl shadow-2xl text-xs font-bold text-white bg-slate-900 dark:bg-slate-800 border border-white/10 max-w-[92vw] text-center">
           {toast.message}
@@ -357,7 +362,16 @@ export default function ViewBusinessPage() {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="flex items-start gap-2">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="md:hidden p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div>
             <Link
               href="/admin?tab=businesses"
               className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
@@ -367,6 +381,7 @@ export default function ViewBusinessPage() {
             <h1 className="mt-1 text-xl font-extrabold text-slate-900 dark:text-white">
               View Business <span className="text-indigo-600 dark:text-indigo-400">{displayName}</span>
             </h1>
+            </div>
           </div>
           {business && (
             <div className="flex flex-wrap items-center gap-2">
@@ -729,6 +744,7 @@ export default function ViewBusinessPage() {
           />
         </>
       )}
+          </div>
     </div>
   );
 }
