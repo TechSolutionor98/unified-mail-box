@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { DashboardShell } from '@/components/DashboardShell';
 import { MailboxSettingsModal } from '@/components/MailboxSettingsModal';
 import { ConnectAppsModal } from '@/components/ConnectAppsModal';
@@ -62,6 +63,7 @@ const rowButtonClass =
  * Check Email / Manage / Connect Devices actions.
  */
 export default function EmailAccountsPage() {
+  const router = useRouter();
   const [domain, setDomain] = useState('');
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -451,7 +453,7 @@ export default function EmailAccountsPage() {
                             <Link href={`/email-accounts/manage?accountId=${acc.id}`} className={rowButtonClass}>
                               <Wrench className="w-3.5 h-3.5" /> Manage
                             </Link>
-                            <button type="button" onClick={() => setConnectAccount(acc)} className={rowButtonClass}>
+                            <button type="button" onClick={() => router.push(`/email-accounts/connect-devices?accountId=${encodeURIComponent(acc.id)}&email=${encodeURIComponent(acc.email)}`)} className={rowButtonClass}>
                               <Smartphone className="w-3.5 h-3.5" /> Connect Devices
                             </button>
                           </div>

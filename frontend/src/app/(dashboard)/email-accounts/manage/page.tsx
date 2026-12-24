@@ -491,7 +491,7 @@ export default function ManageEmailAccountPage() {
               <div>
                 <p className={sectionTitleClass}>Configure</p>
                 <div className="mt-3 space-y-2.5">
-                  <button type="button" onClick={() => setShowConnect(true)} className={sideLinkClass}>
+                  <button type="button" onClick={() => router.push(`/email-accounts/connect-devices?accountId=${encodeURIComponent(account.id)}&email=${encodeURIComponent(account.email)}`)} className={sideLinkClass}>
                     <Smartphone className="w-3.5 h-3.5" /> Connect Devices
                   </button>
                 </div>

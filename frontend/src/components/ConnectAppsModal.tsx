@@ -22,6 +22,7 @@ interface ConnectAppsModalProps {
   email: string;
   onClose: () => void;
   onOpenResetPassword?: () => void;
+  embedded?: boolean;
 }
 
 interface ConnectionInfo {
@@ -238,7 +239,8 @@ export const ConnectAppsModal: React.FC<ConnectAppsModalProps> = ({
   accountId,
   email,
   onClose,
-  onOpenResetPassword
+  onOpenResetPassword,
+  embedded = false
 }) => {
   const [info, setInfo] = useState<ConnectionInfo | null>(null);
   const [loading, setLoading] = useState(false);
@@ -376,11 +378,11 @@ export const ConnectAppsModal: React.FC<ConnectAppsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/75 dark:bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
-      onClick={onClose}
+      className={embedded ? '' : 'fixed inset-0 z-50 bg-slate-950/75 dark:bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150'}
+      onClick={embedded ? undefined : onClose}
     >
       <div
-        className="w-full max-w-3xl bg-white dark:bg-[#070a13] border border-slate-200/80 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className={embedded ? 'w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden flex flex-col' : 'w-full max-w-3xl bg-white dark:bg-[#070a13] border border-slate-200/80 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]'}
         onClick={(e) => e.stopPropagation()}
       >
         {/* HEADER */}
@@ -423,18 +425,15 @@ export const ConnectAppsModal: React.FC<ConnectAppsModalProps> = ({
               </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 transition shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!embedded && (
+            <button type="button" onClick={onClose} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 transition shrink-0" aria-label="Close">
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* BODY */}
-        <div className="px-6 py-5 overflow-y-auto space-y-6 text-sm text-slate-700 dark:text-slate-300">
+        <div className={`px-6 py-5 space-y-6 text-sm text-slate-700 dark:text-slate-300 ${embedded ? '' : 'overflow-y-auto'}`}>
           {error && (
             <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/25 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -657,7 +656,7 @@ export const ConnectAppsModal: React.FC<ConnectAppsModalProps> = ({
             onClick={onClose}
             className="px-5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-extrabold transition"
           >
-            Close
+            {embedded ? 'Back to Emails' : 'Close'}
           </button>
         </div>
       </div>

@@ -142,12 +142,14 @@ export default function DnsManagerPage() {
   return (
     <DashboardShell>
       <div className="max-w-5xl mx-auto animate-fade-in">
-        <Link
-          href="/domains"
-          className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-600 dark:text-indigo-400 hover:underline mb-3"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> Domains
-        </Link>
+        <div className="flex items-center gap-4 mb-3">
+          <Link href="/inbox" className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-600 dark:text-indigo-400 hover:underline">
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Emails
+          </Link>
+          <Link href="/domains" className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-500 dark:text-slate-400 hover:underline">
+            <Globe className="w-3.5 h-3.5" /> Domains
+          </Link>
+        </div>
         <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
           DNS Records
         </h1>

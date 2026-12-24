@@ -405,9 +405,8 @@ export default function InboxPage() {
   };
 
   const openDnsModalForDomain = (domain: string, notifId?: string) => {
-    setSelectedDnsDomain(domain);
-    setIsDnsModalOpen(true);
     setIsNotifOpen(false);
+    router.push(`/domains/dns?domain=${encodeURIComponent(domain)}`);
     if (notifId) {
       handleMarkNotifRead(notifId);
     }
@@ -1376,8 +1375,7 @@ export default function InboxPage() {
                       type="button"
                       onClick={() => {
                         if (selectedDomainView) {
-                          setSelectedDnsDomain(selectedDomainView);
-                          setIsDnsModalOpen(true);
+                          router.push(`/domains/dns?domain=${encodeURIComponent(selectedDomainView)}`);
                         }
                       }}
                       className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold transition shadow-sm flex items-center gap-1.5 shrink-0"
@@ -1450,8 +1448,7 @@ export default function InboxPage() {
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setSelectedDnsDomain(domain);
-                                      setIsDnsModalOpen(true);
+                                      router.push(`/domains/dns?domain=${encodeURIComponent(domain)}`);
                                     }}
                                     className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 inline-flex items-center gap-1 hover:bg-amber-200/70 transition"
                                   >
@@ -1496,8 +1493,7 @@ export default function InboxPage() {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedDnsDomain(domain);
-                                setIsDnsModalOpen(true);
+                                router.push(`/domains/dns?domain=${encodeURIComponent(domain)}`);
                               }}
                               className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
                               title="View DNS Records for this domain"
@@ -1633,7 +1629,7 @@ export default function InboxPage() {
                       <button type="button" onClick={() => setIsClaimModalOpen(true)} className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap h-10">
                         <Plus className="w-3.5 h-3.5" /><span>Add New Domain</span>
                       </button>
-                      <button type="button" onClick={() => { setSelectedDnsDomain(selectedDomainView); setIsDnsModalOpen(true); }} className="px-3 py-1.5 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap h-10 px-4">
+                      <button type="button" onClick={() => selectedDomainView && router.push(`/domains/dns?domain=${encodeURIComponent(selectedDomainView)}`)} className="px-3 py-1.5 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap h-10 px-4">
                         <Globe className="w-3.5 h-3.5 text-sky-500" /><span>DNS</span>
                       </button>
                     </div>
@@ -1669,8 +1665,7 @@ export default function InboxPage() {
                       type="button"
                       onClick={() => {
                         if (selectedDomainView) {
-                          setSelectedDnsDomain(selectedDomainView);
-                          setIsDnsModalOpen(true);
+                          router.push(`/domains/dns?domain=${encodeURIComponent(selectedDomainView)}`);
                         }
                       }}
                       className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold transition shadow-sm flex items-center gap-1.5 shrink-0"
@@ -1892,7 +1887,7 @@ export default function InboxPage() {
                                           type="button"
                                           onClick={() => {
                                             setOpenMailboxMenu(null);
-                                            setConnectAppsAccount(acc);
+                                            router.push(`/email-accounts/connect-devices?accountId=${encodeURIComponent(acc.id)}&email=${encodeURIComponent(acc.email)}`);
                                           }}
                                           className={rowButtonClass}
                                         >
@@ -1917,7 +1912,7 @@ export default function InboxPage() {
                                                 type="button"
                                                 onClick={() => {
                                                   setOpenMailboxMenu(null);
-                                                  setConnectAppsAccount(acc);
+                                                  router.push(`/email-accounts/connect-devices?accountId=${encodeURIComponent(acc.id)}&email=${encodeURIComponent(acc.email)}`);
                                                 }}
                                                 className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
                                               >
@@ -2133,8 +2128,7 @@ export default function InboxPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedDnsDomain(activeMailboxDomain);
-                    setIsDnsModalOpen(true);
+                    router.push(`/domains/dns?domain=${encodeURIComponent(activeMailboxDomain)}`);
                   }}
                   className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold transition flex items-center gap-1.5"
                 >
@@ -2466,8 +2460,7 @@ export default function InboxPage() {
           }
         }}
         onOpenDnsForDomain={(dom) => {
-          setSelectedDnsDomain(dom);
-          setIsDnsModalOpen(true);
+          router.push(`/domains/dns?domain=${encodeURIComponent(dom)}`);
         }}
       />
 
@@ -2485,8 +2478,7 @@ export default function InboxPage() {
         }}
         onOpenDnsForDomain={(dom) => {
           setIsConnectModalOpen(false);
-          setSelectedDnsDomain(dom);
-          setIsDnsModalOpen(true);
+          router.push(`/domains/dns?domain=${encodeURIComponent(dom)}`);
         }}
       />
 
@@ -2587,8 +2579,7 @@ export default function InboxPage() {
           fetchUserNotifications();
         }}
         onOpenDnsForDomain={(dom) => {
-          setSelectedDnsDomain(dom);
-          setIsDnsModalOpen(true);
+          router.push(`/domains/dns?domain=${encodeURIComponent(dom)}`);
         }}
       />
 
