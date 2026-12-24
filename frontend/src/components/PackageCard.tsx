@@ -139,7 +139,7 @@ export function PackageCard({
         </li>
         <li className="flex items-center gap-2.5">
           <Users className="w-4 h-4 text-indigo-500 shrink-0" />
-          {limitLabel(pkg.maxSubUsers, 'sub-user', 'sub-users')}
+          {limitLabel(pkg.maxSubUsers, 'user', 'users')}
         </li>
         <li className="flex items-center gap-2.5">
           <Mail className="w-4 h-4 text-indigo-500 shrink-0" />

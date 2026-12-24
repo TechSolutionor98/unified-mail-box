@@ -770,8 +770,8 @@ export default function AdminPage() {
                     All Users
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Every account — businesses, their sub-users and admins. Storage and packages are assigned to the
-                    business, not individual users: manage them in All Businesses. Sub-users share their business
+                    Every account — businesses, their users and admins. Storage and packages are assigned to the
+                    business, not individual users: manage them in All Businesses. Users share their business
                     storage pool.
                   </p>
                   <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
@@ -869,12 +869,12 @@ export default function AdminPage() {
                                   </span>
                                   {u.parentId && (
                                     <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700">
-                                      Sub-user
+                                      User
                                     </span>
                                   )}
                                   {(u.subUsersCount || 0) > 0 && (
                                     <span className="px-1.5 py-0.5 rounded-md font-extrabold text-[9px] uppercase border bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-500/30">
-                                      {u.subUsersCount} sub-user{(u.subUsersCount || 0) === 1 ? '' : 's'}
+                                      {u.subUsersCount} user{(u.subUsersCount || 0) === 1 ? '' : 's'}
                                     </span>
                                   )}
                                 </div>
@@ -1465,7 +1465,7 @@ export default function AdminPage() {
               </div>
 
               <p className="text-[11px] text-slate-400">
-                This is the business&apos;s total storage pool — shared by all its mailboxes and sub-users. Storage
+                This is the business&apos;s total storage pool — shared by all its mailboxes and users. Storage
                 is not assigned to individual users.
               </p>
 

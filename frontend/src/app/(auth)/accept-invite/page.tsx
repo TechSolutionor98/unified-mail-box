@@ -92,7 +92,7 @@ export default function AcceptInvitePage() {
       icon={MailCheck}
       eyebrow="Invitation"
       title={declined ? "Invitation cancelled" : action === "cancel" ? "Cancel your invitation" : "Accept your invitation"}
-      subtitle="Activate your sub-user account to sign in to Unified Mail."
+      subtitle="Activate your user account to sign in to Unified Mail."
       footer={
         <p className="text-slate-500 dark:text-slate-400">
           Already accepted?{' '}

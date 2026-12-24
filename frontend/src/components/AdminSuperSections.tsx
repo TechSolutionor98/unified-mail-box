@@ -931,7 +931,7 @@ export function AssignPackageModal({
             </div>
             <p className="text-[11px] text-slate-400 mt-1.5">
               Assigning sets this business&apos;s storage quota to the package size and replaces any current package.
-              The storage pool is shared by the business&apos;s mailboxes and sub-users.
+              The storage pool is shared by the business&apos;s mailboxes and users.
             </p>
           </div>
           <div>

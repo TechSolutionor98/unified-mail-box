@@ -590,7 +590,7 @@ export function AdminBusinesses({
             <h3 className="font-extrabold text-base text-slate-900 dark:text-white tracking-tight">All Businesses</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Every business account — self-registered or added by admin. Storage and packages belong to the
-              business, shared by its mailboxes and sub-users.
+              business, shared by its mailboxes and users.
             </p>
           </div>
         </div>
@@ -1078,7 +1078,7 @@ export function AdminBusinesses({
                 <p className="text-[11px] text-slate-400 mt-1.5">
                   {selectedPackage
                     ? `Package selected — the package storage (${formatStorage(selectedPackage.storageGB * 1024 * 1024 * 1024)}) will be used instead.`
-                    : 'Total storage pool for this business, shared by all its mailboxes and sub-users.'}
+                    : 'Total storage pool for this business, shared by all its mailboxes and users.'}
                 </p>
               </div>
               {addError && (
@@ -1133,7 +1133,7 @@ export function AdminBusinesses({
               </button>
             </div>
 
-            {/* Compact summary — domains/mailboxes/storage/sub-users live
+            {/* Compact summary — domains/mailboxes/storage/users live
                 here now that the table matches the reference columns. */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-4 space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
@@ -1155,7 +1155,7 @@ export function AdminBusinesses({
                 </div>
                 <div>
                   <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1">
-                    <Users className="w-3 h-3" /> Sub-users
+                    <Users className="w-3 h-3" /> Users
                   </p>
                   <p className="mt-0.5 text-sm font-extrabold text-slate-900 dark:text-white">
                     {editing.subUsersCount || 0}
@@ -1275,7 +1275,7 @@ export function AdminBusinesses({
                   Delete {deleting.businessName || deleting.name}?
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  This permanently deletes the business account ({deleting.email}), its sub-users, mailboxes,
+                  This permanently deletes the business account ({deleting.email}), its users, mailboxes,
                   synced mails, domain assignments, requests and subscriptions. This cannot be undone.
                 </p>
                 <p className="text-xs font-bold text-slate-600 dark:text-slate-300 mt-2">

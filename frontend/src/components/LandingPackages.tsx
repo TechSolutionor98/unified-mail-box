@@ -65,7 +65,7 @@ export default function LandingPackages() {
           </h2>
           <p className="mt-3 text-sm text-slate-600 dark:text-slate-400 max-w-2xl mx-auto leading-relaxed font-medium">
             Pick a package, register your business, and our team will activate it for you.
-            Storage is shared across your whole business — every mailbox and sub-user.
+            Storage is shared across your whole business — every mailbox and user.
           </p>
         </div>
       </Reveal>

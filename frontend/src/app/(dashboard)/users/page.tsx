@@ -38,14 +38,14 @@ const ACCESS_LEVELS: { value: AccessLevel; label: string; description: string; i
   {
     value: 'EDIT',
     label: 'Edit',
-    description: 'Day-to-day work: send mail, create/edit mailboxes and DNS. Cannot manage sub-users, packages or domains purchase.',
+    description: 'Day-to-day work: send mail, create/edit mailboxes and DNS. Cannot manage users, packages or domains purchase.',
     icon: Pencil,
     badge: 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30'
   },
   {
     value: 'ADMIN',
     label: 'Admin',
-    description: 'Full access like the account owner, including managing other sub-users.',
+    description: 'Full access like the account owner, including managing other users.',
     icon: Crown,
     badge: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
   }
@@ -154,7 +154,7 @@ export default function UsersPage() {
       });
       showFeedback(
         res.data?.data?.invitationSent === false ? 'error' : 'success',
-        res.data?.message || 'Sub-user created'
+        res.data?.message || 'User created'
       );
       setShowAdd(false);
       setAddForm({ name: '', email: '' });
@@ -162,7 +162,7 @@ export default function UsersPage() {
       setAddAccessLevel('EDIT');
       fetchAll();
     } catch (err: any) {
-      setAddError(err.response?.data?.error || err.message || 'Failed to create sub-user');
+      setAddError(err.response?.data?.error || err.message || 'Failed to create user');
     } finally {
       setAddBusy(false);
     }
@@ -226,13 +226,13 @@ export default function UsersPage() {
   };
 
   const removeSubUser = async (sub: SubUser) => {
-    if (!window.confirm(`Remove sub-user ${sub.email}? Their login and mailbox access will be deleted. Your mailboxes stay untouched.`)) return;
+    if (!window.confirm(`Remove user ${sub.email}? Their login and mailbox access will be deleted. Your mailboxes stay untouched.`)) return;
     try {
       const res = await api.delete(`/accounts/sub-users/${sub.id}`);
-      showFeedback('success', res.data?.message || 'Sub-user removed');
+      showFeedback('success', res.data?.message || 'User removed');
       fetchAll();
     } catch (err: any) {
-      showFeedback('error', err.response?.data?.error || err.message || 'Failed to remove sub-user');
+      showFeedback('error', err.response?.data?.error || err.message || 'Failed to remove user');
     }
   };
 
@@ -322,7 +322,7 @@ export default function UsersPage() {
               User Management ({subUsers.length})
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Create sub-users under your account and assign them your domains — the domain and all its mailboxes go to them. They get an invitation email and must accept it before they can sign in.
+              Create users under your account and assign them your domains — the domain and all its mailboxes go to them. They get an invitation email and must accept it before they can sign in.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -363,7 +363,7 @@ export default function UsersPage() {
               Your access level is {levelMeta(user?.accessLevel).label}
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Only the account owner or an admin-level sub-user can manage sub-users.
+              Only the account owner or an admin-level user can manage users.
             </p>
           </div>
         ) : loading ? (
@@ -373,7 +373,7 @@ export default function UsersPage() {
         ) : subUsers.length === 0 ? (
           <div className="text-center py-14 px-6 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/40">
             <Users className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
-            <p className="mt-3 text-sm font-extrabold text-slate-700 dark:text-slate-200">No sub-users yet</p>
+            <p className="mt-3 text-sm font-extrabold text-slate-700 dark:text-slate-200">No users yet</p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Add a user for your team member and assign the domains they should work on.
             </p>
@@ -500,7 +500,7 @@ export default function UsersPage() {
         </div>
       ))}
 
-      {accessFor && modalShell(`Manage Access — ${accessFor.name}`, 'Choose the access level and tick the domains to assign. The domain and all its mailboxes go to this sub-user.', () => setAccessFor(null), (
+      {accessFor && modalShell(`Manage Access — ${accessFor.name}`, 'Choose the access level and tick the domains to assign. The domain and all its mailboxes go to this user.', () => setAccessFor(null), (
         <div className="space-y-4">
           <div>
             <label className={labelClass}>Access Level</label>
