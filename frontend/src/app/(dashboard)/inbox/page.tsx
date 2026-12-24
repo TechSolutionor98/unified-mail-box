@@ -1308,7 +1308,8 @@ export default function InboxPage() {
               </div>
             </div>
 
-            {/* STORAGE PROGRESS BAR CARD */}
+            {/* STORAGE: half progress card + half circle graph */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className={`p-5 rounded-2xl bg-white dark:bg-[#0c121e] border shadow-sm space-y-3 ${
               isStorageFull ? 'border-red-300 dark:border-red-500/40' : 'border-slate-200 dark:border-slate-800/80'
             }`}>
@@ -1360,6 +1361,27 @@ export default function InboxPage() {
                   </span>
                 </div>
               )}
+            </div>
+
+
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800/80 shadow-sm flex items-center gap-6">
+              <div className="relative w-36 h-36 shrink-0">
+                <svg viewBox="0 0 120 120" className="w-36 h-36 -rotate-90">
+                  <circle cx="60" cy="60" r="50" fill="none" strokeWidth="14" className="stroke-slate-200 dark:stroke-slate-700" />
+                  <circle cx="60" cy="60" r="50" fill="none" strokeWidth="14" strokeLinecap="round" className="stroke-emerald-500 transition-all duration-500" strokeDasharray={`${(Math.min(100, Math.max(0, usedPercent)) / 100) * 314.16} 314.16`} />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-xl font-extrabold font-mono text-slate-900 dark:text-white">{usedPercent}%</span>
+                  <span className="text-[10px] font-bold text-slate-400">Used</span>
+                </div>
+              </div>
+              <div className="space-y-3 text-xs">
+                <p className="font-bold text-slate-700 dark:text-slate-300">Storage Graph</p>
+                <p className="flex items-center gap-2 text-slate-500 dark:text-slate-400"><span className="w-3 h-3 rounded-full bg-emerald-500 inline-block" /> Used: <strong className="text-slate-800 dark:text-slate-100">{formatStorage(userQuota?.usedBytes)} ({usedPercent}%)</strong></p>
+                <p className="flex items-center gap-2 text-slate-500 dark:text-slate-400"><span className="w-3 h-3 rounded-full bg-slate-300 dark:bg-slate-600 inline-block" /> Free: <strong className="text-slate-800 dark:text-slate-100">{remainingFreeGB} GB</strong></p>
+                <p className="text-slate-400">Total: <strong className="text-slate-800 dark:text-slate-100">{totalCapacityGB} GB</strong></p>
+              </div>
+            </div>
             </div>
 
             {/* 1. HOSTINGER-STYLE VIEW: DOMAINS VIEW VS SPECIFIC DOMAIN MAILBOXES VIEW */}
