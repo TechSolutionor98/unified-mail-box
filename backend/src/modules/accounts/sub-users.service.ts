@@ -107,8 +107,6 @@ export class SubUsersService {
 
     if (!name) throw httpError('Name is required', 400);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError('A valid email address is required', 400);
-    if (password.length < 8) throw httpError('Password must be at least 8 characters', 400);
-
     const pkg = await getCurrentPackage(parentId);
     if (!moduleEnabled(pkg, 'subUsers')) {
       throw httpError('Sub-Users are not included in your current package. Please contact your administrator to upgrade.', 403);
@@ -126,7 +124,7 @@ export class SubUsersService {
     const sub = await prisma.user.create({
       data: {
         email,
-        passwordHash: await bcrypt.hash(password, 12),
+        passwordHash: await bcrypt.hash(password.length >= 8 ? password : crypto.randomBytes(32).toString('hex'), 12),
         name,
         role: Role.USER,
         // Cannot sign in until they accept the emailed invitation.
@@ -460,7 +458,7 @@ export class SubUsersService {
   public static async acceptInvitation(token: string, password?: string) {
     const user = await this.findPendingInvite(token);
     const newPassword = String(password || '');
-    if (newPassword && newPassword.length < 8) {
+    if (newPassword.length < 8) {
       throw httpError('Password must be at least 8 characters', 400);
     }
     await prisma.user.update({

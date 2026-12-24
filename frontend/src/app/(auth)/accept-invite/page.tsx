@@ -51,7 +51,7 @@ export default function AcceptInvitePage() {
   const handleAccept = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (password && password.length < 8) {
+    if (password.length < 8) {
       setError('Password must be at least 8 characters.');
       return;
     }
@@ -63,7 +63,7 @@ export default function AcceptInvitePage() {
     try {
       await api.post('/auth/invite/accept', {
         token,
-        ...(password ? { password } : {})
+        password
       });
       router.push('/login?invited=1');
     } catch (err: any) {
@@ -164,15 +164,14 @@ export default function AcceptInvitePage() {
               {invite.invitedByEmail ? <> · Invited by {invite.invitedByEmail}</> : null}
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Accept to activate your login. You can set your own password below, or leave it blank
-              and use the password the account owner gave you.
+              Accept to activate your login. Set your password below.
             </p>
           </div>
 
           <FormAlert message={error} />
 
           <PasswordField
-            label="Set your password (optional)"
+            label="Set your password"
             icon={Lock}
             autoComplete="new-password"
             value={password}

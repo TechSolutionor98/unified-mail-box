@@ -55,7 +55,7 @@ export default function UsersPage() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const [showAdd, setShowAdd] = useState(false);
-  const [addForm, setAddForm] = useState({ name: '', email: '', password: '' });
+  const [addForm, setAddForm] = useState({ name: '', email: '' });
   const [addDomains, setAddDomains] = useState<string[]>([]);
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -110,13 +110,11 @@ export default function UsersPage() {
     setAddError(null);
     if (!addForm.name.trim()) return setAddError('Name is required');
     if (!addForm.email.trim()) return setAddError('Email is required');
-    if (addForm.password.length < 8) return setAddError('Password must be at least 8 characters');
     setAddBusy(true);
     try {
       const res = await api.post('/accounts/sub-users', {
         name: addForm.name.trim(),
         email: addForm.email.trim(),
-        password: addForm.password,
         domains: addDomains
       });
       showFeedback(
@@ -124,7 +122,7 @@ export default function UsersPage() {
         res.data?.message || 'Sub-user created'
       );
       setShowAdd(false);
-      setAddForm({ name: '', email: '', password: '' });
+      setAddForm({ name: '', email: '' });
       setAddDomains([]);
       fetchAll();
     } catch (err: any) {
@@ -390,10 +388,6 @@ export default function UsersPage() {
           <div>
             <label className={labelClass}>Login Email</label>
             <input type="email" value={addForm.email} onChange={(e) => setAddForm({ ...addForm, email: e.target.value })} placeholder="ahmed@example.com" className={inputClass} />
-          </div>
-          <div>
-            <label className={labelClass}>Password (min 8 characters)</label>
-            <input type="text" value={addForm.password} onChange={(e) => setAddForm({ ...addForm, password: e.target.value })} placeholder="Set a password to share with them" className={inputClass} />
           </div>
           <div>
             <label className={labelClass}>Assign these domains (with all their mailboxes)</label>
