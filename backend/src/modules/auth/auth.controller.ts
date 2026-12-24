@@ -177,6 +177,19 @@ export class AuthController {
     }
   }
 
+  public static async exchangeImpersonationHandoff(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await AuthService.exchangeImpersonationHandoff(req.body?.code, req);
+      res.status(200).json({ success: true, message: 'Entering business panel', data: result });
+    } catch (error: any) {
+      if (error?.statusCode) {
+        res.status(error.statusCode).json({ success: false, error: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+
   public static async stopImpersonation(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const result = await AuthService.stopImpersonation(req.user!, req.sessionRecord?.id, req);

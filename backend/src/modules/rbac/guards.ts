@@ -41,6 +41,17 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       return;
     }
 
+    // The 60s Login-as handoff code is a signed JWT too, but it is NOT
+    // a session token — it may only be exchanged once at
+    // /auth/impersonation/exchange, never used as a Bearer token.
+    if ((decoded as any).purpose) {
+      res.status(401).json({
+        success: false,
+        error: 'Unauthorized: Invalid access token'
+      });
+      return;
+    }
+
     const session = await prisma.session.findUnique({
       where: { id: decoded.sessionId }
     });

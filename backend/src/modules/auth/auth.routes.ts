@@ -18,6 +18,8 @@ router.post('/change-email/request', authenticate, blockWhileImpersonating, Auth
 router.post('/change-email/verify', authenticate, blockWhileImpersonating, AuthController.verifyEmailChangeOtp);
 router.patch('/profile', authenticate, AuthController.updateProfile);
 router.post('/change-password', authenticate, blockWhileImpersonating, AuthController.changePassword);
+// Cross-domain Login-as handoff (60s single-use code, no session needed)
+router.post('/impersonation/exchange', AuthController.exchangeImpersonationHandoff);
 router.post('/impersonation/stop', authenticate, AuthController.stopImpersonation);
 router.post('/logout', authenticate, AuthController.logout);
 

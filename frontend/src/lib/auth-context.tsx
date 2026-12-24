@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api } from './api';
+import { adminPortalOrigin, isCrossOrigin } from './portal-origins';
 
 export interface User {
   id: string;
@@ -122,7 +123,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const startImpersonation = (newToken: string, newUser: User) => {
     const currentToken = localStorage.getItem('token');
     const currentUser = localStorage.getItem('user');
-    if (currentToken && !user?.impersonatedBy) {
+    // Only an admin session is backed up for Back to Admin. On the
+    // client-portal origin (cross-domain handoff) the existing session
+    // is a normal user, not the admin — the admin session lives on the
+    // admin origin and stays untouched there.
+    let currentRole = '';
+    try {
+      currentRole = currentUser ? JSON.parse(currentUser)?.role || '' : '';
+    } catch {
+      currentRole = '';
+    }
+    if (currentToken && !user?.impersonatedBy && (currentRole === 'SUPER_ADMIN' || currentRole === 'ADMIN')) {
       localStorage.setItem('admin_token_backup', currentToken);
       if (currentUser) localStorage.setItem('admin_user_backup', currentUser);
     }
@@ -140,19 +151,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const backupToken = localStorage.getItem('admin_token_backup');
     const backupUser = localStorage.getItem('admin_user_backup');
+    const portalBackupToken = localStorage.getItem('portal_token_backup');
+    const portalBackupUser = localStorage.getItem('portal_user_backup');
     localStorage.removeItem('admin_token_backup');
     localStorage.removeItem('admin_user_backup');
+    localStorage.removeItem('portal_token_backup');
+    localStorage.removeItem('portal_user_backup');
     localStorage.removeItem('webmail_active_account_id');
     localStorage.removeItem('webmail_mailbox_email');
     if (backupToken) {
+      // Same origin (local): restore the admin session right here.
       localStorage.setItem('token', backupToken);
       if (backupUser) localStorage.setItem('user', backupUser);
       window.location.href = '/admin?tab=businesses';
+      return;
+    }
+    // Cross-domain (live): the admin session is still signed in on the
+    // admin origin. Clear the impersonation session here, restore any
+    // portal session that was here before, and hop back to Admin.
+    if (portalBackupToken) {
+      localStorage.setItem('token', portalBackupToken);
+      if (portalBackupUser) localStorage.setItem('user', portalBackupUser);
     } else {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      window.location.href = '/admin/login';
     }
+    const adminOrigin = adminPortalOrigin();
+    window.location.href = isCrossOrigin(adminOrigin)
+      ? `${adminOrigin}/admin?tab=businesses`
+      : '/admin/login';
   };
 
   return (

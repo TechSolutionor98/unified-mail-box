@@ -802,6 +802,29 @@ export class AuthService {
     };
     const token = jwt.sign(payload, env.JWT_SECRET, { expiresIn: '2h' });
 
+    // Cross-domain handoff: live admin (superadminpanel.*) and client
+    // portal (tpanel.*) are different origins, so the portal token kept
+    // in localStorage on the admin origin never reaches the portal, and
+    // /dashboard on the admin host bounces back to /admin (middleware).
+    // Issue a 60s single-use code instead: only its SHA-256 hash is kept
+    // (in the otherwise-unused ImpersonationSession.token column, so no
+    // schema change), and exchanging it rotates that hash, so the same
+    // code can never be replayed. The raw session JWT never goes in a URL.
+    const handoffCode = jwt.sign(
+      {
+        purpose: 'impersonation-handoff',
+        impersonationId: impersonation.id,
+        sessionId: session.id,
+        userId: target!.id
+      },
+      env.JWT_SECRET,
+      { expiresIn: '60s' }
+    );
+    await prisma.impersonationSession.update({
+      where: { id: impersonation.id },
+      data: { token: crypto.createHash('sha256').update(handoffCode).digest('hex') }
+    });
+
     await AuditService.log({
       actorId: admin.id,
       action: 'ADMIN_IMPERSONATION_START',
@@ -820,6 +843,8 @@ export class AuthService {
 
     return {
       token,
+      handoffCode,
+      clientUrl: env.CLIENT_URL.replace(/\/$/, ''),
       expiresAt,
       user: {
         ...this.sanitizeUser(target),
@@ -830,6 +855,89 @@ export class AuthService {
           adminEmail: admin.email,
           sessionId: impersonation.id,
           expiresAt: expiresAt.toISOString()
+        }
+      }
+    };
+  }
+
+  /**
+   * Public: exchange the 60s single-use handoff code (see
+   * startImpersonation) for the impersonation portal session. Called by
+   * the /impersonate page on the client-portal origin, where the token
+   * is then stored in that origin's localStorage. Single-use is enforced
+   * by atomically rotating the stored code hash.
+   */
+  public static async exchangeImpersonationHandoff(code: string, req?: Request) {
+    const fail = (message: string, statusCode: number): never => {
+      throw Object.assign(new Error(message), { statusCode });
+    };
+    let decoded: any;
+    try {
+      decoded = jwt.verify(String(code || ''), env.JWT_SECRET);
+    } catch {
+      fail('This login link has expired. Go back to Admin and click Login as Business again.', 401);
+    }
+    if (decoded?.purpose !== 'impersonation-handoff' || !decoded.impersonationId || !decoded.sessionId) {
+      fail('Invalid login link. Go back to Admin and click Login as Business again.', 401);
+    }
+    const codeHash = crypto.createHash('sha256').update(String(code)).digest('hex');
+    const claimed = await prisma.impersonationSession.updateMany({
+      where: { id: decoded.impersonationId, token: codeHash, endedAt: null, expiresAt: { gt: new Date() } },
+      data: { token: crypto.randomBytes(32).toString('hex') }
+    });
+    if (claimed.count !== 1) {
+      fail('This login link was already used or has expired. Go back to Admin and click Login as Business again.', 401);
+    }
+    const impersonation = await prisma.impersonationSession.findUnique({
+      where: { id: decoded.impersonationId },
+      include: { admin: true, targetUser: true }
+    });
+    const session = await prisma.session.findUnique({ where: { id: decoded.sessionId } });
+    if (
+      !impersonation || !session || session.isRevoked || session.expiresAt < new Date() ||
+      session.userId !== impersonation.targetUserId ||
+      (impersonation.admin.role !== Role.SUPER_ADMIN && impersonation.admin.role !== Role.ADMIN) ||
+      impersonation.admin.status !== UserStatus.ACTIVE ||
+      impersonation.targetUser.status === UserStatus.BANNED
+    ) {
+      fail('This admin panel session is no longer valid. Go back to Admin and try again.', 401);
+    }
+    const remainingSeconds = Math.max(
+      60,
+      Math.floor((impersonation!.expiresAt.getTime() - Date.now()) / 1000)
+    );
+    const token = jwt.sign(
+      {
+        userId: impersonation!.targetUserId,
+        email: impersonation!.targetUser.email,
+        role: Role.USER,
+        sessionId: session!.id,
+        impersonationId: impersonation!.id
+      } as JwtTokenPayload,
+      env.JWT_SECRET,
+      { expiresIn: remainingSeconds }
+    );
+    await AuditService.log({
+      actorId: impersonation!.adminId,
+      action: 'ADMIN_IMPERSONATION_HANDOFF_EXCHANGED',
+      targetUserId: impersonation!.targetUserId,
+      targetType: 'USER',
+      targetId: impersonation!.targetUserId,
+      metadata: { impersonationId: impersonation!.id },
+      req
+    });
+    return {
+      token,
+      expiresAt: impersonation!.expiresAt,
+      user: {
+        ...this.sanitizeUser(impersonation!.targetUser),
+        role: Role.USER,
+        impersonatedBy: {
+          adminId: impersonation!.adminId,
+          adminName: impersonation!.admin.name,
+          adminEmail: impersonation!.admin.email,
+          sessionId: impersonation!.id,
+          expiresAt: impersonation!.expiresAt.toISOString()
         }
       }
     };

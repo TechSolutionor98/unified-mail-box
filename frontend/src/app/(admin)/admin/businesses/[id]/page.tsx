@@ -31,6 +31,7 @@ import { formatStorage } from '@/components/StorageInput';
 import { AssignDomainsModal, type CachedHostingerDomain } from '@/components/AssignDomainsModal';
 import { AssignPackageModal } from '@/components/AdminSuperSections';
 import { AdminSidebar } from '@/components/AdminSidebar';
+import { clientPortalOrigin } from '@/lib/portal-origins';
 
 interface BusinessDetails {
   id: string;
@@ -128,7 +129,7 @@ export default function ViewBusinessPage() {
   const params = useParams();
   const businessId = String(params?.id || '');
   const router = useRouter();
-  const { user, loading: authLoading, startImpersonation } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   const [business, setBusiness] = useState<BusinessDetails | null>(null);
   const [subUsers, setSubUsers] = useState<BusinessUser[]>([]);
@@ -311,9 +312,13 @@ export default function ViewBusinessPage() {
     setLoginError(null);
     try {
       const res = await api.post(`/admin/businesses/${businessId}/users/${loginAs.id}/impersonate`);
-      const { token, user: targetUser } = res.data.data;
-      startImpersonation(token, targetUser);
-      window.location.href = '/dashboard';
+      const { handoffCode } = res.data.data;
+      // Live: admin and client portal are different subdomains and the
+      // session token lives in per-origin localStorage, so /dashboard
+      // here would bounce back to /admin. Hop to the portal origin with
+      // the 60s single-use handoff code; /impersonate exchanges it and
+      // lands on /dashboard there. Locally this is the same origin.
+      window.location.href = `${clientPortalOrigin()}/impersonate?code=${encodeURIComponent(handoffCode)}`;
     } catch (err: any) {
       setLoginError(err.response?.data?.error || 'Failed to login as this user');
       setLoginBusy(false);
