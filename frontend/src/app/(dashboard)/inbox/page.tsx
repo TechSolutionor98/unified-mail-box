@@ -1596,8 +1596,8 @@ export default function InboxPage() {
             ) : (
               /* 2. MAILBOXES FOR SELECTED DOMAIN (cPanel Email Accounts style) */
               <div className="space-y-4">
-                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
-                  <div>
+                <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <Link
                         href="/domains"
@@ -1622,7 +1622,7 @@ export default function InboxPage() {
                   <div className="flex flex-col gap-2 w-full lg:w-[580px] shrink-0">
                     <div className="flex items-center justify-end gap-2">
                       {userDomains.length > 0 && (
-                        <div className="flex items-center gap-2 bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-xl px-3 py-1.5 shadow-sm">
+                        <div className="flex items-center gap-2 bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-xl px-3 h-10 shadow-sm">
                           <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Domain:</span>
                           <select aria-label="Switch domain" value={selectedDomainView || ''} onChange={(e) => setSelectedDomainView(e.target.value)} className="bg-transparent text-xs font-extrabold font-mono text-slate-900 dark:text-white focus:outline-none cursor-pointer pr-1">
@@ -1630,19 +1630,19 @@ export default function InboxPage() {
                           </select>
                         </div>
                       )}
-                      <button type="button" onClick={() => setIsClaimModalOpen(true)} className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap">
+                      <button type="button" onClick={() => setIsClaimModalOpen(true)} className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap h-10">
                         <Plus className="w-3.5 h-3.5" /><span>Add New Domain</span>
                       </button>
-                      <button type="button" onClick={() => { setSelectedDnsDomain(selectedDomainView); setIsDnsModalOpen(true); }} className="px-3 py-1.5 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap">
+                      <button type="button" onClick={() => { setSelectedDnsDomain(selectedDomainView); setIsDnsModalOpen(true); }} className="px-3 py-1.5 rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap h-10 px-4">
                         <Globe className="w-3.5 h-3.5 text-sky-500" /><span>DNS</span>
                       </button>
                     </div>
                     <div className="flex items-center justify-end gap-2">
                       <div className="relative flex-1">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input type="text" value={mailboxSearch} onChange={(e) => setMailboxSearch(e.target.value)} placeholder={`Search @${selectedDomainView}...`} className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm" />
+                        <input type="text" value={mailboxSearch} onChange={(e) => setMailboxSearch(e.target.value)} placeholder={`Search @${selectedDomainView}...`} className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm h-10" />
                       </div>
-                      <button type="button" onClick={() => router.push(selectedDomainView ? `/email-accounts/create?domain=${encodeURIComponent(selectedDomainView)}` : '/email-accounts/create')} className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap">
+                      <button type="button" onClick={() => router.push(selectedDomainView ? `/email-accounts/create?domain=${encodeURIComponent(selectedDomainView)}` : '/email-accounts/create')} className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap h-10">
                         <Plus className="w-3.5 h-3.5" /><span>Create Mailbox</span>
                       </button>
                     </div>
