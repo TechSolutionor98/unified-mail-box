@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { DashboardShell } from '@/components/DashboardShell';
 import { MailboxSettingsModal } from '@/components/MailboxSettingsModal';
 import { ConnectAppsModal } from '@/components/ConnectAppsModal';
@@ -63,7 +62,6 @@ const rowButtonClass =
  * Check Email / Manage / Connect Devices actions.
  */
 export default function EmailAccountsPage() {
-  const router = useRouter();
   const [domain, setDomain] = useState('');
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,11 +77,6 @@ export default function EmailAccountsPage() {
 
   const [manageAccount, setManageAccount] = useState<AccountRow | null>(null);
   const [connectAccount, setConnectAccount] = useState<AccountRow | null>(null);
-
-  const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState({ username: '', password: '', quotaBytes: 2 * 1024 * 1024 * 1024 });
-  const [createBusy, setCreateBusy] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
 
   const showFeedback = (type: 'success' | 'error', message: string) => {
     setFeedback({ type, message });
@@ -365,9 +358,8 @@ export default function EmailAccountsPage() {
               Delete{selected.length ? ` (${selected.length})` : ''}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => { setShowCreate(true); setCreateError(null); }}
+          <Link
+            href={domain ? `/email-accounts/create?domain=${encodeURIComponent(domain)}` : '/email-accounts/create'}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow-sm transition"
           >
             <Plus className="w-3.5 h-3.5" /> Create
@@ -488,62 +480,6 @@ export default function EmailAccountsPage() {
           </table>
         </div>
       </div>
-
-      {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Create Email Account</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">New mailbox on {domain || 'this domain'}.</p>
-              </div>
-              <button type="button" onClick={() => setShowCreate(false)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div>
-              <label className={labelClass}>Email Address</label>
-              <div className="flex items-center gap-2">
-                <input
-                  value={createForm.username}
-                  onChange={(e) => setCreateForm({ ...createForm, username: e.target.value.replace(/[^a-zA-Z0-9._-]/g, '') })}
-                  placeholder="username"
-                  className={inputClass}
-                />
-                <span className="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">@{domain}</span>
-              </div>
-            </div>
-            <div>
-              <label className={labelClass}>Password (min 8 characters)</label>
-              <input
-                type="text"
-                value={createForm.password}
-                onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
-                placeholder="Set the mailbox password"
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Storage</label>
-              <StorageInput
-                valueBytes={createForm.quotaBytes}
-                onChangeBytes={(bytes) => setCreateForm({ ...createForm, quotaBytes: bytes })}
-                inputClassName={inputClass}
-              />
-            </div>
-            {createError && <p className="text-xs font-bold text-red-600 dark:text-red-400">{createError}</p>}
-            <button
-              type="button"
-              onClick={submitCreate}
-              disabled={createBusy}
-              className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-extrabold transition flex items-center justify-center gap-2"
-            >
-              {createBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-              Create Account
-            </button>
-          </div>
-        </div>
-      )}
 
       {manageAccount && (
         <MailboxSettingsModal
