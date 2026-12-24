@@ -1619,8 +1619,8 @@ export default function InboxPage() {
                   </div>
 
                   {/* Top-right controls: row 1 domain + add domain + DNS, row 2 search + create mailbox */}
-                  <div className="flex flex-col items-stretch lg:items-end gap-2 w-full lg:w-auto">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-col gap-2 w-full lg:w-[580px] shrink-0">
+                    <div className="flex items-center justify-end gap-2">
                       {userDomains.length > 0 && (
                         <div className="flex items-center gap-2 bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-xl px-3 py-1.5 shadow-sm">
                           <Globe className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
@@ -1637,8 +1637,8 @@ export default function InboxPage() {
                         <Globe className="w-3.5 h-3.5 text-sky-500" /><span>DNS</span>
                       </button>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="relative flex-1 sm:w-56">
+                    <div className="flex items-center justify-end gap-2">
+                      <div className="relative flex-1">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input type="text" value={mailboxSearch} onChange={(e) => setMailboxSearch(e.target.value)} placeholder={`Search @${selectedDomainView}...`} className="w-full bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-sm" />
                       </div>
