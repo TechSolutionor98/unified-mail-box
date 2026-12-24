@@ -1597,7 +1597,7 @@ export default function InboxPage() {
               /* 2. MAILBOXES FOR SELECTED DOMAIN (cPanel Email Accounts style) */
               <div className="space-y-4">
                 <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 p-5 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-sm">
-                  <div className="min-w-0">
+                  <div className="min-w-[280px] flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <Link
                         href="/domains"
@@ -1613,13 +1613,13 @@ export default function InboxPage() {
                     <h2 className="text-xl font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
                       Email Accounts <span className="text-indigo-600 dark:text-indigo-400">({domainFilteredMailboxes.length})</span>
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 whitespace-nowrap overflow-hidden text-ellipsis">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       Manage mailboxes and storage for <span className="font-mono font-bold text-slate-700 dark:text-slate-300">@{selectedDomainView}</span>
                     </p>
                   </div>
 
                   {/* Top-right controls: row 1 domain + add domain + DNS, row 2 search + create mailbox */}
-                  <div className="flex flex-col gap-2 w-full lg:w-[580px] shrink-0">
+                  <div className="flex flex-col gap-2 w-full lg:w-[540px] shrink-0">
                     <div className="flex items-center justify-end gap-2">
                       {userDomains.length > 0 && (
                         <div className="flex items-center gap-2 bg-white dark:bg-[#0c121e] border border-indigo-200 dark:border-indigo-500/30 rounded-xl px-3 h-10 shadow-sm">
