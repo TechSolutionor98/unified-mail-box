@@ -1610,11 +1610,11 @@ export default function InboxPage() {
                         {selectedDomainView}
                       </span>
                     </div>
-                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                      Email Accounts &mdash; {selectedDomainView} ({domainFilteredMailboxes.length})
+                    <h2 className="text-xl font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
+                      Email Accounts <span className="text-indigo-600 dark:text-indigo-400">({domainFilteredMailboxes.length})</span>
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Manage mailboxes, storage allocation, and open webmail for @{selectedDomainView}.
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 whitespace-nowrap overflow-hidden text-ellipsis">
+                      Manage mailboxes and storage for <span className="font-mono font-bold text-slate-700 dark:text-slate-300">@{selectedDomainView}</span>
                     </p>
                   </div>
 
