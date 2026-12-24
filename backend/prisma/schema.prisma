@@ -17,6 +17,9 @@ enum UserStatus {
   ACTIVE
   SUSPENDED
   BANNED
+  // Sub-user created by a business owner who has not accepted the
+  // emailed invitation yet. Cannot sign in until they accept.
+  PENDING_INVITE
 }
 
 enum AccountProvider {
@@ -96,6 +99,11 @@ model User {
   // so deleting the creator/business never breaks on this.
   createdById          String?
   createdByLabel       String?
+  // Sub-user invitation: only the SHA-256 hash of the emailed token is
+  // stored. Cleared on accept; inviteAcceptedAt records when.
+  inviteTokenHash      String?                @unique
+  inviteExpiresAt      DateTime?
+  inviteAcceptedAt     DateTime?
   parent               User?                  @relation("SubUsers", fields: [parentId], references: [id], onDelete: Cascade)
   subUsers             User[]                 @relation("SubUsers")
   createdAt            DateTime               @default(now())

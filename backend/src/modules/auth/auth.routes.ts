@@ -7,6 +7,9 @@ const router = Router();
 router.post('/register', AuthController.register);
 router.post('/login', AuthController.login);
 router.post('/webmail/login', AuthController.webmailLogin);
+// Sub-user invitation accept flow (public, token-authenticated)
+router.get('/invite', AuthController.validateInvite);
+router.post('/invite/accept', AuthController.acceptInvite);
 router.get('/me', authenticate, AuthController.getMe);
 router.post('/reauth', authenticate, blockWhileImpersonating, AuthController.reauthenticate);
 router.post('/change-email', authenticate, blockWhileImpersonating, AuthController.changeEmail);

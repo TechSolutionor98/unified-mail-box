@@ -102,6 +102,14 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       return;
     }
 
+    if (user.status === UserStatus.PENDING_INVITE && !impersonation) {
+      res.status(403).json({
+        success: false,
+        error: 'Forbidden: Invitation not accepted yet. Please accept the invitation email first.'
+      });
+      return;
+    }
+
     if (user.status === UserStatus.BANNED) {
       res.status(403).json({
         success: false,

@@ -57,6 +57,7 @@ router.get('/sub-users', authenticate, AccountsController.getSubUsers);
 router.post('/sub-users', authenticate, AccountsController.createSubUser);
 router.put('/sub-users/:id/domains', authenticate, AccountsController.setSubUserDomains);
 router.post('/sub-users/:id/reset-password', authenticate, AccountsController.resetSubUserPassword);
+router.post('/sub-users/:id/resend-invite', authenticate, AccountsController.resendSubUserInvite);
 router.delete('/sub-users/:id', authenticate, AccountsController.deleteSubUser);
 router.get('/notifications', authenticate, AccountsController.getMyNotifications);
 router.post('/notifications/read-all', authenticate, AccountsController.markAllNotificationsRead);

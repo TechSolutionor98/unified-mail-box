@@ -367,7 +367,24 @@ export class AccountsController {
       const result = await SubUsersService.createSubUser(req.user!.id, { name, email, password, domains });
       res.status(201).json({
         success: true,
-        message: `Sub-user ${result.email} created${result.domains.length ? ` with access to ${result.domains.join(', ')} (${result.mailboxes.length} mailbox(es))` : ''}.`,
+        message: result.invitationSent
+          ? `Sub-user ${result.email} created${result.domains.length ? ` with access to ${result.domains.join(', ')} (${result.mailboxes.length} mailbox(es))` : ''}. Invitation email sent — they must accept it before they can sign in.`
+          : `Sub-user ${result.email} created, but the invitation email could NOT be sent (${result.invitationError || 'SMTP not configured'}). They cannot sign in until they accept an invitation — configure SMTP, then use Resend Invitation.`,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async resendSubUserInvite(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.resendInvitation(req.user!.id, req.params.id);
+      res.status(200).json({
+        success: true,
+        message: result.invitationSent
+          ? `Invitation resent to ${result.email}. The new link is valid for 7 days.`
+          : `Invitation email could NOT be sent to ${result.email} (${result.invitationError || 'SMTP not configured'}). Configure SMTP and try again.`,
         data: result
       });
     } catch (error) {

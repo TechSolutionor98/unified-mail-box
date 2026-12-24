@@ -1,7 +1,15 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import { prisma, Role, UserStatus, AccountStatus, FolderType } from '../../db';
+import { env } from '../../config/env';
 import { AuditService } from '../audit/audit.service';
+import { AdminNotificationService } from '../admin/admin-notification.service';
 import { getCurrentPackage, moduleEnabled } from '../admin/package-limits';
+
+const INVITE_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+const hashInviteToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+const escapeHtml = (v: string) =>
+  v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function httpError(message: string, statusCode: number) {
   const error: any = new Error(message);
@@ -21,7 +29,7 @@ export class SubUsersService {
   private static async requireParent(parentId: string) {
     const parent = await prisma.user.findUnique({
       where: { id: parentId },
-      select: { id: true, email: true, role: true, parentId: true }
+      select: { id: true, email: true, name: true, businessName: true, role: true, parentId: true }
     });
     if (!parent) throw httpError('User not found', 404);
     if (parent.parentId) {
@@ -33,7 +41,7 @@ export class SubUsersService {
   private static async requireSubUser(parentId: string, subUserId: string) {
     const sub = await prisma.user.findUnique({
       where: { id: subUserId },
-      select: { id: true, name: true, email: true, parentId: true, createdAt: true }
+      select: { id: true, name: true, email: true, status: true, parentId: true, createdAt: true }
     });
     if (!sub || sub.parentId !== parentId) throw httpError('Sub-user not found', 404);
     return sub;
@@ -68,7 +76,7 @@ export class SubUsersService {
     await this.requireParent(parentId);
     const subs = await prisma.user.findMany({
       where: { parentId },
-      select: { id: true, name: true, email: true, status: true, createdAt: true, lastLoginAt: true },
+      select: { id: true, name: true, email: true, status: true, createdAt: true, lastLoginAt: true, inviteExpiresAt: true, inviteAcceptedAt: true },
       orderBy: { createdAt: 'desc' }
     });
     const result = [];
@@ -121,13 +129,14 @@ export class SubUsersService {
         passwordHash: await bcrypt.hash(password, 12),
         name,
         role: Role.USER,
-        status: UserStatus.ACTIVE,
+        // Cannot sign in until they accept the emailed invitation.
+        status: UserStatus.PENDING_INVITE,
         parentId,
         maxAccounts: 5,
         dailySendLimit: 500,
         storageQuotaBytes: BigInt(10737418240)
       },
-      select: { id: true, name: true, email: true, createdAt: true }
+      select: { id: true, name: true, email: true, status: true, createdAt: true }
     });
 
     let sharedDomains: string[] = [];
@@ -138,16 +147,31 @@ export class SubUsersService {
       sharedMailboxes = result.mailboxes;
     }
 
+    const invitation = await this.sendInvitation(parent, sub);
+
     await AuditService.log({
       actorId: parentId,
       action: 'SUB_USER_CREATED',
       targetUserId: sub.id,
       targetType: 'USER',
       targetId: sub.id,
-      metadata: { email: sub.email, parentEmail: parent.email, sharedDomains, sharedMailboxes }
+      metadata: {
+        email: sub.email,
+        parentEmail: parent.email,
+        sharedDomains,
+        sharedMailboxes,
+        invitationSent: invitation.sent,
+        invitationError: invitation.error
+      }
     });
 
-    return { ...sub, domains: sharedDomains, mailboxes: sharedMailboxes };
+    return {
+      ...sub,
+      domains: sharedDomains,
+      mailboxes: sharedMailboxes,
+      invitationSent: invitation.sent,
+      invitationError: invitation.error
+    };
   }
 
   /**
@@ -321,5 +345,137 @@ export class SubUsersService {
     });
 
     return { email: sub.email };
+  }
+
+  /**
+   * Generates a fresh invitation token (only its hash is stored, 7-day
+   * expiry) and emails the accept link. Honest result: sent=false with
+   * the SMTP error when no sender is configured — the sub-user stays
+   * PENDING_INVITE and the owner can resend later.
+   */
+  private static async sendInvitation(
+    parent: { email: string; name: string; businessName: string | null },
+    sub: { id: string; name: string; email: string }
+  ): Promise<{ sent: boolean; error: string | null }> {
+    const token = crypto.randomBytes(32).toString('hex');
+    await prisma.user.update({
+      where: { id: sub.id },
+      data: {
+        inviteTokenHash: hashInviteToken(token),
+        inviteExpiresAt: new Date(Date.now() + INVITE_EXPIRY_MS)
+      }
+    });
+
+    const businessName = parent.businessName || parent.name;
+    const acceptUrl = `${env.CLIENT_URL.replace(/\/$/, '')}/accept-invite?token=${token}`;
+    const text = [
+      `Hello ${sub.name},`,
+      '',
+      `${businessName} (${parent.email}) has invited you to join their Unified Mail account as a sub-user.`,
+      '',
+      'Accept the invitation to activate your login:',
+      acceptUrl,
+      '',
+      'This link expires in 7 days. Until you accept, you cannot sign in.',
+      'If you were not expecting this invitation, you can ignore this email.'
+    ].join('\n');
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1e293b">
+        <h2 style="margin:0 0 12px">You are invited to Unified Mail</h2>
+        <p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${escapeHtml(sub.name)}, <strong>${escapeHtml(businessName)}</strong> (${escapeHtml(parent.email)}) has invited you to join their Unified Mail account as a sub-user.</p>
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.6">Accept the invitation to activate your login. Until you accept, you cannot sign in.</p>
+        <p style="margin:0 0 20px"><a href="${acceptUrl}" style="display:inline-block;padding:12px 24px;border-radius:10px;background:#4f46e5;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px">Accept Invitation</a></p>
+        <p style="margin:0;font-size:12px;color:#64748b;line-height:1.6">This link expires in 7 days. If the button does not work, open this address:<br>${acceptUrl}<br><br>If you were not expecting this invitation, you can ignore this email.</p>
+      </div>`;
+
+    return AdminNotificationService.sendSystemEmail({
+      to: sub.email,
+      subject: `Invitation to join ${businessName} on Unified Mail`,
+      text,
+      html
+    });
+  }
+
+  /** Owner-only: send a fresh invitation link to a pending sub-user. */
+  public static async resendInvitation(parentId: string, subUserId: string) {
+    const parent = await this.requireParent(parentId);
+    const sub = await this.requireSubUser(parentId, subUserId);
+    if (sub.status !== UserStatus.PENDING_INVITE) {
+      throw httpError('This sub-user has already accepted their invitation.', 409);
+    }
+    const invitation = await this.sendInvitation(parent, sub);
+    await AuditService.log({
+      actorId: parentId,
+      action: 'SUB_USER_INVITE_RESENT',
+      targetUserId: sub.id,
+      targetType: 'USER',
+      targetId: sub.id,
+      metadata: { email: sub.email, invitationSent: invitation.sent, invitationError: invitation.error }
+    });
+    return { email: sub.email, invitationSent: invitation.sent, invitationError: invitation.error };
+  }
+
+  private static async findPendingInvite(token: string) {
+    const clean = String(token || '').trim();
+    if (!clean) throw httpError('Invitation link is invalid. Ask the account owner to resend the invitation.', 400);
+    const user = await prisma.user.findUnique({
+      where: { inviteTokenHash: hashInviteToken(clean) },
+      select: {
+        id: true, name: true, email: true, status: true,
+        inviteExpiresAt: true, parentId: true,
+        parent: { select: { name: true, email: true, businessName: true } }
+      }
+    });
+    if (!user || user.status !== UserStatus.PENDING_INVITE) {
+      throw httpError('Invitation link is invalid or has already been used. Ask the account owner to resend the invitation.', 400);
+    }
+    if (!user.inviteExpiresAt || user.inviteExpiresAt.getTime() < Date.now()) {
+      throw httpError('This invitation link has expired. Ask the account owner to resend the invitation.', 410);
+    }
+    return user;
+  }
+
+  /** Public: what the accept page shows before the invitee confirms. */
+  public static async validateInvitation(token: string) {
+    const user = await this.findPendingInvite(token);
+    return {
+      name: user.name,
+      email: user.email,
+      businessName: user.parent?.businessName || user.parent?.name || null,
+      invitedByEmail: user.parent?.email || null,
+      expiresAt: user.inviteExpiresAt
+    };
+  }
+
+  /**
+   * Public: accept the invitation. Activates the account; the invitee
+   * may set their own password here, otherwise the owner-set password
+   * stays. The token is cleared so the link cannot be reused.
+   */
+  public static async acceptInvitation(token: string, password?: string) {
+    const user = await this.findPendingInvite(token);
+    const newPassword = String(password || '');
+    if (newPassword && newPassword.length < 8) {
+      throw httpError('Password must be at least 8 characters', 400);
+    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        status: UserStatus.ACTIVE,
+        inviteTokenHash: null,
+        inviteExpiresAt: null,
+        inviteAcceptedAt: new Date(),
+        ...(newPassword ? { passwordHash: await bcrypt.hash(newPassword, 12) } : {})
+      }
+    });
+    await AuditService.log({
+      actorId: user.id,
+      action: 'SUB_USER_INVITE_ACCEPTED',
+      targetUserId: user.id,
+      targetType: 'USER',
+      targetId: user.id,
+      metadata: { email: user.email, passwordSetByInvitee: Boolean(newPassword) }
+    });
+    return { email: user.email, name: user.name };
   }
 }

@@ -16,7 +16,9 @@ import {
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
-  Globe
+  Globe,
+  Clock,
+  Send
 } from 'lucide-react';
 
 interface SubUser {
@@ -28,6 +30,8 @@ interface SubUser {
   lastLoginAt?: string | null;
   domains: string[];
   mailboxes: { id: string; email: string; status: string }[];
+  inviteExpiresAt?: string | null;
+  inviteAcceptedAt?: string | null;
 }
 
 interface MyMailbox {
@@ -62,6 +66,7 @@ export default function UsersPage() {
   const [resetPassword, setResetPassword] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [resendingId, setResendingId] = useState<string | null>(null);
 
   const showFeedback = (type: 'success' | 'error', message: string) => {
     setFeedback({ type, message });
@@ -112,7 +117,10 @@ export default function UsersPage() {
         password: addForm.password,
         domains: addDomains
       });
-      showFeedback('success', res.data?.message || 'Sub-user created');
+      showFeedback(
+        res.data?.data?.invitationSent === false ? 'error' : 'success',
+        res.data?.message || 'Sub-user created'
+      );
       setShowAdd(false);
       setAddForm({ name: '', email: '', password: '' });
       setAddDomains([]);
@@ -158,6 +166,22 @@ export default function UsersPage() {
       setResetError(err.response?.data?.error || err.message || 'Failed to reset password');
     } finally {
       setResetBusy(false);
+    }
+  };
+
+  const resendInvite = async (sub: SubUser) => {
+    setResendingId(sub.id);
+    try {
+      const res = await api.post(`/accounts/sub-users/${sub.id}/resend-invite`);
+      showFeedback(
+        res.data?.data?.invitationSent === false ? 'error' : 'success',
+        res.data?.message || 'Invitation resent'
+      );
+      fetchAll();
+    } catch (err: any) {
+      showFeedback('error', err.response?.data?.error || err.message || 'Failed to resend invitation');
+    } finally {
+      setResendingId(null);
     }
   };
 
@@ -224,7 +248,7 @@ export default function UsersPage() {
               User Management ({subUsers.length})
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Create sub-users under your account and assign them your domains — the domain and all its mailboxes go to them. They sign in with their own email and password.
+              Create sub-users under your account and assign them your domains — the domain and all its mailboxes go to them. They get an invitation email and must accept it before they can sign in.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -285,11 +309,29 @@ export default function UsersPage() {
                       {(sub.name || sub.email).charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate">{sub.name}</p>
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-2">
+                        {sub.name}
+                        {sub.status === 'PENDING_INVITE' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 shrink-0">
+                            <Clock className="w-3 h-3" /> Invitation Pending
+                          </span>
+                        )}
+                      </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{sub.email}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    {sub.status === 'PENDING_INVITE' && (
+                      <button
+                        type="button"
+                        onClick={() => resendInvite(sub)}
+                        disabled={resendingId === sub.id}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold hover:bg-amber-100 dark:hover:bg-amber-500/20 disabled:opacity-60 transition"
+                      >
+                        {resendingId === sub.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                        Resend Invitation
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openAccess(sub)}
@@ -340,7 +382,7 @@ export default function UsersPage() {
         )}
       </div>
 
-      {showAdd && modalShell('Add Sub-User', 'They will sign in with this email and password.', () => setShowAdd(false), (
+      {showAdd && modalShell('Add Sub-User', 'An invitation email will be sent to this address. They must accept it before they can sign in.', () => setShowAdd(false), (
         <div className="space-y-4">
           <div>
             <label className={labelClass}>Name</label>
@@ -366,7 +408,7 @@ export default function UsersPage() {
             className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-extrabold transition flex items-center justify-center gap-2"
           >
             {addBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-            Create Sub-User
+            Create &amp; Send Invitation
           </button>
         </div>
       ))}

@@ -137,6 +137,15 @@ export class AuthService {
       throw error;
     }
 
+    // Sub-users must accept the emailed invitation before first login.
+    if (user.status === UserStatus.PENDING_INVITE) {
+      const error = new Error(
+        'Your invitation has not been accepted yet. Please open the invitation email we sent you and accept it, then sign in.'
+      );
+      (error as any).statusCode = 403;
+      throw error;
+    }
+
     const isAdmin = user.role === Role.SUPER_ADMIN || user.role === Role.ADMIN;
     const sessionDurationMs = isAdmin ? 2 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
     const expiresAt = new Date(Date.now() + sessionDurationMs);

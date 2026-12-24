@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { loginSchema, registerSchema, reauthSchema } from '../../types';
 import { AuthService } from './auth.service';
+import { SubUsersService } from '../accounts/sub-users.service';
 
 export class AuthController {
   public static async register(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -42,6 +43,31 @@ export class AuthController {
       res.status(200).json({
         success: true,
         message: 'Webmail login successful',
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async validateInvite(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.validateInvitation(String(req.query.token || ''));
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async acceptInvite(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await SubUsersService.acceptInvitation(
+        String(req.body?.token || ''),
+        req.body?.password ? String(req.body.password) : undefined
+      );
+      res.status(200).json({
+        success: true,
+        message: 'Invitation accepted. Your account is now active — please sign in.',
         data: result
       });
     } catch (error) {
