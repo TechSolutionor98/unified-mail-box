@@ -18,6 +18,7 @@ import {
   Pencil,
   Phone,
   RefreshCw,
+  ScrollText,
   Search,
   ShieldCheck,
   User,
@@ -30,6 +31,7 @@ import { useAuth } from '@/lib/auth-context';
 import { formatStorage } from '@/components/StorageInput';
 import { AssignDomainsModal, type CachedHostingerDomain } from '@/components/AssignDomainsModal';
 import { AssignPackageModal } from '@/components/AdminSuperSections';
+import { AdminBusinessLogs } from '@/components/AdminBusinessLogs';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import { clientPortalOrigin } from '@/lib/portal-origins';
 
@@ -625,6 +627,14 @@ export default function ViewBusinessPage() {
               <p className="mt-3 flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
                 <Clock className="w-3.5 h-3.5" /> Login as opens that user&apos;s panel for 2 hours with a Back to Admin banner; it is recorded in the audit log.
               </p>
+            </section>
+
+            {/* Activity logs */}
+            <section className={`${cardClass} p-5`}>
+              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-white mb-4">
+                <ScrollText className="w-4 h-4 text-indigo-500" /> Activity Logs
+              </h2>
+              <AdminBusinessLogs businessId={params.id as string} />
             </section>
           </>
         )}

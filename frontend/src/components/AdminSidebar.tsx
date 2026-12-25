@@ -12,6 +12,7 @@ import {
   Package as PackageIcon,
   TicketPercent,
   Megaphone,
+  ScrollText,
   LogOut,
   X
 } from 'lucide-react';
@@ -27,7 +28,8 @@ export type AdminTab =
   | 'packages'
   | 'coupons'
   | 'communicator'
-  | 'businesses';
+  | 'businesses'
+  | 'logs';
 
 interface AdminSidebarProps {
   activeTab: AdminTab;
@@ -199,6 +201,7 @@ export function AdminSidebar({
                 { tab: 'packages', label: 'Packages', Icon: PackageIcon },
                 { tab: 'coupons', label: 'Coupons', Icon: TicketPercent },
                 { tab: 'communicator', label: 'Communicator', Icon: Megaphone },
+                { tab: 'logs', label: 'Logs', Icon: ScrollText },
                 { tab: 'system', label: 'Super Admin Settings', Icon: Shield }
               ] as const).map(({ tab, label, Icon }) => (
                 <button

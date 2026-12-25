@@ -173,10 +173,10 @@ export class AuthService {
       }
     });
 
-    if (isAdmin) {
+    {
       await AuditService.log({
         actorId: user.id,
-        action: 'ADMIN_LOGIN_SUCCESS',
+        action: isAdmin ? 'ADMIN_LOGIN_SUCCESS' : 'USER_LOGIN_SUCCESS',
         targetUserId: user.id,
         targetType: 'USER',
         targetId: user.id,
@@ -697,6 +697,16 @@ export class AuthService {
 
     const token = jwt.sign(payload, env.JWT_SECRET, {
       expiresIn: '7d'
+    });
+
+    await AuditService.log({
+      actorId: account.userId,
+      action: 'WEBMAIL_LOGIN_SUCCESS',
+      targetUserId: account.userId,
+      targetType: 'EMAIL_ACCOUNT',
+      targetId: account.id,
+      metadata: { email: account.email, ip, userAgent },
+      req
     });
 
     // Previous-mail guarantee: every successful webmail login kicks off a

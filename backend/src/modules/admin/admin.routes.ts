@@ -717,6 +717,105 @@ router.get('/businesses/:id/details', ...adminOnly, async (req, res, next) => {
   }
 });
 
+
+// Business activity logs: everything the owner + their users did, plus
+// anything an admin did to/for this business (package/domain assign,
+// password reset, Login as start/stop, and actions taken while logged
+// in as them — those carry metadata.impersonatedBy, stamped by
+// AuditService from the request context). Paginated + filterable.
+router.get('/businesses/:id/logs', ...adminOnly, async (req, res, next) => {
+  try {
+    const business = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, role: true, parentId: true, name: true, email: true, businessName: true }
+    });
+    if (!business) { res.status(404).json({ success: false, error: 'Business not found' }); return; }
+    if (business.role !== Role.USER || business.parentId) {
+      res.status(400).json({ success: false, error: 'This account is not a top-level business account' });
+      return;
+    }
+
+    const subUsers = await prisma.user.findMany({
+      where: { parentId: business.id },
+      select: { id: true, name: true, email: true, accessLevel: true, status: true },
+      orderBy: { createdAt: 'asc' }
+    });
+    const memberIds = [business.id, ...subUsers.map((u) => u.id)];
+
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const pageSize = Math.min(100, Math.max(1, parseInt(String(req.query.pageSize || '25'), 10) || 25));
+    const userId = String(req.query.userId || '').trim();
+    const search = String(req.query.search || '').trim();
+    const from = req.query.from ? new Date(String(req.query.from)) : null;
+    const to = req.query.to ? new Date(String(req.query.to)) : null;
+
+    const where: any = {
+      OR: [{ actorId: { in: memberIds } }, { targetUserId: { in: memberIds } }]
+    };
+    if (userId && memberIds.includes(userId)) {
+      where.OR = [{ actorId: userId }, { targetUserId: userId }];
+    }
+    if (search) {
+      where.action = { contains: search.toUpperCase().replace(/\s+/g, '_') };
+    }
+    if ((from && !isNaN(from.getTime())) || (to && !isNaN(to.getTime()))) {
+      where.createdAt = {};
+      if (from && !isNaN(from.getTime())) where.createdAt.gte = from;
+      if (to && !isNaN(to.getTime())) where.createdAt.lte = to;
+    }
+
+    const [total, logs] = await Promise.all([
+      prisma.auditLog.count({ where }),
+      prisma.auditLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true, action: true, targetType: true, targetId: true,
+          metadata: true, ip: true, createdAt: true,
+          actor: { select: { id: true, name: true, email: true, role: true, parentId: true, accessLevel: true } },
+          targetUser: { select: { id: true, name: true, email: true } }
+        }
+      })
+    ]);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        business: { id: business.id, name: business.businessName || business.name, email: business.email },
+        users: [
+          { id: business.id, name: business.name, email: business.email, roleLabel: 'Owner' },
+          ...subUsers.map((u) => ({
+            id: u.id, name: u.name, email: u.email,
+            roleLabel: u.accessLevel === 'READ_ONLY' ? 'Read-only' : u.accessLevel === 'EDIT' ? 'Edit' : 'Admin'
+          }))
+        ],
+        logs: logs.map((log) => {
+          const meta = (log.metadata || {}) as Record<string, any>;
+          const impersonatedBy = meta.impersonatedBy || null;
+          const { impersonatedBy: _drop, ...restMeta } = meta;
+          return {
+            id: log.id,
+            action: log.action,
+            targetType: log.targetType,
+            targetId: log.targetId,
+            metadata: restMeta,
+            ip: log.ip,
+            createdAt: log.createdAt,
+            actor: log.actor,
+            targetUser: log.targetUser,
+            impersonatedBy
+          };
+        }),
+        pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) }
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Login as a specific user of a business (owner or sub-user) from the
 // View Business page. Same impersonation session/banner/audit as Manage.
 router.post('/businesses/:id/users/:userId/impersonate', ...adminOnly, async (req, res, next) => {

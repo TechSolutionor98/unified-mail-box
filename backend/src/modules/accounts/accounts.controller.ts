@@ -10,6 +10,7 @@ import { DomainAssignmentService } from '../admin/domain-assignment.service';
 import { AdminHostingerService } from '../admin/admin-hostinger.service';
 import { UserNotificationService } from '../admin/user-notification.service';
 import { createOAuthState, consumeOAuthState } from './oauth-state';
+import { AuditService } from '../audit/audit.service';
 
 const ASSIGNED_SYNC_INTERVAL_MS = 60 * 1000;
 const lastAssignedSync = new Map<string, number>();
@@ -82,6 +83,15 @@ export class AccountsController {
     try {
       const { domain, ...input } = req.body || {};
       const data = await AccountsService.addDnsRecord(req.user!.id, String(domain || ''), input);
+      await AuditService.log({
+        actorId: req.user!.id,
+        action: 'DNS_RECORD_ADDED',
+        targetUserId: req.user!.id,
+        targetType: 'DOMAIN',
+        targetId: String(domain || ''),
+        metadata: { domain: String(domain || ''), type: input?.type, name: input?.name },
+        req
+      });
       res.status(200).json({ success: true, message: 'DNS record added', data });
     } catch (err) { next(err); }
   }
@@ -90,6 +100,15 @@ export class AccountsController {
     try {
       const { domain, ...input } = req.body || {};
       const data = await AccountsService.updateDnsRecord(req.user!.id, String(domain || ''), input);
+      await AuditService.log({
+        actorId: req.user!.id,
+        action: 'DNS_RECORD_UPDATED',
+        targetUserId: req.user!.id,
+        targetType: 'DOMAIN',
+        targetId: String(domain || ''),
+        metadata: { domain: String(domain || ''), type: input?.type, name: input?.name },
+        req
+      });
       res.status(200).json({ success: true, message: 'DNS record updated', data });
     } catch (err) { next(err); }
   }
@@ -98,6 +117,15 @@ export class AccountsController {
     try {
       const { domain, ...input } = req.body || {};
       const data = await AccountsService.deleteDnsRecord(req.user!.id, String(domain || ''), input);
+      await AuditService.log({
+        actorId: req.user!.id,
+        action: 'DNS_RECORD_DELETED',
+        targetUserId: req.user!.id,
+        targetType: 'DOMAIN',
+        targetId: String(domain || ''),
+        metadata: { domain: String(domain || ''), type: input?.type, name: input?.name },
+        req
+      });
       res.status(200).json({ success: true, message: 'DNS record deleted', data });
     } catch (err) { next(err); }
   }
@@ -106,6 +134,15 @@ export class AccountsController {
     try {
       const { receive, send, login } = req.body || {};
       const updated = await AccountsService.updateRestrictions(req.user!.id, req.params.id, { receive, send, login });
+      await AuditService.log({
+        actorId: req.user!.id,
+        action: 'MAILBOX_RESTRICTIONS_UPDATED',
+        targetUserId: req.user!.id,
+        targetType: 'EMAIL_ACCOUNT',
+        targetId: req.params.id,
+        metadata: { email: (updated as any)?.email, receive, send, login },
+        req
+      });
       res.status(200).json({ success: true, message: 'Restrictions updated', data: updated });
     } catch (err) { next(err); }
   }

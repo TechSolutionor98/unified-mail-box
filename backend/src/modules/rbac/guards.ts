@@ -6,6 +6,7 @@ import { env } from '../../config/env';
 import { RbacService } from './rbac.service';
 import { authorizeMailboxSession } from './mailbox-scope';
 import { getPackageState, PACKAGE_EXPIRED_MESSAGE, PACKAGE_NONE_MESSAGE } from '../admin/package-limits';
+import { runWithAuditContext } from '../audit/audit.service';
 
 declare global {
   namespace Express {
@@ -271,7 +272,27 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       token: session.token
     };
 
-    next();
+    // Audit context: lets AuditService stamp the real Super Admin on
+    // anything done through Login as, plus IP/user-agent, without every
+    // call site having to pass req.
+    runWithAuditContext(
+      {
+        impersonatedBy: impersonation
+          ? {
+              adminId: impersonation.admin.id,
+              adminName: impersonation.admin.name,
+              adminEmail: impersonation.admin.email,
+              sessionId: impersonation.id
+            }
+          : undefined,
+        ip:
+          req.headers['x-forwarded-for']?.toString().split(',')[0].trim() ||
+          req.socket.remoteAddress ||
+          null,
+        userAgent: req.headers['user-agent'] || null
+      },
+      () => next()
+    );
   } catch (error) {
     next(error);
   }

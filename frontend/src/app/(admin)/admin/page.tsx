@@ -39,6 +39,7 @@ import {
 import { api } from '@/lib/api';
 import { AdminHostingerMailboxes } from '@/components/AdminHostingerMailboxes';
 import { AdminSidebar, type AdminTab } from '@/components/AdminSidebar';
+import { AdminBusinessLogs } from '@/components/AdminBusinessLogs';
 import { AdminDomainRequests } from '@/components/AdminDomainRequests';
 import { AdminBusinesses, type BusinessItem } from '@/components/AdminBusinesses';
 import { AdminSuperSettings } from '@/components/AdminSuperSettings';
@@ -176,7 +177,7 @@ export default function AdminPage() {
       // Deep link from the client portal (sidebar / profile dropdown):
       // /admin?tab=users opens User Management directly.
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests' || tabParam === 'subscriptions' || tabParam === 'packages' || tabParam === 'coupons' || tabParam === 'communicator' || tabParam === 'businesses') {
+      if (tabParam === 'users' || tabParam === 'mailboxes' || tabParam === 'hostinger' || tabParam === 'system' || tabParam === 'domainRequests' || tabParam === 'subscriptions' || tabParam === 'packages' || tabParam === 'coupons' || tabParam === 'communicator' || tabParam === 'businesses' || tabParam === 'logs') {
         setActiveTab(tabParam);
       }
       fetchUsers();
@@ -489,6 +490,7 @@ export default function AdminPage() {
     coupons: { title: 'Coupons', subtitle: 'Discount codes for package assignment' },
     communicator: { title: 'Communicator', subtitle: 'Announcement email to users' },
     businesses: { title: 'All Businesses', subtitle: 'Business accounts, packages, domains and storage' },
+    logs: { title: 'Logs', subtitle: 'Select a business to see who did what, including Login as activity' },
     system: { title: 'Health & Access', subtitle: 'Role, health and audit permissions' },
     hostinger: { title: 'Hostinger Integration', subtitle: 'API token and auto-provisioning' }
   } as const;
@@ -1033,6 +1035,11 @@ export default function AdminPage() {
               onResetPassword={(b: BusinessItem) => { setResetUser(b as UserItem); setResetPassword(''); setResetError(null); }}
               onToggleStatus={(b: BusinessItem) => toggleUserStatus(b as UserItem)}
             />
+          )}
+          {activeTab === 'logs' && (
+            <section className="rounded-3xl bg-white dark:bg-[#0b1120] border border-slate-200/80 dark:border-slate-800/80 shadow-sm p-5">
+              <AdminBusinessLogs />
+            </section>
           )}
           {activeTab === 'subscriptions' && <SubscriptionsSection showToast={showToast} />}
           {activeTab === 'packages' && <PackagesSection showToast={showToast} />}
