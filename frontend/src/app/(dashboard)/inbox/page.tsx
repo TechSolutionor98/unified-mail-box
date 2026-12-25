@@ -44,7 +44,6 @@ import {
   Gift,
   Bell,
   Clock,
-  MoreVertical,
   Settings,
   Smartphone,
   AtSign,
@@ -1901,117 +1900,6 @@ export default function InboxPage() {
                                         >
                                           <Smartphone className="w-3.5 h-3.5" /> Connect Devices
                                         </button>
-                                        <div className="relative">
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenDomainMenu(null);
-                                              setOpenMailboxMenu((prev) => (prev === acc.id ? null : acc.id));
-                                            }}
-                                            title="Mailbox options"
-                                            aria-label={`Options for ${acc.email}`}
-                                            className="w-8 h-8 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition shrink-0"
-                                          >
-                                            <MoreVertical className="w-4 h-4" />
-                                          </button>
-                                          {openMailboxMenu === acc.id && (
-                                            <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#0c121e] border border-slate-200 dark:border-slate-800 shadow-2xl py-1.5 z-40">
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setOpenMailboxMenu(null);
-                                                  router.push(`/email-accounts/connect-devices?accountId=${encodeURIComponent(acc.id)}&email=${encodeURIComponent(acc.email)}`);
-                                                }}
-                                                className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
-                                              >
-                                                <Smartphone className="w-3.5 h-3.5 text-indigo-500" />
-                                                <span>Connect apps &amp; devices</span>
-                                              </button>
-                                              {acc.status === 'ACTIVE' && acc.serverConfig?.provider === 'HOSTINGER' && (
-                                                <>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                      setOpenMailboxMenu(null);
-                                                      setManageTab('password');
-                                                      setManageAccount(acc);
-                                                    }}
-                                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
-                                                  >
-                                                    <KeyRound className="w-3.5 h-3.5 text-purple-500" />
-                                                    <span>Reset password</span>
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                      setOpenMailboxMenu(null);
-                                                      setManageTab('aliases');
-                                                      setManageAccount(acc);
-                                                    }}
-                                                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
-                                                  >
-                                                    <AtSign className="w-3.5 h-3.5 text-sky-500" />
-                                                    <span>Aliases, forwarders &amp; reply</span>
-                                                  </button>
-                                                </>
-                                              )}
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setOpenMailboxMenu(null);
-                                                  if (isEditing) {
-                                                    setEditingMailboxId(null);
-                                                  } else {
-                                                    const TB = 1024 * 1024 * 1024 * 1024;
-                                                    const GB = 1024 * 1024 * 1024;
-                                                    const MB = 1024 * 1024;
-                                                    setEditingMailboxId(acc.id);
-                                                    if (accQuotaBytes >= TB) {
-                                                      setNewQuotaUnit('TB');
-                                                      setNewQuotaValue(String(Number((accQuotaBytes / TB).toFixed(2))));
-                                                    } else if (accQuotaBytes >= GB) {
-                                                      setNewQuotaUnit('GB');
-                                                      setNewQuotaValue(String(Number((accQuotaBytes / GB).toFixed(2))));
-                                                    } else {
-                                                      setNewQuotaUnit('MB');
-                                                      setNewQuotaValue(String(Math.max(1, Math.round(accQuotaBytes / MB))));
-                                                    }
-                                                  }
-                                                }}
-                                                className="w-full px-4 py-2.5 text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center gap-2 transition"
-                                              >
-                                                <Sliders className="w-3.5 h-3.5 text-indigo-500" />
-                                                <span>Adjust storage</span>
-                                              </button>
-                                              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-                                              <button
-                                                type="button"
-                                                onClick={async () => {
-                                                  setOpenMailboxMenu(null);
-                                                  if (acc.serverConfig?.provider === 'HOSTINGER') {
-                                                    setManageTab('delete');
-                                                    setManageAccount(acc);
-                                                  } else if (window.confirm(`Remove ${acc.email} from your portal?`)) {
-                                                    try {
-                                                      await api.delete(`/accounts/${acc.id}`);
-                                                      if (selectedAccountId === acc.id) setSelectedAccountId(null);
-                                                      setNotification({ type: 'success', message: `${acc.email} removed.` });
-                                                      fetchAccounts();
-                                                    } catch (err: any) {
-                                                      setNotification({
-                                                        type: 'error',
-                                                        message: err?.response?.data?.error || `Failed to remove ${acc.email}`
-                                                      });
-                                                    }
-                                                  }
-                                                }}
-                                                className="w-full px-4 py-2.5 text-left text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center gap-2 transition"
-                                              >
-                                                <Trash2 className="w-3.5 h-3.5" />
-                                                <span>Delete mailbox</span>
-                                              </button>
-                                            </div>
-                                          )}
                                         </div>
                                       </div>
                                     </td>
