@@ -553,7 +553,7 @@ export default function ViewBusinessPage() {
               </div>
 
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[820px] text-left text-[13px]">
+                <table className="w-full min-w-[1080px] text-left text-[13px]">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-[11px] uppercase tracking-wide">
                       <th className="py-2.5 px-3 font-extrabold">Username</th>
@@ -576,20 +576,20 @@ export default function ViewBusinessPage() {
                         const badge = statusBadge(u);
                         const pending = u.status === 'PENDING_INVITE';
                         return (
-                          <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition align-top">
-                            <td className="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-100">{u.email.split('@')[0]}</td>
-                            <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100">{u.name || '-'}</td>
+                          <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition align-middle">
+                            <td className="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">{u.email.split('@')[0]}</td>
+                            <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">{u.name || '-'}</td>
                             <td className="py-3 px-3">
-                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${u.isOwner ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-500/30' : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'}`}>
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold border whitespace-nowrap ${u.isOwner ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:border-indigo-500/30' : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'}`}>
                                 <ShieldCheck className="w-3 h-3" /> {roleLabel(u)}
                               </span>
                             </td>
-                            <td className="py-3 px-3 text-slate-600 dark:text-slate-300 break-all">{u.email}</td>
+                            <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">{u.email}</td>
                             <td className="py-3 px-3">
-                              <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${badge.cls}`}>{badge.text}</span>
+                              <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold border whitespace-nowrap ${badge.cls}`}>{badge.text}</span>
                             </td>
                             <td className="py-3 px-3">
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-nowrap items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => {
