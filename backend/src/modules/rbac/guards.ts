@@ -176,7 +176,15 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     if (user.parentId && !impersonation && !decoded.mailboxId && user.role === Role.USER) {
       const level = user.accessLevel ?? AccessLevel.ADMIN;
       const method = req.method.toUpperCase();
-      const path = (req.originalUrl || req.url || '').split('?')[0];
+      // Express routing is case-insensitive and ignores a trailing
+      // slash, so /API/ACCOUNTS/<id>/QUOTA and .../quota/ reach the
+      // same handler as .../quota. Normalize before matching, or an
+      // EDIT sub-user could spell owner-only routes past these checks.
+      const path = (req.originalUrl || req.url || '')
+        .split('?')[0]
+        .toLowerCase()
+        .replace(/\/{2,}/g, '/')
+        .replace(/\/+$/, '');
       const deny = (message: string) => {
         res.status(403).json({ success: false, error: message, accessLevel: level });
       };

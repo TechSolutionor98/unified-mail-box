@@ -525,16 +525,26 @@ export class SubUsersService {
     if (newPassword.length < 8) {
       throw httpError('Password must be at least 8 characters', 400);
     }
-    await prisma.user.update({
-      where: { id: user.id },
+    // Atomic claim: two parallel requests with the same link (or an
+    // accept racing a decline) must not both succeed — only the one
+    // that still finds the pending token hash stored wins.
+    const claimed = await prisma.user.updateMany({
+      where: {
+        id: user.id,
+        status: UserStatus.PENDING_INVITE,
+        inviteTokenHash: hashInviteToken(String(token || '').trim())
+      },
       data: {
         status: UserStatus.ACTIVE,
         inviteTokenHash: null,
         inviteExpiresAt: null,
         inviteAcceptedAt: new Date(),
-        ...(newPassword ? { passwordHash: await bcrypt.hash(newPassword, 12) } : {})
+        passwordHash: await bcrypt.hash(newPassword, 12)
       }
     });
+    if (claimed.count !== 1) {
+      throw httpError('Invitation link is invalid or has already been used. Ask the account owner to resend the invitation.', 400);
+    }
     await AuditService.log({
       actorId: user.id,
       action: 'SUB_USER_INVITE_ACCEPTED',
@@ -554,14 +564,21 @@ export class SubUsersService {
    */
   public static async declineInvitation(token: string) {
     const user = await this.findPendingInvite(token);
-    await prisma.user.update({
-      where: { id: user.id },
+    const claimed = await prisma.user.updateMany({
+      where: {
+        id: user.id,
+        status: UserStatus.PENDING_INVITE,
+        inviteTokenHash: hashInviteToken(String(token || '').trim())
+      },
       data: {
         inviteTokenHash: null,
         inviteExpiresAt: null,
         inviteDeclinedAt: new Date()
       }
     });
+    if (claimed.count !== 1) {
+      throw httpError('Invitation link is invalid or has already been used. Ask the account owner to resend the invitation.', 400);
+    }
     await AuditService.log({
       actorId: user.id,
       action: 'SUB_USER_INVITE_DECLINED',
