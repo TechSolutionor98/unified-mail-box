@@ -157,6 +157,22 @@ export function DashboardShell({
       </header>
 
 
+      {user?.role === 'USER' && !user?.impersonatedBy && user?.packageStatus && user.packageStatus !== 'active' && (
+        <div className="shrink-0 z-30 bg-red-600 text-white px-4 sm:px-8 py-2.5 shadow-md">
+          <p className="flex flex-wrap items-center gap-2 text-xs sm:text-[13px] font-extrabold">
+            <Eye className="w-4 h-4 shrink-0" />
+            <span>
+              {user.packageStatus === 'expired'
+                ? 'Your package has expired. All features are paused — please contact your administrator to renew.'
+                : 'No active package is assigned to your account. All features are paused — please contact your administrator.'}
+            </span>
+            <Link href="/packages" className="underline underline-offset-2 hover:text-red-100">
+              View Packages
+            </Link>
+          </p>
+        </div>
+      )}
+
       {user?.parentId && user?.accessLevel === 'READ_ONLY' && (
         <div className="shrink-0 z-30 bg-sky-600 text-white px-4 sm:px-8 py-2 shadow-md">
           <p className="flex items-center gap-2 text-xs sm:text-[13px] font-extrabold">

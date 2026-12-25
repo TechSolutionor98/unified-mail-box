@@ -5,6 +5,7 @@ import type { JwtTokenPayload, AuthenticatedUser } from '../../types';
 import { env } from '../../config/env';
 import { RbacService } from './rbac.service';
 import { authorizeMailboxSession } from './mailbox-scope';
+import { getPackageState, PACKAGE_EXPIRED_MESSAGE, PACKAGE_NONE_MESSAGE } from '../admin/package-limits';
 
 declare global {
   namespace Express {
@@ -167,6 +168,46 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
           }
         : undefined
     };
+
+    // Package gate: there are no platform default limits. A business
+    // with no active package (never assigned, or expired) can still
+    // log in, but no functionality works — every business route is
+    // blocked until the admin assigns/renews a package. Applies to
+    // the owner and all their users (parent package), including
+    // mailbox-scope webmail sessions. Platform admins and admin
+    // impersonation are exempt so the admin can enter and fix things.
+    // Package state is read fresh per request, so renewal restores
+    // access immediately without re-login.
+    if (user.role === Role.USER && !impersonation) {
+      const pkgState = await getPackageState(user.parentId || user.id);
+      if (pkgState.status !== 'active') {
+        const method = req.method.toUpperCase();
+        const path = (req.originalUrl || req.url || '')
+          .split('?')[0]
+          .toLowerCase()
+          .replace(/\/{2,}/g, '/')
+          .replace(/\/+$/, '');
+        // Only the renew path stays open: own profile, packages list
+        // + request, notifications, logout.
+        const allowed =
+          (method === 'GET' && path === '/api/auth/me') ||
+          (method === 'PATCH' && path === '/api/auth/profile') ||
+          /^\/api\/auth\/(logout|reauth|change-password)$/.test(path) ||
+          (method === 'GET' && path === '/api/packages') ||
+          (method === 'POST' && /^\/api\/packages\/[^/]+\/request$/.test(path)) ||
+          (method === 'GET' && path === '/api/accounts/notifications') ||
+          /^\/api\/accounts\/notifications\/(read-all|[^/]+\/read)$/.test(path);
+        if (!allowed) {
+          res.status(403).json({
+            success: false,
+            error: pkgState.status === 'expired' ? PACKAGE_EXPIRED_MESSAGE : PACKAGE_NONE_MESSAGE,
+            packageStatus: pkgState.status,
+            packageExpiresAt: pkgState.expiresAt ? pkgState.expiresAt.toISOString() : null
+          });
+          return;
+        }
+      }
+    }
 
     // Sub-user access levels (READ_ONLY / EDIT / ADMIN). Only applies to
     // sub-users (parentId set) on a normal portal session: the owner,

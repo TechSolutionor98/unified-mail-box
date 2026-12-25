@@ -12,6 +12,7 @@ import type {
 import { env } from '../../config/env';
 import { defaultVault } from '../../crypto/vault';
 import { AuditService } from '../audit/audit.service';
+import { getPackageState } from '../admin/package-limits';
 import { ConnectionTester } from '../accounts/connection-tester';
 import { AdminNotificationService } from '../admin/admin-notification.service';
 import { SyncService } from '../emails/sync.service';
@@ -549,9 +550,16 @@ export class AuthService {
       throw error;
     }
 
+    // Package state of the business (users resolve to their owner);
+    // platform admins have no package and are never gated.
+    const pkgState =
+      user.role === Role.USER ? await getPackageState(user.parentId || user.id) : null;
     return {
       ...this.sanitizeUser(user),
-      connectedAccountsCount: user._count.emailAccounts
+      connectedAccountsCount: user._count.emailAccounts,
+      packageStatus: pkgState ? pkgState.status : 'active',
+      packageExpiresAt: pkgState?.expiresAt ? pkgState.expiresAt.toISOString() : null,
+      packageName: pkgState?.packageName ?? null
     };
   }
 

@@ -29,6 +29,9 @@ export interface AuthenticatedUser {
   businessCountry?: string | null;
   businessWebsite?: string | null;
   createdAt?: string;
+  packageStatus?: 'active' | 'expired' | 'none';
+  packageExpiresAt?: string | null;
+  packageName?: string | null;
   mailboxId?: string;
   impersonatedBy?: {
     adminId: string;

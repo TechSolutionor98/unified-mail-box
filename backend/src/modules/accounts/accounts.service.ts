@@ -26,15 +26,13 @@ const PUBLIC_EMAIL_DOMAINS = new Set([
 import type { ConnectImapSmtpInput } from '../../types';
 
 export class AccountsService {
-  /** No overall mailbox limit — maximum 100 mailboxes on a single domain. */
-  public static readonly MAX_MAILBOXES_PER_DOMAIN = 100;
-
   private static async assertDomainMailboxLimit(email: string): Promise<void> {
     const domain = email.toLowerCase().split('@')[1] || '';
     if (!domain) return;
-    // Limit from the domain owner's current package (0 = infinite);
-    // no package / owner unknown = platform default of 100 per domain.
-    let limit = AccountsService.MAX_MAILBOXES_PER_DOMAIN;
+    // Limit comes only from the domain owner's current package
+    // (0 = infinite). There is no platform default limit: an owner
+    // with no active package cannot create mailboxes at all.
+    let limit: number | null = null;
     const assignment = await prisma.domainAssignment.findFirst({
       where: { domain },
       select: { userId: true },
@@ -50,11 +48,15 @@ export class AccountsService {
     }
     if (ownerId) {
       const pkg = await getCurrentPackage(ownerId);
-      if (pkg) {
-        if (pkg.mailboxesPerDomain === 0) return; // infinite
-        limit = pkg.mailboxesPerDomain;
+      if (!pkg) {
+        const error: any = new Error('Your package has expired. Please contact your administrator to renew.');
+        error.statusCode = 403;
+        throw error;
       }
+      if (pkg.mailboxesPerDomain === 0) return; // infinite on this package
+      limit = pkg.mailboxesPerDomain;
     }
+    if (limit === null) return; // owner unknown — portal guard already gates the caller
     const rows = await prisma.emailAccount.findMany({
       where: { email: { endsWith: `@${domain}` } },
       select: { email: true },

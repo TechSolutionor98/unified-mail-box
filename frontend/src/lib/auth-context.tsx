@@ -25,6 +25,9 @@ export interface User {
   businessCountry?: string | null;
   businessWebsite?: string | null;
   createdAt?: string;
+  packageStatus?: 'active' | 'expired' | 'none';
+  packageExpiresAt?: string | null;
+  packageName?: string | null;
   connectedAccountsCount?: number;
   mailboxId?: string;
   impersonatedBy?: {

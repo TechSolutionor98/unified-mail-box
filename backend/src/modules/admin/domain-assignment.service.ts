@@ -70,7 +70,10 @@ export class DomainAssignmentService {
     if (existing) throw httpError(`${domain} is already assigned to ${user.email}.`, 409);
 
     const pkg = await getCurrentPackage(userId);
-    if (pkg && pkg.maxDomains > 0) {
+    if (!pkg) {
+      throw httpError(`Assign a package to ${user.email} first — there are no default limits, and domains can only be assigned within an active package.`, 409);
+    }
+    if (pkg.maxDomains > 0) {
       const count = await prisma.domainAssignment.count({ where: { userId } });
       if (count >= pkg.maxDomains) {
         throw httpError(`Domain limit reached for ${user.email}. Their package "${pkg.name}" allows ${pkg.maxDomains} domain(s).`, 409);
@@ -118,6 +121,9 @@ export class DomainAssignmentService {
     }
 
     const pkg = await getCurrentPackage(userId);
+    if (!pkg && wanted.length > 0) {
+      throw httpError(`Assign a package to ${user.email} first — there are no default limits, and domains can only be assigned within an active package.`, 409);
+    }
     if (pkg && pkg.maxDomains > 0 && wanted.length > pkg.maxDomains) {
       throw httpError(`Domain limit exceeded for ${user.email}. Their package "${pkg.name}" allows ${pkg.maxDomains} domain(s), ${wanted.length} selected.`, 409);
     }
