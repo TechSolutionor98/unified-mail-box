@@ -1900,7 +1900,6 @@ export default function InboxPage() {
                                         >
                                           <Smartphone className="w-3.5 h-3.5" /> Connect Devices
                                         </button>
-                                        </div>
                                       </div>
                                     </td>
                                   </tr>
